@@ -1,0 +1,303 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Gkp.Engine;
+using Gkp.Platform.Api;
+using Gkp.Platform.Catalog;
+using Gkp.Tests;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+[assembly: AssemblyFixture(typeof(DatabaseServer))]
+
+namespace Gkp.Tests;
+
+/// <summary>One PostGIS for all tests. Each test class gets a database of its own.</summary>
+public sealed class DatabaseServer : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("imresamu/postgis:18-3.6.1-alpine3.23").Build();
+
+    public async ValueTask InitializeAsync() => await _container.StartAsync();
+
+    public ValueTask DisposeAsync() => _container.DisposeAsync();
+
+    public string Name(string database) =>
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database, MaxPoolSize = 20 }.ConnectionString;
+
+    public async Task Create(string database)
+    {
+        await using var source = NpgsqlDataSource.Create(_container.GetConnectionString());
+        await using var command = source.CreateCommand($"create database {database}");
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public static string NewName() => $"test_{Guid.NewGuid():N}";
+}
+
+public sealed class TestClock : TimeProvider
+{
+    public TimeSpan Ahead { get; set; }
+
+    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Ahead;
+}
+
+public sealed class LogLines : ILoggerProvider, ILogger
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
+
+    public string All => string.Join('\n', _lines);
+
+    public ILogger CreateLogger(string categoryName) => this;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        _lines.Enqueue($"{logLevel} {formatter(state, exception)} {exception}");
+
+    public void Dispose()
+    {
+    }
+}
+
+/// <summary>The service with real token validation. Only the keys of the identity provider are ours.</summary>
+public class PlatformHost(string connection, string environment = "Production") : WebApplicationFactory<Program>
+{
+    public const string Issuer = "https://id.example";
+    public const string Audience = "gkp";
+    private static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "test" };
+
+    public TestClock Clock { get; } = new();
+
+    public LogLines Log { get; } = new();
+
+    public Dictionary<string, string?> Settings { get; } = new() { ["Auth:Authority"] = Issuer, ["Auth:Audience"] = Audience };
+
+    public Action<IServiceCollection> Configure { get; init; } = _ => { };
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment(environment).UseSetting("ConnectionStrings:Catalog", connection);
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(Log));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<TimeProvider>(Clock);
+            services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
+            Configure(services);
+        });
+    }
+
+    public HttpClient User(params string[] permissions) => WithToken(Token(permissions));
+
+    public HttpClient WithToken(string token)
+    {
+        var client = CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new("https://localhost") });
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return client;
+    }
+
+    public static string Token(
+        string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null)
+    {
+        var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(5));
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = issuer,
+            Audience = audience,
+            NotBefore = expires.AddHours(-1),
+            IssuedAt = expires.AddHours(-1),
+            Expires = expires,
+            Claims = new Dictionary<string, object> { ["sub"] = "u1", ["name"] = "Test Editor", ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray() },
+            SigningCredentials = credentials ?? new(Key, SecurityAlgorithms.RsaSha256),
+        });
+    }
+
+    public async Task<HttpResponseMessage> WaitUntilReady()
+    {
+        using var client = CreateClient();
+        for (var attempt = 0; ; attempt++)
+        {
+            var response = await client.GetAsync("/health/ready");
+            if (response.IsSuccessStatusCode || attempt == 200)
+            {
+                return response;
+            }
+
+            await Task.Delay(100);
+        }
+    }
+}
+
+/// <summary>A running service with an empty catalog.</summary>
+public sealed class Platform(DatabaseServer server) : IAsyncLifetime
+{
+    private NpgsqlDataSource _database = null!;
+
+    public PlatformHost Host { get; private set; } = null!;
+
+    public HttpClient Editor { get; private set; } = null!;
+
+    public HttpClient Reader { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        var name = DatabaseServer.NewName();
+        await server.Create(name);
+        _database = NpgsqlDataSource.Create(server.Name(name));
+        Host = new(server.Name(name));
+        Assert.Equal(HttpStatusCode.OK, (await Host.WaitUntilReady()).StatusCode);
+        Editor = Host.User("edit");
+        Reader = Host.User("read");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Host.DisposeAsync();
+        await _database.DisposeAsync();
+    }
+
+    public T Service<T>() where T : notnull => Host.Services.GetRequiredService<T>();
+
+    public async Task<T> Scalar<T>(string sql)
+    {
+        await using var command = _database.CreateCommand(sql);
+        return (T)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>What an import leaves behind: a published batch, its records and the places they describe.</summary>
+    public Task Import(string source, string region, double[] bounds, params (string Id, Guid Place, object Claims)[] records) =>
+        Service<CatalogWriter>().Write(new("test", "import"), async change =>
+        {
+            var batch = await change.Connection.Scalar<long>("""
+                insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_by, record_count, status, published_revision)
+                values ((select coalesce(max(intake_id), 0) + 1 from catalog.batch), $1, 'r1', $2, st_makeenvelope($3, $4, $5, $6, 4326), now(), 'test', $7, 'published', $8)
+                returning id
+                """, default, source, region, bounds[0], bounds[1], bounds[2], bounds[3], records.Length, change.Revision);
+            foreach (var (id, place, claims) in records)
+            {
+                await change.Connection.Execute("""
+                    insert into catalog.record (source_key, external_id, region, place_id, claims, confidence, content_hash, batch_id, link_kind, link_revision)
+                    values ($1, $2, $3, $4, $5::jsonb, 0.8, '', $6, 'created', $7)
+                    on conflict (source_key, external_id) do update set claims = excluded.claims, batch_id = excluded.batch_id
+                    """, default, source, id, region, place, JsonSerializer.Serialize(claims), batch, change.Revision);
+                change.Affect(place);
+            }
+
+            return true;
+        }, default);
+
+    /// <summary>Whatever way a place took to its facts, deriving them again must give the same row.</summary>
+    public async Task FactsAreDerived()
+    {
+        const string State = "select coalesce(md5(string_agg(p::text, '|' order by id)), '') from catalog.place p";
+        var stored = await Scalar<string>(State);
+        var ids = await Scalar<Guid[]>("select coalesce(array_agg(id), '{}') from catalog.place");
+        await Assert.ThrowsAsync<RolledBack>(() => Service<CatalogWriter>().Write<bool>(new("test", "check"), async change =>
+        {
+            change.Affect(ids);
+            Assert.Equal(0, await change.Resolve());
+            Assert.Equal(stored, await change.Connection.Scalar<string>(State, default));
+            throw new RolledBack();
+        }, default));
+    }
+
+    private sealed class RolledBack : Exception;
+}
+
+/// <summary>Base of the tests of one database. Checks after each of them that no way of writing left other facts behind.</summary>
+public abstract class PlatformTests(Platform platform) : IClassFixture<Platform>, IAsyncLifetime
+{
+    protected static readonly JsonSerializerOptions Json = Options();
+
+    protected static readonly double[] Vienna = [16.1, 48.1, 16.6, 48.4];
+
+    protected Platform Platform { get; } = platform;
+
+    protected HttpClient Editor => Platform.Editor;
+
+    protected HttpClient Reader => Platform.Reader;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await Platform.FactsAreDerived();
+        GC.SuppressFinalize(this);
+    }
+
+    private static JsonSerializerOptions Options()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+        return options;
+    }
+
+    protected static object Entry(string attribute, object value) => new { attribute, value };
+
+    protected static object At(double lat, double lon) => new { lat, lon };
+
+    protected async Task<PlaceProfile> Create(string name, string category = "museum", double lat = 48.2, double lon = 16.37, params object[] more)
+    {
+        var response = await Editor.PostAsJsonAsync("/api/v1/places", new
+        {
+            entries = new[] { Entry("name", name), Entry("category", category), Entry("position", At(lat, lon)) }.Concat(more),
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await Read<PlaceAnswer>(response)).Place!;
+    }
+
+    protected Task<PlaceAnswer> Get(Guid id, long? revision = null) => Get<PlaceAnswer>($"places/{id}{(revision is null ? "" : $"?revision={revision}")}");
+
+    protected async Task<T> Get<T>(string path, HttpClient? client = null)
+    {
+        var response = await (client ?? Editor).GetAsync($"/api/v1/{path}");
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        return await Read<T>(response);
+    }
+
+    protected Task<HttpResponseMessage> TryEdit(Guid id, long expectedRevision, object[]? entries = null, string[]? retract = null) =>
+        Editor.PutAsJsonAsync($"/api/v1/places/{id}/entries", new { expectedRevision, entries, retract });
+
+    protected async Task<PlaceProfile> Edit(PlaceProfile place, params object[] entries) => await Place(await TryEdit(place.Id, place.Revision, entries));
+
+    protected async Task<PlaceProfile> Retract(PlaceProfile place, params string[] attributes) =>
+        await Place(await TryEdit(place.Id, place.Revision, retract: attributes));
+
+    protected Task<HttpResponseMessage> Try(Guid id, string action, object body) => Editor.PostAsJsonAsync($"/api/v1/places/{id}/{action}", body);
+
+    protected async Task<PlaceProfile> Merge(PlaceProfile place, Guid into) =>
+        await Place(await Try(place.Id, "merge", new { expectedRevision = place.Revision, into }));
+
+    protected static async Task<PlaceProfile> Place(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        return (await Read<PlaceAnswer>(response)).Place!;
+    }
+
+    protected static async Task<T> Read<T>(HttpResponseMessage response) => (await response.Content.ReadFromJsonAsync<T>(Json))!;
+
+    protected static async Task Fails(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(status == response.StatusCode, $"{(int)response.StatusCode} {body}");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(code, JsonDocument.Parse(body).RootElement.GetProperty("code").GetString());
+    }
+}
