@@ -61,6 +61,8 @@ create table catalog.place (
 );
 
 create index place_position on catalog.place using gist (position) where merged_into is null and not withdrawn;
+-- Boxes of a map are planar. A geography box has great circles as edges and would lose places next to them.
+create index place_position_planar on catalog.place using gist ((position::geometry)) where merged_into is null and not withdrawn;
 create index place_search on catalog.place using gin (search_text gin_trgm_ops) where merged_into is null and not withdrawn;
 create index place_category on catalog.place (category) where merged_into is null and not withdrawn;
 create index place_merged_into on catalog.place (merged_into) where merged_into is not null;
@@ -85,7 +87,8 @@ begin
 end $$;
 
 create trigger place_history after update on catalog.place for each row
-  when ((old.withdrawn, old.merged_into, old.facts) is distinct from (new.withdrawn, new.merged_into, new.facts))
+  -- One revision may update a place twice, first its state and then its facts. Only the first one sees what was before.
+  when (old.revision <> new.revision)
   execute function catalog.keep_place_history();
 
 create function catalog.refuse_delete() returns trigger language plpgsql as $$
@@ -115,7 +118,7 @@ create table catalog.entry (
   value jsonb not null,
   pinned boolean not null default false,
   valid_until timestamptz,
-  -- The values of the sources the person saw. A source that later says something else causes a conflict.
+  -- The values of the sources the person saw, as a list per source. A source that later says something else causes a conflict.
   known jsonb not null default '{}',
   -- Where the person has it from, which is not the same as who entered it.
   origin_url text,
