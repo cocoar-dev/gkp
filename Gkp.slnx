@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/app/">
+    <Project Path="app/Gkp.Engine/Gkp.Engine.csproj" />
+    <Project Path="app/Gkp.Platform/Gkp.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gkp.Tests/Gkp.Tests.csproj" />
+  </Folder>
+</Solution>

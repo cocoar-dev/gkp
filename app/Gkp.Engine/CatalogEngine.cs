@@ -1,0 +1,105 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Gkp.Engine;
+
+/// <summary>The request breaks a rule of the engine. The message says which.</summary>
+public sealed class InvalidEngineRequestException(string message) : Exception(message);
+
+/// <summary>The engine itself failed or does not fit this host.</summary>
+public sealed class EngineFailedException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// The catalog rules in the native library. Every call is independent of the ones before, so one instance serves all threads.
+/// </summary>
+public sealed class CatalogEngine
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
+    };
+
+    public CatalogEngine()
+    {
+        try
+        {
+            var abi = Native.GetAbiVersion();
+            if (abi != Native.AbiVersion)
+            {
+                throw new EngineFailedException($"The engine has interface version {abi}, this host needs {Native.AbiVersion}.");
+            }
+
+            RulesVersion = Encoding.UTF8.GetString(Take(Native.GetRulesVersion()));
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw new EngineFailedException("The engine library is missing or does not fit this system.", exception);
+        }
+    }
+
+    /// <summary>The version of the rules, to store with the decisions they led to.</summary>
+    public string RulesVersion { get; }
+
+    /// <summary>The search keys of the texts, those of the first text first.</summary>
+    public IReadOnlyList<string> Keys(params IEnumerable<string> texts) => Keys([[.. texts]])[0];
+
+    public IReadOnlyList<IReadOnlyList<string>> Keys(IReadOnlyList<IReadOnlyList<string>> texts) =>
+        [.. Call<Batch<KeysRequest>, Batch<KeysAnswer>>("keys", new([.. texts.Select(t => new KeysRequest(t))])).Items.Select(k => k.Keys)];
+
+    public IReadOnlyList<MatchDecision> Match(IReadOnlyList<MatchRequest> requests) =>
+        Call<Batch<MatchRequest>, Batch<MatchDecision>>("match", new(requests)).Items;
+
+    public IReadOnlyList<ContinuityDecision> Continuity(IReadOnlyList<ContinuityRequest> requests) =>
+        Call<Batch<ContinuityRequest>, Batch<ContinuityDecision>>("continuity", new(requests)).Items;
+
+    public IReadOnlyList<ResolvedPlace> Resolve(ResolveRequest request) =>
+        Call<ResolveRequest, Batch<ResolvedPlace>>("resolve", request).Items;
+
+    public HoursAnswer Hours(HoursRequest request) => Call<HoursRequest, HoursAnswer>("hours", request);
+
+    public IReadOnlyList<RankedCandidate> Rank(RankRequest request) => Call<RankRequest, Batch<RankedCandidate>>("rank", request).Items;
+
+    private static TAnswer Call<TRequest, TAnswer>(string operation, TRequest request) =>
+        JsonSerializer.Deserialize<TAnswer>(Call(operation, JsonSerializer.SerializeToUtf8Bytes(request, Json)), Json)
+            ?? throw new EngineFailedException($"The engine gave no answer to '{operation}'.");
+
+    internal static unsafe byte[] Call(string operation, ReadOnlySpan<byte> request)
+    {
+        var name = Encoding.UTF8.GetBytes(operation);
+        int status;
+        NativeBuffer output;
+        fixed (byte* namePointer = name, requestPointer = request)
+        {
+            status = Native.Call(namePointer, (nuint)name.Length, requestPointer, (nuint)request.Length, out output);
+        }
+
+        var answer = Take(output);
+        return status switch
+        {
+            Native.Ok => answer,
+            Native.Invalid => throw new InvalidEngineRequestException(Encoding.UTF8.GetString(answer)),
+            _ => throw new EngineFailedException($"'{operation}' failed: {Encoding.UTF8.GetString(answer)}"),
+        };
+    }
+
+    /// <summary>Copies the bytes and gives the memory back, also when the copy fails.</summary>
+    private static unsafe byte[] Take(NativeBuffer buffer)
+    {
+        try
+        {
+            return new ReadOnlySpan<byte>((void*)buffer.Data, checked((int)buffer.Length)).ToArray();
+        }
+        finally
+        {
+            Native.Free(buffer);
+        }
+    }
+
+    private sealed record Batch<T>(IReadOnlyList<T> Items);
+
+    private sealed record KeysRequest(IReadOnlyList<string> Texts);
+
+    private sealed record KeysAnswer(IReadOnlyList<string> Keys);
+}

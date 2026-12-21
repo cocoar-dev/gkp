@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The engine is packaged under runtimes/<rid>/native. The container build passes a prebuilt library. -->
+    <EngineRid Condition="'$(EngineRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</EngineRid>
+    <EngineFile Condition="$(EngineRid.StartsWith('osx-'))">libgkp_engine.dylib</EngineFile>
+    <EngineFile Condition="$(EngineRid.StartsWith('win-'))">gkp_engine.dll</EngineFile>
+    <EngineFile Condition="'$(EngineFile)' == ''">libgkp_engine.so</EngineFile>
+    <EngineSource Condition="'$(EngineSource)' == ''">$(RepositoryRoot)target/release/$(EngineFile)</EngineSource>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(EngineSource)" Link="runtimes/$(EngineRid)/native/$(EngineFile)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <InternalsVisibleTo Include="Gkp.Tests" />
+  </ItemGroup>
+
+  <!-- -p:SkipCargoBuild=true uses the library that is there already. -->
+  <Target Name="BuildEngine" BeforeTargets="BeforeBuild" Condition="'$(SkipCargoBuild)' != 'true'">
+    <Exec Command="cargo build --locked --release -p gkp-ffi" WorkingDirectory="$(RepositoryRoot)" />
+  </Target>
+  <Target Name="RequireEngine" AfterTargets="BuildEngine" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(EngineSource)')" Text="The engine is missing: $(EngineSource). Build it with 'cargo build --release -p gkp-ffi'." />
+  </Target>
+</Project>
