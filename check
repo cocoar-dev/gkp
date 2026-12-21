@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# All checks, the same on a developer machine and in CI:
+#   ./check                 everything
+#   ./check engine dotnet   only the named parts: scripts, engine, dotnet, ui, image
+set -euo pipefail
+cd "$(dirname "$0")"
+
+engine() {
+  cargo fmt --check
+  cargo clippy --locked --workspace --all-targets
+  cargo test --locked --workspace
+}
+
+dotnet_() {
+  dotnet build Gkp.slnx -c Release
+  dotnet test --solution Gkp.slnx -c Release --no-build
+}
+
+ui() (
+  cd app/ui
+  pnpm install --frozen-lockfile
+  pnpm lint
+  pnpm type-check
+  pnpm test
+  pnpm build
+  pnpm exec playwright install chromium
+  pnpm e2e
+)
+
+# With IMAGE set, the image exists already and is only tested.
+image() {
+  if [[ -z "${IMAGE:-}" ]]; then
+    docker build -f app/docker/Dockerfile -t gkp:local .
+  fi
+  node tests/smoke/smoke.mjs "${IMAGE:-gkp:local}"
+}
+
+scripts() {
+  shellcheck check
+  actionlint
+}
+
+parts=("$@")
+if [[ $# -eq 0 ]]; then
+  parts=(scripts engine dotnet ui image)
+fi
+for part in "${parts[@]}"; do
+  case "$part" in
+    engine | ui | image | scripts) run=$part ;;
+    dotnet) run=dotnet_ ;;
+    *) echo "Unknown check: $part. There are: scripts engine dotnet ui image" >&2; exit 2 ;;
+  esac
+  echo "── $part"
+  "$run"
+done
+echo "── passed: ${parts[*]}"

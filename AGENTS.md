@@ -31,6 +31,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 
 | Command | Purpose |
 |---|---|
+| `./check` | Everything CI checks. `./check engine` runs one part: `scripts`, `engine`, `dotnet`, `ui` or `image`. Needs `shellcheck` and `actionlint`. |
 | `cargo test --workspace` | Rules of the engine |
 | `cargo clippy --workspace --all-targets` and `cargo fmt --check` | Lints and format |
 | `dotnet build Gkp.slnx` | Builds the engine and the .NET projects |
