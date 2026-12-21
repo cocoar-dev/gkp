@@ -50,9 +50,9 @@ pub struct Entry {
     /// UTC in ISO 8601. From then on the entry no longer counts.
     #[serde(default)]
     pub valid_until: Option<String>,
-    /// The imported values the person saw, by source.
+    /// The imported values the person saw, by source. A merged place can have several records of one source.
     #[serde(default)]
-    pub known: BTreeMap<String, Value>,
+    pub known: BTreeMap<String, Vec<Value>>,
     /// 0 for the place itself, more for places merged into it. The lowest wins.
     #[serde(default)]
     pub rank: u32,
@@ -169,7 +169,7 @@ fn decide(place: &Place, attribute: &str, policy: &Policy, now: &str) -> Option<
     let conflicting = entries.first().is_some_and(|entry| {
         !entry.pinned
             && records.iter().any(|(record, value)| {
-                let seen = entry.known.get(&record.source).is_some_and(|k| equivalent(attribute, k, value));
+                let seen = entry.known.get(&record.source).is_some_and(|k| k.iter().any(|k| equivalent(attribute, k, value)));
                 !seen && !equivalent(attribute, &entry.value, value)
             })
     });
@@ -246,7 +246,7 @@ mod tests {
     fn a_correction_holds_while_the_source_repeats_itself() {
         let place = |now_claimed: &str| {
             json!({ "id": "p",
-                "entries": [{ "id": "e", "attribute": "name", "value": "Right", "known": { "alpha": "Wrong" } }],
+                "entries": [{ "id": "e", "attribute": "name", "value": "Right", "known": { "alpha": ["Wrong"] } }],
                 "records": [record("a", "alpha", json!({ "name": now_claimed }))] })
         };
         for (claim, state) in
@@ -256,6 +256,14 @@ mod tests {
             assert_eq!(facts["name"].value, "Right", "{claim}");
             assert_eq!(facts["name"].state, state, "{claim}");
         }
+    }
+
+    #[test]
+    fn a_correction_knows_every_record_of_a_source() {
+        let facts = facts(json!({ "id": "p",
+            "entries": [{ "id": "e", "attribute": "name", "value": "Right", "known": { "alpha": ["Wrong", "Other"] } }],
+            "records": [record("a", "alpha", json!({ "name": "Wrong" })), record("b", "alpha", json!({ "name": "Other" }))] }));
+        assert_eq!(facts["name"].state, State::Known);
     }
 
     #[test]

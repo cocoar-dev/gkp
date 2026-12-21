@@ -54,7 +54,7 @@ public sealed record EntryClaim(
     JsonElement Value,
     bool Pinned,
     string? ValidUntil,
-    IReadOnlyDictionary<string, JsonElement> Known,
+    IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Known,
     int Rank);
 
 public sealed record RecordClaims(string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank);
