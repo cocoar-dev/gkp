@@ -4,6 +4,10 @@
     <Project Path="app/Gkp.Platform/Gkp.Platform.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Gkp.Import.Tests/Gkp.Import.Tests.csproj" />
     <Project Path="tests/Gkp.Tests/Gkp.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Gkp.Import/Gkp.Import.csproj" />
   </Folder>
 </Solution>
