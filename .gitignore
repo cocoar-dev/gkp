@@ -1,0 +1,37 @@
+# Build output
+/target/
+bin/
+obj/
+dist/
+wwwroot/
+node_modules/
+TestResults/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.user
+*.log
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local.json
+AGENTS.local.md
+CLAUDE.local.md
+.claude/
+/.alta/plans/
+/.alta/tasks/
+/.alta/report/
+
+# Data never belongs into the repository
+/data/
+*.parquet
+*.duckdb
+*.dump
+*.sqlite
+
+.DS_Store
+.idea/
+.vs/
+.vscode/
