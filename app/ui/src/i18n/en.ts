@@ -82,6 +82,8 @@ export const en: typeof de = {
     tabs: { overview: 'Overview', sources: 'Sources', history: 'History' },
     curated: 'Curated',
     conflict: 'Conflict',
+    doubtful: 'Position doubtful',
+    doubtfulText: 'This place may be somewhere else. No source with people on site confirms its position. Whoever knows it can enter the position.',
     facts: 'Facts',
     unknown: 'Not known: {names}',
     minutes: '{count} minutes',

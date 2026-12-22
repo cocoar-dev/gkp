@@ -30,6 +30,9 @@ pub struct Policy {
     /// How likely a traveller looks for a place of a category, from 0 to 1.
     #[serde(default)]
     pub weights: BTreeMap<String, f64>,
+    /// Sources whose people look at the place, so that a place they have is where they say.
+    #[serde(default)]
+    pub surveyed: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +99,8 @@ pub struct Resolved {
     pub facts: BTreeMap<String, Fact>,
     /// How likely a traveller looks for this very place, from 0 to 1.
     pub prominence: f64,
+    /// Somebody who knows says where it is. Otherwise its position may be doubtful, see [`crate::doubt`].
+    pub confirmed: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -148,8 +153,11 @@ fn resolve(place: &Place, policy: &Policy, now: &str) -> Resolved {
     names.extend(place.entries.iter().map(|e| e.attribute.as_str()));
     names.sort_unstable();
     names.dedup();
-    let facts = names.into_iter().filter_map(|a| Some((a.to_owned(), decide(place, &records, a, policy, now)?))).collect();
-    Resolved { id: place.id.clone(), prominence: prominence(&records, &facts, &policy.weights), facts }
+    let facts: BTreeMap<_, _> =
+        names.into_iter().filter_map(|a| Some((a.to_owned(), decide(place, &records, a, policy, now)?))).collect();
+    let entered = facts.get("position").is_some_and(|f| matches!(f.origin, Origin::Entry(_)));
+    let confirmed = entered || records.iter().any(|r| policy.surveyed.contains(&r.source));
+    Resolved { id: place.id.clone(), prominence: prominence(&records, &facts, &policy.weights), confirmed, facts }
 }
 
 /// With articles in so many languages nothing can be better known.
@@ -285,6 +293,21 @@ mod tests {
         assert!(prominence("museum", 3) > prominence("museum", 0));
         assert!(prominence("museum", 60) > prominence("castle", 60));
         assert!(prominence("museum", 500) <= 1.0);
+    }
+
+    #[test]
+    fn who_was_there_confirms_the_position() {
+        let confirmed = |place: Value| {
+            let request = json!({ "now": NOW, "policy": { "surveyed": ["beta"] }, "items": [place] });
+            resolve_all(serde_json::from_value(request).unwrap()).unwrap().items[0].confirmed
+        };
+        let point = json!({ "lat": 48.2, "lon": 16.37 });
+        let imported = record("1", "alpha", json!({ "position": point }));
+        let entry = |attribute: &str, value: Value| json!({ "id": "e", "attribute": attribute, "value": value });
+        assert!(!confirmed(json!({ "id": "p", "records": [imported] })));
+        assert!(confirmed(json!({ "id": "p", "records": [imported, record("2", "beta", json!({ "name": "Example" }))] })));
+        assert!(confirmed(json!({ "id": "p", "records": [imported], "entries": [entry("position", point.clone())] })));
+        assert!(!confirmed(json!({ "id": "p", "records": [imported], "entries": [entry("phone", json!("+43 1 234"))] })));
     }
 
     fn record(id: &str, source: &str, claims: Value) -> Value {

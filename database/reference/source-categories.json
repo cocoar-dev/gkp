@@ -88,7 +88,7 @@
     "amenity=boat_rental": "transport", "amenity=parking": "parking", "amenity=fuel": "fuel",
     "amenity=charging_station": "fuel", "amenity=luggage_locker": "travel_service", "amenity=left_luggage": "travel_service",
     "amenity=grave_yard": "cemetery",
-    "aeroway=aerodrome": "airport",
+    "aeroway=aerodrome": "airport", "aeroway=terminal": "airport",
     "railway=station": "station", "railway=halt": "station",
     "landuse=cemetery": "cemetery",
     "natural=beach": "beach", "natural=peak": "natural_feature", "natural=volcano": "natural_feature",

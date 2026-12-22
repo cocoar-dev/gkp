@@ -21,7 +21,7 @@ const shown = ref<PlaceProfile | null>(null);
 const state = computed(() => fromQuery(route.query));
 const selected = computed(() => (route.name === 'place' ? (shown.value?.id ?? String(route.params.id)) : null));
 const markers = computed<MapPlace[]>(() => {
-  const list: MapPlace[] = places.value.map((p) => ({ ...p, faded: p.operatingStatus === 'permanently_closed' }));
+  const list: MapPlace[] = places.value.map((p) => ({ ...p, faded: !!p.positionDoubtful || p.operatingStatus === 'permanently_closed' }));
   const place = selected.value && shown.value;
   return place && !list.some((p) => p.id === place.id) ? [place, ...list] : list;
 });
@@ -47,7 +47,10 @@ async function run(again = false): Promise<void> {
   movedTo.value = null;
   const [west, south, east, north] = visible;
   const isNew = await search(state.value, { lat: (south + north) / 2, lon: (west + east) / 2 }, again);
-  if (isNew && !again && !area && places.value.length) map.value?.fit(places.value.map((p) => p.position));
+  if (isNew && !again && !area && places.value.length) {
+    const certain = places.value.filter((p) => !p.positionDoubtful);
+    map.value?.fit((certain.length ? certain : places.value).map((p) => p.position));
+  }
 }
 
 onMounted(() => run());

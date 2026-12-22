@@ -1,7 +1,8 @@
-//! Stateless catalog rules: text keys, record matching, fact resolution, opening hours and ranking.
+//! Stateless catalog rules: text keys, record matching, fact resolution, doubtful positions, opening hours and ranking.
 //!
 //! Nothing here reads files, the network, a database or the clock. Whatever a rule needs, the host passes in,
 //! so the same input always gives the same result.
+pub mod doubt;
 pub mod geo;
 pub mod hours;
 pub mod matching;
@@ -13,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Changes whenever a rule can give another result for the same input. Hosts store it with their decisions.
-pub const RULES_VERSION: &str = "2026.12.11";
+pub const RULES_VERSION: &str = "2026.12.12";
 
 #[derive(Debug, PartialEq)]
 pub struct InvalidRequest(pub String);
@@ -30,6 +31,8 @@ pub fn call(operation: &str, request: &[u8]) -> Result<Vec<u8>, InvalidRequest> 
         "continuity" => run(request, |r: Batch<matching::ContinuityRequest>| each(r, matching::continuity)),
         "duplicate" => run(request, |r: Batch<matching::DuplicateRequest>| each(r, matching::duplicate)),
         "resolve" => run(request, resolve::resolve_all),
+        "called" => run(request, |r: Batch<doubt::CalledRequest>| each(r, doubt::called)),
+        "doubt" => run(request, |r: Batch<doubt::Request>| each(r, doubt::judge)),
         "hours" => run(request, |r: hours::Request| hours::evaluate(&r)),
         "rank" => run(request, |r: rank::Request| Ok(rank::rank(&r))),
         _ => Err(InvalidRequest(format!("unknown operation '{operation}'"))),

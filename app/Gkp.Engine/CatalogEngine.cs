@@ -76,6 +76,13 @@ public sealed class CatalogEngine
     public IReadOnlyList<ResolvedPlace> Resolve(ResolveRequest request) =>
         Call<ResolveRequest, Batch<ResolvedPlace>>("resolve", request).Items;
 
+    /// <summary>The names to find namesakes of each place by: its search keys without the town.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Called(IReadOnlyList<CalledRequest> requests) =>
+        [.. Call<Batch<CalledRequest>, Batch<CalledAnswer>>("called", new(requests)).Items.Select(c => c.Names)];
+
+    /// <summary>Why the position of each place may well be wrong, or null.</summary>
+    public IReadOnlyList<PositionDoubt?> Doubt(IReadOnlyList<DoubtRequest> requests) => Call<Batch<DoubtRequest>, Batch<PositionDoubt?>>("doubt", new(requests)).Items;
+
     public HoursAnswer Hours(HoursRequest request) => Call<HoursRequest, HoursAnswer>("hours", request);
 
     public IReadOnlyList<RankedCandidate> Rank(RankRequest request) => Call<RankRequest, Batch<RankedCandidate>>("rank", request).Items;
@@ -125,4 +132,6 @@ public sealed class CatalogEngine
     private sealed record QueryRequest(string Text, double Similar);
 
     private sealed record KeysAnswer(IReadOnlyList<string> Keys);
+
+    private sealed record CalledAnswer(IReadOnlyList<string> Names);
 }

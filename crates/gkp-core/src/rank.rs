@@ -57,6 +57,9 @@ pub struct Candidate {
     /// Distance to the point of interest, when there is one.
     #[serde(default)]
     pub metres: Option<f64>,
+    /// The place may well be somewhere else, see [`crate::doubt`]. It comes after all others, however well its name fits.
+    #[serde(default)]
+    pub doubtful: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -94,7 +97,7 @@ const BEYOND: f64 = 0.2;
 const OTHER_NAME: f64 = 0.985;
 
 pub fn rank(request: &Request) -> Response {
-    let mut items: Vec<(Ranked, f64)> = request
+    let mut items: Vec<(Ranked, f64, bool)> = request
         .candidates
         .iter()
         .filter_map(|c| {
@@ -114,14 +117,15 @@ pub fn rank(request: &Request) -> Response {
                 // Fame makes up for no word that is missing: the station is no answer to `Example Books Station Road`.
                 text * (0.7 + 0.2 * c.prominence) + 0.1 * near
             };
-            Some((Ranked { id: c.id.clone(), score: (score * 10_000.0).round() / 10_000.0 }, c.metres.unwrap_or(0.0)))
+            Some((Ranked { id: c.id.clone(), score: (score * 10_000.0).round() / 10_000.0 }, c.metres.unwrap_or(0.0), c.doubtful))
         })
         .collect();
-    items.sort_by(|(a, near_a), (b, near_b)| {
-        b.score.total_cmp(&a.score).then(near_a.total_cmp(near_b)).then_with(|| a.id.cmp(&b.id))
+    items.sort_by(|(a, near_a, doubtful_a), (b, near_b, doubtful_b)| {
+        let order = doubtful_a.cmp(doubtful_b).then(b.score.total_cmp(&a.score));
+        order.then(near_a.total_cmp(near_b)).then_with(|| a.id.cmp(&b.id))
     });
     items.truncate(request.limit);
-    Response { items: items.into_iter().map(|(ranked, _)| ranked).collect() }
+    Response { items: items.into_iter().map(|(ranked, ..)| ranked).collect() }
 }
 
 fn text_score(request: &Request, candidate: &Candidate) -> f64 {
@@ -312,6 +316,24 @@ mod tests {
         assert_eq!(search("stephansdom", &places)[0], "Stephansdom");
         assert_eq!(search("Stefansdom", &places)[0], "Stephansdom");
         assert_eq!(search("steph", &places)[0], "Stephansdom");
+    }
+
+    #[test]
+    fn a_doubtful_place_comes_last() {
+        let place = |id: &str, name: &str, doubtful: bool| Candidate {
+            id: id.into(),
+            keys: keys(&KeysRequest { texts: vec![name.into()] }).keys,
+            prominence: 0.5,
+            doubtful,
+            ..Default::default()
+        };
+        let candidates = vec![
+            place("wrong", "Glasmuseum", true),
+            place("shop", "Glasmuseum Shop", false),
+            place("right", "Glasmuseum", false),
+        ];
+        let ranked = rank(&Request { query: vec!["glasmuseum".into()], candidates, limit: 10, ..Default::default() });
+        assert_eq!(ranked.items.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["right", "shop", "wrong"]);
     }
 
     #[test]

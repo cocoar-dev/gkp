@@ -77,6 +77,8 @@ function profile(place: MockPlace): C.PlaceProfile {
     category: value('category'),
     features: value('features') ?? [],
     position: value('position'),
+    // The service has more reasons. The sample data have only this one.
+    positionDoubtful: (all.position!.source.key !== 'editorial' && !value<C.Address | undefined>('address')?.street && !all.phone && !all.website) || undefined,
     timeZone: 'Europe/Vienna',
     address: value('address'),
     website: value('website'),
@@ -95,8 +97,8 @@ function profile(place: MockPlace): C.PlaceProfile {
 }
 
 function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
-  const { id, name, category, features, position, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
-  return { id, name, category, features, position, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
+  const { id, name, category, features, position, positionDoubtful, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
+  return { id, name, category, features, position, positionDoubtful, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
 }
 
 function answer(id: string): C.PlaceAnswer {
@@ -132,7 +134,8 @@ function search(query: URLSearchParams): C.SearchAnswer {
         (!box || (lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3])) &&
         (query.get('includeClosed') === 'true' || p.operatingStatus !== 'permanently_closed')
       );
-    });
+    })
+    .sort((a, b) => Number(!!a.positionDoubtful) - Number(!!b.positionDoubtful));
   const [west, south, east, north] = imported;
   const coverage: C.Coverage = !box
     ? 'unknown'

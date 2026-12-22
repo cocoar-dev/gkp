@@ -12,11 +12,12 @@ public sealed class PlaceReader
     /// <summary>The columns of <see cref="Summary"/> for a place <c>p</c>.</summary>
     internal const string SummaryColumns = """
         p.id, p.name, p.category, st_y(p.position::geometry), st_x(p.position::geometry), p.facts #> '{address,value}',
-        p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}', p.facts #> '{features,value}'
+        p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}', p.facts #> '{features,value}',
+        p.position_doubt is not null
         """;
 
     /// <summary>The number of columns that <see cref="Summary"/> takes.</summary>
-    internal const int Columns = 11;
+    internal const int Columns = 12;
 
     internal static PlaceSummary Summary(NpgsqlDataReader row) => new()
     {
@@ -30,6 +31,7 @@ public sealed class PlaceReader
         Conflicts = row.GetFieldValue<string[]>(8),
         ShortDescription = row.IsDBNull(9) ? null : row.GetFieldValue<JsonElement>(9).Deserialize<LocalizedText>(CatalogEngine.Json),
         Features = row.IsDBNull(10) ? [] : row.GetFieldValue<JsonElement>(10).Deserialize<Feature[]>(CatalogEngine.Json)!,
+        PositionDoubtful = row.GetBoolean(11) ? true : null,
     };
 
     public async Task<IReadOnlyDictionary<Guid, PlaceSummary>> Summaries(CatalogSnapshot snapshot, IEnumerable<Guid> places)
@@ -128,11 +130,12 @@ public sealed class PlaceReader
         CatalogSnapshot snapshot, IEnumerable<Guid> places, bool editor)
     {
         var rows = await snapshot.Connection.Query(
-            "select id, revision, withdrawn, curated, conflicts, facts from catalog.place where id = any($1)",
+            "select id, revision, withdrawn, curated, conflicts, facts, position_doubt is not null from catalog.place where id = any($1)",
             row => (
                 Id: row.GetGuid(0), Revision: row.GetInt64(1), Withdrawn: row.GetBoolean(2), Curated: row.GetBoolean(3),
                 Conflicts: row.GetFieldValue<string[]>(4),
-                Facts: row.GetFieldValue<JsonElement>(5).Deserialize<Dictionary<string, ResolvedFact>>(CatalogEngine.Json)!),
+                Facts: row.GetFieldValue<JsonElement>(5).Deserialize<Dictionary<string, ResolvedFact>>(CatalogEngine.Json)!,
+                Doubtful: row.GetBoolean(6)),
             snapshot.CancellationToken, places.Distinct().ToArray());
         if (rows.Count == 0)
         {
@@ -158,6 +161,7 @@ public sealed class PlaceReader
                 Category = Text(Attributes.Category)!,
                 Features = Value(Attributes.Features)?.Deserialize<Feature[]>(CatalogEngine.Json) ?? [],
                 Position = position,
+                PositionDoubtful = row.Doubtful ? true : null,
                 TimeZone = PlaceTime.Zone(position),
                 Address = Value(Attributes.Address)?.Deserialize<Address>(CatalogEngine.Json),
                 Website = Text(Attributes.Website),
