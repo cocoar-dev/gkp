@@ -100,7 +100,7 @@ public class PlatformHost(string connection, string environment = "Production") 
         {
             services.RemoveAll<ILogEventSink>().AddSingleton<ILogEventSink>(Log);
             services.AddSingleton<TimeProvider>(Clock);
-            services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
+            services.ConfigureAll<JwtBearerOptions>(o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
             Configure(services);
         });
     }

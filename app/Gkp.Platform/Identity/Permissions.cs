@@ -38,9 +38,10 @@ public sealed class Permissions(AuthSettings settings)
         try
         {
             using var services = JsonDocument.Parse(access);
-            return settings.Audience is { } audience && Member(Member(services.RootElement, audience), "permissions") is { ValueKind: JsonValueKind.Array } granted
-                ? [.. granted.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)]
-                : [];
+            return [.. new[] { settings.Audience, settings.Agents.Address }.OfType<string>()
+                .Select(audience => Member(Member(services.RootElement, audience), "permissions"))
+                .Where(granted => granted is { ValueKind: JsonValueKind.Array })
+                .SelectMany(granted => granted!.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!))];
         }
         catch (JsonException)
         {

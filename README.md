@@ -28,11 +28,18 @@ Agents ask the catalog through the [Model Context Protocol](https://modelcontext
 | `list_categories` | The categories, groups and features that the search accepts |
 | `get_coverage` | The regions and sources of the catalog, and how old they are |
 
-`/mcp` takes bearer tokens only, never the session of the user interface. A client without a token learns from the answer where to sign in: `/.well-known/oauth-protected-resource/mcp` names `Auth__Authority` and the scopes of `Auth__Scope`. The identity provider has to
+`/mcp` takes bearer tokens only, never the session of the user interface. A client without a token learns from the answer where to sign in: `/.well-known/oauth-protected-resource/mcp` names `Auth__Authority`, the address of `/mcp` and the scopes to ask for.
+
+| Setting | Meaning |
+|---|---|
+| `Auth__Agents__Address` | The address of `/mcp` as agents reach it, such as `https://catalog.example/mcp`. A token issued for it opens `/mcp` and nothing else. Without this setting agents need a token for `Auth__Audience`. |
+| `Auth__Agents__Scope` | The scopes for agents. Without it those of `Auth__Scope`. |
+
+The identity provider has to
 
 - publish its metadata, support PKCE with `S256`, and either let clients register themselves or know them already,
 - let these clients ask for the scopes, and put the permission into the access token,
-- accept the parameter `resource` with the address of `/mcp`, and nevertheless issue the token for `Auth__Audience`: a token for any other audience is refused.
+- issue the token for the address that the client sends as `resource` ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)), or for `Auth__Audience`.
 
 Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly, as for the sign-in of people. A service account sends the token it got from the provider. In development without a provider, `/mcp` serves this computer only and needs the header `X-GKP-Request: 1`, as every `POST` to the API:
 

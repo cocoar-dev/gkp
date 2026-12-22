@@ -19,6 +19,7 @@ const network = `gkp-smoke-${id}`;
 const [database, identity, platform] = ["db", "identity", "platform"].map(name => `${network}-${name}`);
 const issuer = `https://${identity}`;
 const audience = "gkp";
+const agents = "https://catalog.example/mcp";
 const password = randomBytes(12).toString("hex");
 
 const run = promisify(execFile);
@@ -88,6 +89,7 @@ try {
     "-e", "SSL_CERT_FILE=/identity.crt",
     "-e", `ConnectionStrings__Catalog=Host=${database};Username=postgres;Password=${password};Database=gkp`,
     "-e", `Auth__Authority=${issuer}`, "-e", `Auth__Audience=${audience}`, "-e", "Auth__ClientId=gkp", "-e", "Auth__ClientSecret=smoke",
+    "-e", `Auth__Agents__Address=${agents}`,
     image);
   await findOrigin();
   await until("the service lives", async () => (await get("/health/live")).status === 200, 30);
@@ -135,8 +137,11 @@ try {
   const refused = await ask();
   assert.equal(refused.status, 401, "an agent without a token");
   const metadata = refused.headers.get("www-authenticate").match(/resource_metadata="([^"]+)"/)[1];
-  assert.deepEqual((await json(await fetch(metadata), 200)).authorization_servers, [issuer]);
-  const answer = await ask(reader);
+  const {authorization_servers, resource} = await json(await fetch(metadata), 200);
+  assert.deepEqual([authorization_servers, resource], [[issuer], agents]);
+  const agent = token("gkp:read", {aud: agents});
+  assert.equal((await get("/api/v1/me", agent)).status, 401, "the API with a token for agents");
+  const answer = await ask(agent);
   assert.equal(answer.status, 200);
   const {result} = JSON.parse((await answer.text()).match(/^data: (.+)$/m)[1]);
   assert.deepEqual(result.structuredContent.places.map(hit => hit.id), [created.id]);

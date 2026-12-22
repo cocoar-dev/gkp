@@ -16,13 +16,25 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
     private const string Scope = "openid profile permissions gkp";
     private const string Document = "/.well-known/oauth-protected-resource/mcp";
 
+    private const string AgentAddress = "https://localhost/mcp";
+    private const string AgentScope = "permissions gkp.agents";
+
+    /// <summary>As a provider issues it that follows RFC 8707: for the address alone, with the permissions named after it.</summary>
+    private static readonly string TokenForAgents =
+        PlatformHost.Token([], audience: AgentAddress, access: "{\"" + AgentAddress + "\": { \"permissions\": [\"gkp:read\"] } }");
+
+    private readonly string _name = DatabaseServer.NewName();
     private PlatformHost _host = null!;
+
+    private ProxiedHost Addressed() => new(server.Name(_name))
+    {
+        Auth = new() { Authority = PlatformHost.Issuer, Audience = PlatformHost.Audience, Scope = Scope, Agents = new() { Address = AgentAddress, Scope = AgentScope } },
+    };
 
     public async ValueTask InitializeAsync()
     {
-        var name = DatabaseServer.NewName();
-        await server.Create(name);
-        _host = new ProxiedHost(server.Name(name)) { Auth = new() { Authority = PlatformHost.Issuer, Audience = PlatformHost.Audience, Scope = Scope } };
+        await server.Create(_name);
+        _host = new ProxiedHost(server.Name(_name)) { Auth = new() { Authority = PlatformHost.Issuer, Audience = PlatformHost.Audience, Scope = Scope } };
         Assert.Equal(HttpStatusCode.OK, (await _host.WaitUntilReady()).StatusCode);
     }
 
@@ -89,9 +101,33 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_agent_finds_its_way_through_the_sign_in()
+    public async Task A_token_for_the_address_of_the_agents_opens_nothing_else()
     {
-        using var provider = new Provider(_host.Server.CreateHandler());
+        await using var host = Addressed();
+        await host.WaitUntilReady();
+        using var agent = host.WithToken(TokenForAgents);
+        Assert.Equal(HttpStatusCode.OK, (await agent.SendAsync(Request())).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await agent.GetAsync("/api/v1/me")).StatusCode);
+
+        using var service = host.User("read");
+        Assert.Equal(HttpStatusCode.OK, (await service.SendAsync(Request())).StatusCode);
+        using var other = host.WithToken(PlatformHost.Token(["read"], audience: "https://other.example/mcp"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.SendAsync(Request())).StatusCode);
+        // Without the setting the address opens nothing at all.
+        using var unknown = _host.WithToken(TokenForAgents);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await unknown.SendAsync(Request())).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(AgentAddress)]
+    public async Task An_agent_finds_its_way_through_the_sign_in(string? address)
+    {
+        await using var addressed = Addressed();
+        var host = address is null ? _host : addressed;
+        await host.WaitUntilReady();
+        var scope = address is null ? Scope : AgentScope;
+        using var provider = new Provider(host.Server.CreateHandler(), address is null ? PlatformHost.Token(["read"]) : TokenForAgents);
         using var web = new HttpClient(provider);
         await using var agent = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
@@ -109,8 +145,8 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
             },
         }, web));
         Assert.Equal(5, (await agent.ListToolsAsync()).Count);
-        Assert.Equal(("https://localhost/mcp", "S256"), (provider.Asked["resource"], provider.Asked["code_challenge_method"]));
-        Assert.Equal(Scope.Split(' ').Order(), provider.Asked["scope"]!.Split(' ').Order());
+        Assert.Equal((AgentAddress, "S256"), (provider.Asked["resource"], provider.Asked["code_challenge_method"]));
+        Assert.Equal(scope.Split(' ').Order(), provider.Asked["scope"]!.Split(' ').Order());
     }
 
     [Fact]
@@ -194,7 +230,7 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
     }
 
     /// <summary>An identity provider that exists only in this process. Everything else goes to the service.</summary>
-    private sealed class Provider(HttpMessageHandler service) : DelegatingHandler(service)
+    private sealed class Provider(HttpMessageHandler service, string token) : DelegatingHandler(service)
     {
         public System.Collections.Specialized.NameValueCollection Asked { get; set; } = [];
 
@@ -213,7 +249,7 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
                     token_endpoint_auth_methods_supported = new[] { "none" },
                 }),
                 "/register" => Answer(new { client_id = "example-agent", redirect_uris = new[] { "http://localhost:1234/callback" }, token_endpoint_auth_method = "none" }, HttpStatusCode.Created),
-                "/token" => Answer(new { access_token = PlatformHost.Token(["read"]), token_type = "Bearer", expires_in = 300 }),
+                "/token" => Answer(new { access_token = token, token_type = "Bearer", expires_in = 300 }),
                 _ => new(HttpStatusCode.NotFound),
             };
 
