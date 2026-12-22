@@ -34,19 +34,21 @@ internal sealed class BatchPublication(
         var (created, matched) = await Link();
         await OpenReviews();
 
-        var open = await Count("""
-            select count(*)::int from catalog.review v join catalog.record r on r.id = v.record_id
+        var (open, doubted) = (await change.Connection.QueryLong("""
+            select count(*)::int, (count(*) filter (where v.kind = 'continuity'))::int
+            from catalog.review v join catalog.record r on r.id = v.record_id
               join catalog.batch_record b on b.batch_id = $1 and b.external_id = r.external_id
             where v.decision is null and r.source_key = $2 and r.superseded_revision is null
-            """, batch, source);
+            """, row => (row.GetInt32(0), row.GetInt32(1)), change.CancellationToken, batch, source))[0];
         var records = await Count("select record_count from catalog.batch where id = $1", batch);
         var placesChanged = await change.Resolve();
-        return new(created, matched, changed, records - created - matched - changed - open, open, missing, placesChanged,
+        return new(created, matched, changed, records - created - matched - changed - doubted, open, missing, placesChanged,
             Math.Round(watch.Elapsed.TotalSeconds, 1));
     }
 
     /// <summary>
-    /// Puts the delivered records that the catalog knows beside what it knows, and ends the reviews whose question is no longer the same.
+    /// Puts the delivered records that the catalog knows beside what it knows, and ends the doubts about claims that are no
+    /// longer delivered.
     /// </summary>
     private async Task Compare()
     {
@@ -55,7 +57,7 @@ internal sealed class BatchPublication(
               id bigint primary key, external_id text not null, place_id uuid, dismissed boolean not null,
               -- Everything is as before; or at least what the source says, and only its confidence is another one.
               same boolean not null, same_claims boolean not null,
-              -- A person is asked about exactly this already.
+              -- A person is asked already whether these claims are still about the same place.
               waiting boolean not null) on commit drop
             """);
 
@@ -68,16 +70,16 @@ internal sealed class BatchPublication(
             insert into known
             select r.id, r.external_id, r.place_id, r.dismissed,
               r.content_hash = b.content_hash, r.content_hash = b.content_hash or r.claims = b.claims,
-              case v.kind when 'match' then r.claims = b.claims when 'continuity' then v.proposed = b.claims else false end
+              coalesce(v.proposed = b.claims, false)
             from catalog.batch_record b
             join catalog.record r on r.source_key = $2 and r.external_id = b.external_id and r.superseded_revision is null
-            left join catalog.review v on v.record_id = r.id and v.decision is null
+            left join catalog.review v on v.record_id = r.id and v.decision is null and v.kind = 'continuity'
             where b.batch_id = $1 and (r.region = $3 or r.batch_id <> all($4))
             """, batch, source, region, newer);
         await Execute("analyze known");
         await Execute("""
             update catalog.review v set decision = 'obsolete', decided_revision = $1
-            from known k where v.record_id = k.id and v.decision is null and not k.waiting
+            from known k where v.record_id = k.id and v.decision is null and v.kind = 'continuity' and not k.waiting
             """, change.Revision);
         // The same question about another confidence.
         await Execute("""
@@ -87,7 +89,10 @@ internal sealed class BatchPublication(
             """, batch);
     }
 
-    /// <summary>A record that is gone says nothing about its place, so only the record gets a mark.</summary>
+    /// <summary>
+    /// A record that is gone says nothing about its place, so only the record gets a mark. Whether that place is another one
+    /// of the catalog remains a question.
+    /// </summary>
     private async Task<int> MarkMissing()
     {
         var missing = await Execute("""
@@ -97,7 +102,7 @@ internal sealed class BatchPublication(
             """, batch, source, region);
         await Execute("""
             update catalog.review v set decision = 'obsolete', decided_revision = $2
-            from catalog.record r where v.record_id = r.id and v.decision is null and r.missing_since = $1
+            from catalog.record r where v.record_id = r.id and v.decision is null and v.kind = 'continuity' and r.missing_since = $1
             """, batch, change.Revision);
         return missing;
     }
@@ -132,7 +137,7 @@ internal sealed class BatchPublication(
                 select k.id, {PlaceDescriptions.OfClaims("r")}, {PlaceDescriptions.OfClaims("b")}
                 from (
                   select id, external_id from known
-                  where id > $1 and not same_claims and not waiting and (place_id is not null or dismissed)
+                  where id > $1 and not same_claims and not waiting
                   order by id limit $2) k
                 join catalog.record r on r.id = k.id
                 join catalog.batch_record b on b.batch_id = $3 and b.external_id = k.external_id
@@ -172,8 +177,7 @@ internal sealed class BatchPublication(
     }
 
     /// <summary>
-    /// Collects the records whose place is not known: new ones, those that came back without one, those that waited and say
-    /// something else now, and those that a person dismissed as something else.
+    /// Collects the records whose place is not known: new ones, and those that describe something else than before.
     /// </summary>
     private async Task Arrive()
     {
@@ -187,8 +191,8 @@ internal sealed class BatchPublication(
         await Execute($"""
             insert into arrival
             select b.external_id, {RecordMatching.ArrivalColumns("b")}, k.place_id is not null
-            from known k join catalog.batch_record b on b.batch_id = $1 and b.external_id = k.external_id left join judged j on j.id = k.id
-            where not j.same or k.place_id is null and not k.dismissed and not k.waiting
+            from judged j join known k on k.id = j.id join catalog.batch_record b on b.batch_id = $1 and b.external_id = k.external_id
+            where not j.same
             """, batch);
     }
 
@@ -208,8 +212,7 @@ internal sealed class BatchPublication(
             insert into catalog.record as r (source_key, external_id, region, place_id, claims, confidence, content_hash, batch_id,
               link_kind, link_revision, link_rules, link_evidence)
             select $2, b.external_id, $3, v.place_id, b.claims, b.confidence, b.content_hash, b.batch_id,
-              case when v.place_id is not null then v.kind end, case when v.place_id is not null then $4 end,
-              case when v.place_id is not null then $5 end, case when v.kind = 'matched' then v.evidence end
+              case v.kind when 'matched' then 'matched' else 'created' end, $4, $5, case v.kind when 'matched' then v.evidence end
             from verdict v join catalog.batch_record b on b.batch_id = $1 and b.external_id = v.external_id
             where v.kind <> 'in_doubt'
             on conflict (source_key, external_id) where superseded_revision is null do update set
@@ -221,7 +224,7 @@ internal sealed class BatchPublication(
         var matched = await change.Connection.QueryLong(
             "select place_id from verdict where kind = 'matched'", row => row.GetGuid(0), change.CancellationToken);
         change.Affect(matched);
-        return (await Count("select count(*)::int from verdict where kind = 'created'"), matched.Count);
+        return (await Count("select count(*)::int from verdict where kind in ('created', 'review')"), matched.Count);
     }
 
     private async Task OpenReviews()
@@ -232,6 +235,12 @@ internal sealed class BatchPublication(
             from verdict v join catalog.record r on r.source_key = $1 and r.external_id = v.external_id and r.superseded_revision is null
             where v.kind = 'review'
             """, source, change.Revision);
+        // First of all whether the record still describes its place.
+        await Execute("""
+            update catalog.review v set decision = 'obsolete', decided_revision = $1
+            from verdict d join known k on k.external_id = d.external_id
+            where d.kind = 'in_doubt' and v.record_id = k.id and v.decision is null
+            """, change.Revision);
         await Execute("""
             insert into catalog.review (record_id, kind, evidence, proposed, proposed_confidence, proposed_hash, proposed_batch_id, opened_revision)
             select k.id, 'continuity', jsonb_build_object('candidates', v.evidence, 'continuity', j.evidence),

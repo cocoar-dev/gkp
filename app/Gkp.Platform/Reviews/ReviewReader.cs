@@ -10,7 +10,7 @@ namespace Gkp.Platform.Reviews;
 /// <param name="Continuity">For <c>continuity</c>: how the new claims compare with the old ones.</param>
 internal sealed record ReviewEvidence(IReadOnlyList<MatchEvidence> Candidates, MatchEvidence? Continuity);
 
-/// <summary>The questions that wait for a person.</summary>
+/// <summary>The questions that wait for a person, those about the best known places first.</summary>
 public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
 {
     private const int DefaultLimit = 50;
@@ -34,9 +34,9 @@ public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
             var open = await snapshot.Connection.Scalar<int>($"select count(*)::int from catalog.review v where {Condition}", cancellationToken, kind);
             var rows = await snapshot.Connection.Query($"""
                 select {PlaceInspection.RecordColumns}, v.id, v.kind, v.evidence, v.proposed
-                from {PlaceInspection.RecordTables} join catalog.review v on v.record_id = r.id
+                from {PlaceInspection.RecordTables} join catalog.review v on v.record_id = r.id join catalog.place p on p.id = r.place_id
                 where {Condition}
-                order by v.id limit $2
+                order by p.prominence desc, v.id limit $2
                 """, row => (
                     Record: PlaceInspection.Record(row), Id: row.GetInt64(13), Kind: row.GetString(14),
                     Evidence: row.GetFieldValue<JsonElement>(15).Deserialize<ReviewEvidence>(CatalogEngine.Json)!,
@@ -44,7 +44,7 @@ public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
                 cancellationToken, kind, limit ?? DefaultLimit);
 
             // A place may have been merged since the review was opened. Then the decision is about the other one.
-            var asked = rows.SelectMany(r => r.Evidence.Candidates.Select(c => Guid.Parse(c.Id)).Concat(r.Record.PlaceId is { } place ? [place] : []));
+            var asked = rows.SelectMany(r => r.Evidence.Candidates.Select(c => Guid.Parse(c.Id)).Append(r.Record.PlaceId!.Value));
             var current = (await snapshot.Connection.Query(
                 "select p.id, t.id, t.withdrawn from catalog.place p join catalog.place t on t.id = coalesce(p.merged_into, p.id) where p.id = any($1)",
                 row => (Id: row.GetGuid(0), Target: row.GetGuid(1), Withdrawn: row.GetBoolean(2)), cancellationToken, asked.Distinct().ToArray()))
@@ -53,7 +53,7 @@ public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
 
             return new ReviewList(open, [.. rows.Select(row => new ReviewInfo(
                 row.Id, row.Kind, row.Record, row.Proposed,
-                row.Record.PlaceId is { } place ? summaries[current[place].Target] : null,
+                summaries[current[row.Record.PlaceId!.Value].Target],
                 [.. row.Evidence.Candidates.Select(c => (Evidence: c, Place: current[Guid.Parse(c.Id)])).DistinctBy(c => c.Place.Target)
                     .Select(c => new SimilarPlace(summaries[c.Place.Target], new(
                         c.Evidence.Verdict == MatchOutcome.Same ? "same" : "uncertain", c.Evidence.Metres, c.Evidence.Name,

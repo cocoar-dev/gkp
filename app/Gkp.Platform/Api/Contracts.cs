@@ -253,10 +253,10 @@ public sealed record BatchInfo(
 /// <param name="Severity"><c>info</c>, <c>warning</c> or <c>blocking</c>.</param>
 public sealed record Finding(string Code, string Severity, int Count, string? Detail);
 
-/// <param name="Created">New places.</param>
+/// <param name="Created">New places, also those that may turn out to be another one.</param>
 /// <param name="Matched">New records linked to places that existed.</param>
 /// <param name="Changed">Linked records with other claims than before.</param>
-/// <param name="Open">Records that wait for the decision of a person.</param>
+/// <param name="Open">Records of the batch about which a person is asked.</param>
 /// <param name="Missing">Records the batch no longer contains.</param>
 public sealed record BatchResult(int Created, int Matched, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds);
 
@@ -264,30 +264,32 @@ public sealed record PublishBatch(bool Force = false);
 
 public sealed record RejectBatch(string? Note);
 
-/// <param name="Kind"><c>match</c>: which place is it? <c>continuity</c>: is it still the same place?</param>
-/// <param name="Place">For <c>continuity</c>: the place the record describes so far.</param>
+/// <param name="Kind"><c>match</c>: is it a place the catalog has already? <c>continuity</c>: is it still the same place?</param>
+/// <param name="Place">The place of the record until the decision. For <c>match</c> the import created it.</param>
 public sealed record ReviewInfo(
     long Id,
     string Kind,
     RecordInfo Record,
     IReadOnlyDictionary<string, JsonElement>? Proposed,
-    PlaceSummary? Place,
+    PlaceSummary Place,
     IReadOnlyList<SimilarPlace> Candidates);
 
 public sealed record ReviewList(int Open, IReadOnlyList<ReviewInfo> Items);
 
 public enum ReviewDecision
 {
-    /// <summary>The record describes <see cref="DecideReview.PlaceId"/>.</summary>
+    /// <summary>
+    /// The record describes <see cref="DecideReview.PlaceId"/>. For <c>match</c> its own place is merged into that one.
+    /// </summary>
     Link,
 
-    /// <summary>The record describes a new place.</summary>
+    /// <summary>The record describes a new place. For <c>match</c> it keeps its own.</summary>
     Create,
 
     /// <summary>For <c>continuity</c>: it is still the same place, take the new claims.</summary>
     Keep,
 
-    /// <summary>The record describes no place that belongs into the catalog.</summary>
+    /// <summary>The record describes no place that belongs into the catalog. For <c>match</c> its own place is withdrawn.</summary>
     Dismiss,
 }
 

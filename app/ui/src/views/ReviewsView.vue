@@ -46,7 +46,8 @@ const markers = computed<MapPlace[]>(() => {
   const { name, category, position } = claims(review);
   return [
     { id: 'record', name: String(name), category: String(category), position: position as unknown as Position, label: '?' },
-    ...(review.place ? [{ ...review.place }] : []),
+    // The place of a new record is where the record is.
+    ...(review.kind === 'continuity' ? [{ ...review.place }] : []),
     ...review.candidates.map((c, i) => ({ ...c.place, label: String(i + 1) })),
   ];
 });

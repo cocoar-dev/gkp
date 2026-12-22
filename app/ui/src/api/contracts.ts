@@ -330,7 +330,8 @@ export interface ReviewInfo {
   kind: 'match' | 'continuity';
   record: RecordInfo;
   proposed?: Optional<Record<string, JsonValue>>;
-  place?: Optional<PlaceSummary>;
+  /** The one the record belongs to until the decision. */
+  place: PlaceSummary;
   candidates: SimilarPlace[];
 }
 

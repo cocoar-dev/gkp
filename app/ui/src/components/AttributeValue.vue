@@ -29,6 +29,8 @@ const text = computed(() => {
       return t(`operating.${value as OperatingStatus}`);
     case 'visit_minutes':
       return t('place.minutes', { count: Number(value) });
+    case 'source_datasets':
+      return (value as unknown as { dataset: string; license?: string }[]).map((d) => (d.license ? `${d.dataset} (${d.license})` : d.dataset)).join(', ');
     default:
       if (Array.isArray(value)) return value.map((v) => (typeof v === 'object' ? JSON.stringify(v) : v)).join(', ');
       return typeof value === 'object' ? JSON.stringify(value) : String(value);

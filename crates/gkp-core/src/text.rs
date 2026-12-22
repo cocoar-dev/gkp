@@ -141,7 +141,7 @@ pub const CITY: f64 = 0.1;
 /// How much a folded word of a name says about which place it is, from 0 to 1.
 pub fn word_weight(word: &str) -> f64 {
     match word {
-        "wien" | "vienna" | "london" => CITY,
+        "wien" | "wiener" | "vienna" | "viennese" | "london" => CITY,
         w if GENERIC.contains(&w) => 0.3,
         _ => 1.0,
     }

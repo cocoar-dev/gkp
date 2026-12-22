@@ -27,7 +27,10 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <h1>{{ t(isContinuity ? 'reviews.continuityQuestion' : 'reviews.matchQuestion') }}</h1>
+  <div>
+    <h1>{{ t(isContinuity ? 'reviews.continuityQuestion' : 'reviews.matchQuestion') }}</h1>
+    <p v-if="!isContinuity" class="muted">{{ t('reviews.matchText') }}</p>
+  </div>
 
   <section class="panel">
     <h2>{{ t('reviews.record', { source: review.record.sourceName }) }}</h2>
@@ -50,10 +53,10 @@ const rows = computed(() => {
     </table>
   </section>
 
-  <section v-if="review.place" class="panel" @mouseenter="$emit('hover', review.place.id)" @mouseleave="$emit('hover', null)">
+  <section v-if="isContinuity" class="panel" @mouseenter="$emit('hover', review.place.id)" @mouseleave="$emit('hover', null)">
     <h2>{{ t('reviews.place') }}</h2>
     <PlaceRow :place="{ ...review.place, metres: null }" :to="{ name: 'place', params: { id: review.place.id } }" target="_blank" :highlighted="highlighted === review.place.id" />
-    <div><CoarButton v-if="isContinuity" size="s" icon-start="check" :disabled="busy" @click="$emit('decide', 'keep')">{{ t('reviews.keep') }}</CoarButton></div>
+    <div><CoarButton size="s" icon-start="check" :disabled="busy" @click="$emit('decide', 'keep')">{{ t('reviews.keep') }}</CoarButton></div>
   </section>
 
   <section v-if="!isContinuity || review.candidates.length" class="panel">
@@ -63,7 +66,7 @@ const rows = computed(() => {
       <PlaceRow :place="{ ...place, metres: null }" :label="String(i + 1)" :to="{ name: 'place', params: { id: place.id } }" target="_blank" :highlighted="highlighted === place.id">
         <EvidenceLine :evidence="evidence" />
       </PlaceRow>
-      <CoarButton size="s" icon-start="link" :disabled="busy" @click="$emit('decide', 'link', place.id)">{{ t('reviews.link') }}</CoarButton>
+      <CoarButton size="s" icon-start="link" :disabled="busy" @click="$emit('decide', 'link', place.id)">{{ t(isContinuity ? 'reviews.linkRecord' : 'reviews.link') }}</CoarButton>
     </div>
   </section>
 

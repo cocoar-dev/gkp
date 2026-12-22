@@ -80,13 +80,14 @@ fn compare(query: &str, key: &str) -> f64 {
     }
     let words: Vec<&str> = key.split(' ').collect();
     let asked: Vec<&str> = query.split(' ').collect();
-    // The last word may still be being typed.
+    let weight = |words: &[&str]| words.iter().map(|w| word_weight(w)).sum::<f64>();
+    // The last word may still be being typed. When it is a whole word somewhere, that is the better answer.
     let word_score = |(i, word): (usize, &&str)| {
         let best = words.iter().map(|w| {
             if w == word {
                 1.0
             } else if i + 1 == asked.len() && w.starts_with(*word) {
-                0.95
+                0.85
             } else if word.len() >= 5 && w.contains(*word) || word.len() >= 3 && w.ends_with(*word) {
                 0.8 // compounds: Hauptbahnhof, Staatsoper
             } else {
@@ -96,9 +97,9 @@ fn compare(query: &str, key: &str) -> f64 {
         word_weight(word) * best.fold(0.0, f64::max)
     };
     // `Café Example` asks for Example. Any other café is no answer.
-    let covered = asked.iter().enumerate().map(word_score).sum::<f64>() / asked.iter().map(|w| word_weight(w)).sum::<f64>();
+    let covered = asked.iter().enumerate().map(word_score).sum::<f64>() / weight(&asked);
     // `Stephansdom` is a better answer to `stephansdom` than `Stephansdom Apartments`.
-    let extra = words.len().saturating_sub(asked.len()) as f64;
+    let extra = (weight(&words) - weight(&asked)).max(0.0);
     let starts = if key.starts_with(query) { 0.05 } else { 0.0 };
     (covered * (0.85 + 0.1 / (1.0 + extra)) + starts).min(0.99)
 }
@@ -129,6 +130,13 @@ mod tests {
         assert_eq!(search("stephansdom", &places)[0], "Stephansdom");
         assert_eq!(search("Stefansdom", &places)[0], "Stephansdom");
         assert_eq!(search("steph", &places)[0], "Stephansdom");
+    }
+
+    #[test]
+    fn a_whole_word_beats_the_beginning_of_another() {
+        let places = [("Staatsopernmuseum", 1.0, None), ("Wiener Staatsoper", 0.8, None), ("Freunde der Staatsoper", 0.1, None)];
+        assert_eq!(search("staatsoper", &places), ["Wiener Staatsoper", "Staatsopernmuseum", "Freunde der Staatsoper"]);
+        assert_eq!(search("staatsopernm", &places)[0], "Staatsopernmuseum");
     }
 
     #[test]

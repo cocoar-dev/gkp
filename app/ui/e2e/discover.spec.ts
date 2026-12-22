@@ -6,8 +6,8 @@ test('list and map show the same places, and a category narrows both', async ({ 
   await page.goto(`/?${town}`);
   const list = page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('listitem');
   const markers = page.getByRole('region', { name: 'Karte' }).locator('.leaflet-marker-icon');
-  await expect(list).toHaveCount(22);
-  await expect(markers).toHaveCount(22);
+  await expect(list).toHaveCount(24);
+  await expect(markers).toHaveCount(24);
 
   await page.getByRole('button', { name: 'Natur' }).click();
   await expect(list.filter({ hasText: 'Rosenpark' })).toBeVisible();
@@ -27,13 +27,13 @@ test('a text finds a place outside of the visible area and leads to its details 
 
 test('the moved map offers a search in its area', async ({ page }) => {
   await page.goto(`/?${town}`);
-  await expect(page.getByText('22 Treffer')).toBeVisible();
+  await expect(page.getByText('24 Treffer')).toBeVisible();
   await page.mouse.move(900, 200);
   await page.mouse.down();
   await page.mouse.move(900, 500, { steps: 5 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'In diesem Ausschnitt suchen' }).click();
-  await expect(page.getByText('22 Treffer')).toBeHidden();
+  await expect(page.getByText('24 Treffer')).toBeHidden();
   await expect(page).not.toHaveURL(/16\.32,48\.19/);
 });
 

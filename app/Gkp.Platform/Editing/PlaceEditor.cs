@@ -80,17 +80,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
                 throw ProblemException.Conflict("Only active places can be merged.");
             }
 
-            // Places merged into this one move along, so that a redirect never needs a second step.
-            var moved = await change.Connection.Query(
-                "update catalog.place set merged_into = $2, revision = $3 where id = $1 or merged_into = $1 returning id",
-                row => row.GetGuid(0), change.CancellationToken, id, request.Into, change.Revision);
-            await change.Connection.Execute(
-                "update catalog.place_merge set until_revision = $2 where target = $1 and until_revision is null",
-                change.CancellationToken, id, change.Revision);
-            await change.Connection.Execute(
-                "insert into catalog.place_merge (merged, target, from_revision) select unnest($1::uuid[]), $2, $3",
-                change.CancellationToken, moved.ToArray(), request.Into, change.Revision);
-            change.Affect(id, request.Into);
+            await change.Merge(id, request.Into);
             return true;
         }, cancellationToken);
 
@@ -134,9 +124,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
                 throw ProblemException.Conflict(withdrawn ? "The place is withdrawn already." : "The place is not withdrawn.");
             }
 
-            return await change.Connection.Execute(
-                "update catalog.place set withdrawn = $2, revision = $3 where id = $1",
-                change.CancellationToken, id, withdrawn, change.Revision);
+            return await change.SetWithdrawn(id, withdrawn);
         }, cancellationToken);
 
     /// <summary>Checks everything that needs no database, before the change waits for its turn.</summary>

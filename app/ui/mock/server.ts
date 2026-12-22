@@ -242,7 +242,7 @@ function reviewList(kind: string | null): C.ReviewList {
       const from = (review.proposed ?? review.record.claims).position as unknown as C.Position;
       return {
         ...review,
-        place: placeId ? summary(find(placeId), from) : null,
+        place: summary(find(placeId), from),
         candidates: candidateIds.map((c) => ({ place: summary(find(c.id), from), evidence: c.evidence })),
       };
     });
@@ -255,14 +255,18 @@ function decide(id: number, { decision, placeId }: C.DecideReview): null {
   if (!review) throw new Problem(404, 'not_found', 'Somebody already decided this case.');
   revision++;
   const { claims, source } = review.record;
-  if (decision === 'link') {
-    if (!placeId) throw new Problem(400, 'invalid', "'link' needs a place.");
-    find(placeId).records.push(record(source, claims, placeId, { linkKind: 'manual', linkedBy: editorName }));
+  const own = find(review.placeId);
+  if (decision === 'link' && !placeId) throw new Problem(400, 'invalid', "'link' needs a place.");
+  if (review.kind === 'match') {
+    if (decision === 'link') own.mergedInto = find(placeId!).id;
+    if (decision === 'dismiss') own.withdrawn = true;
+  } else if (decision === 'link') {
+    find(placeId!).records.push(record(source, { ...review.proposed }, placeId!, { linkKind: 'manual', linkedBy: editorName }));
   } else if (decision === 'create') {
     const created = create(Object.entries(review.proposed ?? claims).map(([attribute, value]) => ({ attribute, value })));
-    find(created.id).records.push(record(source, claims, created.id, { linkKind: 'manual', linkedBy: editorName }));
-  } else if (decision === 'keep' && review.placeId) {
-    find(review.placeId).records[0]!.claims = { ...review.proposed };
+    find(created.id).records.push(record(source, { ...review.proposed }, created.id, { linkKind: 'created', linkedBy: editorName }));
+  } else if (decision === 'keep') {
+    own.records[0]!.claims = { ...review.proposed };
   }
   reviews.splice(index, 1);
   return null;

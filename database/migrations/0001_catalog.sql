@@ -180,7 +180,7 @@ create table catalog.record (
   source_key text not null references catalog.source,
   external_id text not null,
   region text not null,
-  -- Null while nobody decided which place the record describes, and when it describes none of the catalog.
+  -- Null when the record describes no place of the catalog.
   place_id uuid references catalog.place deferrable initially deferred,
   claims jsonb not null,
   confidence real,
@@ -189,7 +189,7 @@ create table catalog.record (
   -- The first batch of its region without this record. Missing means neither closed nor withdrawn.
   missing_since bigint references catalog.batch,
   link_kind text check (link_kind in ('created', 'matched', 'manual')),
-  -- A person decided that it describes no place of the catalog. Holds as long as it describes the same thing.
+  -- A person decided so. Holds as long as the record describes the same thing.
   dismissed boolean not null default false,
   -- Who and when for both, the link and the dismissal. Without a name it was the import.
   link_by text,
@@ -200,7 +200,7 @@ create table catalog.record (
   -- What it said until then stays with the place.
   superseded_revision bigint references catalog.revision,
   check ((place_id is null) = (link_kind is null)),
-  check (not dismissed or place_id is null),
+  check (dismissed = (place_id is null)),
   check (superseded_revision is null or missing_since is not null)
 );
 
@@ -209,7 +209,8 @@ create unique index record_current on catalog.record (source_key, external_id) w
 create index record_place on catalog.record (place_id) where place_id is not null;
 create index record_region on catalog.record (source_key, region);
 
--- A decision only a person can take: which place a record describes, or whether it still describes the same one.
+-- A decision only a person can take: whether a record describes a place that is in the catalog already, or whether it
+-- still describes the same one. Until then a new record has a place of its own: a duplicate does less harm than a gap.
 create table catalog.review (
   id bigint generated always as identity primary key,
   record_id bigint not null references catalog.record,

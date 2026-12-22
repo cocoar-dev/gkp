@@ -48,12 +48,10 @@ public sealed class RecordMatching(CatalogEngine engine, Reference reference)
             await Copy(connection, verdicts.Where(v => v.Kind != Verdict.Matched), cancellationToken);
         }
 
-        await Copy(connection, links.Zip(engine.Accept(links.Select(l => l.Place!.Value.ToString())), (link, accepted) => accepted ? link : link with
-        {
-            Kind = Verdict.Review,
-            Place = null,
-            Evidence = [.. link.Evidence.Select(e => e.Id == link.Place.ToString() ? e with { Reasons = [.. e.Reasons, "several_records"] } : e)],
-        }), cancellationToken);
+        var accepted = engine.Accept(links.Select(l => l.Evidence.Single(e => e.Id == l.Place.ToString())));
+        await Copy(connection, links.Zip(accepted, (link, stands) => stands ? link : New(change, link.Record, Verdict.Review,
+            [.. link.Evidence.Select(e => e.Id == link.Place.ToString() ? e with { Reasons = [.. e.Reasons, "several_records"] } : e)])),
+            cancellationToken);
         await connection.ExecuteLong("analyze verdict", cancellationToken);
     }
 
@@ -96,7 +94,8 @@ public sealed class RecordMatching(CatalogEngine engine, Reference reference)
             // Nothing to compare with, as everywhere in the first import of a region.
             return await change.Connection.QueryLong(
                 "select external_id, in_doubt from arrival where tile_x = $1 and tile_y = $2",
-                row => New(change, row.GetString(0), row.GetBoolean(1), []), change.CancellationToken, tile.X, tile.Y);
+                row => row.GetBoolean(1) ? Doubt(row.GetString(0), []) : New(change, row.GetString(0), Verdict.Created, []),
+                change.CancellationToken, tile.X, tile.Y);
         }
 
         var records = await change.Connection.QueryLong($"""
@@ -106,21 +105,18 @@ public sealed class RecordMatching(CatalogEngine engine, Reference reference)
             """, row => (Id: row.GetString(0), InDoubt: row.GetBoolean(1), Description: PlaceDescriptions.Read(row, 2, reference)),
             change.CancellationToken, tile.X, tile.Y, batch);
         return [.. records.Zip(engine.Match(new AreaMatchRequest([.. records.Select(r => r.Description)], places)), (record, decision) =>
-            record.InDoubt || decision.Outcome == MatchOutcome.New ? New(change, record.Id, record.InDoubt, decision.Evidence)
+            record.InDoubt ? Doubt(record.Id, decision.Evidence)
             : decision.Outcome == MatchOutcome.Same ? new(record.Id, Verdict.Matched, Guid.Parse(decision.Id!), decision.Evidence)
-            : new(record.Id, Verdict.Review, null, decision.Evidence))];
+            : New(change, record.Id, decision.Outcome == MatchOutcome.New ? Verdict.Created : Verdict.Review, decision.Evidence))];
     }
 
-    private static Verdict New(CatalogChange change, string record, bool inDoubt, IReadOnlyList<MatchEvidence> evidence)
-    {
-        if (inDoubt)
-        {
-            return new(record, Verdict.InDoubt, null, evidence);
-        }
+    private static Verdict Doubt(string record, IReadOnlyList<MatchEvidence> evidence) => new(record, Verdict.InDoubt, null, evidence);
 
+    private static Verdict New(CatalogChange change, string record, string kind, IReadOnlyList<MatchEvidence> evidence)
+    {
         var place = Guid.CreateVersion7(change.Now);
         change.Affect(place);
-        return new(record, Verdict.Created, place, evidence);
+        return new(record, kind, place, evidence);
     }
 
     private static async Task Copy(NpgsqlConnection connection, IEnumerable<Verdict> verdicts, CancellationToken cancellationToken)
@@ -150,12 +146,16 @@ public sealed class RecordMatching(CatalogEngine engine, Reference reference)
 
     private sealed record Area(int X, int Y, double West, double South, double East, double North);
 
+    /// <param name="Place">Null only for <see cref="InDoubt"/>.</param>
     private sealed record Verdict(string Record, string Kind, Guid? Place, IReadOnlyList<MatchEvidence> Evidence)
     {
-        // The first two are kinds of links.
         public const string Created = "created";
         public const string Matched = "matched";
+
+        /// <summary>A place of its own as well, and the question whether it is one of the others.</summary>
         public const string Review = "review";
+
+        /// <summary>The record has a place, and a person decides whether it still describes that one.</summary>
         public const string InDoubt = "in_doubt";
     }
 }

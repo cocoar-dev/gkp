@@ -202,16 +202,23 @@ export const ambiguous = { id: uuid(92), candidates: [places[6]!.id, places[10]!
 const evidence = (metres: number, name: number, ...reasons: string[]): Evidence => ({ verdict: 'uncertain', metres, name, reasons });
 
 export interface MockReview extends Omit<ReviewInfo, 'candidates' | 'place'> {
-  placeId: string | null;
+  placeId: string;
   candidateIds: { id: string; evidence: Evidence }[];
 }
+
+/** What a source knows and nobody has compared yet is a place of its own. */
+const doubles = [
+  record('osm', { name: 'Mühlenwirt', category: 'restaurant', position: { lat: 48.20238, lon: 16.36912 }, address: { street: 'Mühlgasse 9', locality: 'Musterstadt' }, phone: '+43 1 5550144' }, uuid(93)),
+  record('osm', { name: 'Hof-Theater', category: 'theatre', position: { lat: 48.20731, lon: 16.37135 }, website: 'https://theater-im-hof.example/programm' }, uuid(94)),
+] as const;
+places.push(place(93, [doubles[0]]), place(94, [doubles[1]]));
 
 export const reviews: MockReview[] = [
   {
     id: 1,
     kind: 'match',
-    record: record('osm', { name: 'Mühlenwirt', category: 'restaurant', position: { lat: 48.20238, lon: 16.36912 }, address: { street: 'Mühlgasse 9', locality: 'Musterstadt' }, phone: '+43 1 5550144' }, null),
-    placeId: null,
+    record: doubles[0],
+    placeId: uuid(93),
     candidateIds: [
       { id: uuid(5), evidence: evidence(19, 0.58, 'other_phone', 'other_address', 'same_kind') },
       { id: uuid(17), evidence: evidence(1890, 0.31, 'same_kind') },
@@ -220,8 +227,8 @@ export const reviews: MockReview[] = [
   {
     id: 2,
     kind: 'match',
-    record: record('osm', { name: 'Hof-Theater', category: 'theatre', position: { lat: 48.20731, lon: 16.37135 }, website: 'https://theater-im-hof.example/programm' }, null),
-    placeId: null,
+    record: doubles[1],
+    placeId: uuid(94),
     candidateIds: [{ id: uuid(6), evidence: evidence(17, 0.74, 'same_kind') }],
   },
   {

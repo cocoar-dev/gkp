@@ -4,7 +4,7 @@ test('a decided case leads to the next one', async ({ page }) => {
   await page.goto('/reviews');
   await page.getByRole('link', { name: /Mühlenwirt/ }).click();
   await expect(page.getByText('Andere Telefonnummer')).toBeVisible();
-  await page.getByRole('button', { name: 'Dieser Ort ist es' }).first().click();
+  await page.getByRole('button', { name: 'Zusammenführen' }).first().click();
   await expect(page.getByText('Entschieden')).toBeVisible();
   await expect(page).toHaveURL(/\/reviews\/2/);
   await expect(page.getByRole('link', { name: /Zuordnungen/ })).toContainText('2');

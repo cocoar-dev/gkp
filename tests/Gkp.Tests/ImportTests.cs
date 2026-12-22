@@ -292,7 +292,7 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         var result = await Import(region, [
             new($"{region.Name}-c", new { name = "Quellengarten", position = region.Point(190), source_category = new[] { "leisure=park" } }, null),
             new($"{region.Name}-d", new { name = "Quellenbuch", position = region.Point(190), source_category = new[] { "shop", "shop=books" } }, null)], source: "osm");
-        Assert.Equal((1, 0, 1), (result.Matched, result.Created, result.Open));
+        Assert.Equal((1, 1, 1), (result.Matched, result.Created, result.Open));
         Assert.Equal(await PlaceOf($"{region.Name}-a"), await PlaceOf($"{region.Name}-c"));
     }
 

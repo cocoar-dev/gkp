@@ -69,11 +69,12 @@ public sealed class PublishingTests(Platform platform, DatabaseServer server) : 
     {
         var region = NewRegion();
         var batch = await Seal(region, Some(region, 5));
+        const string Revision = "select coalesce(max(id), 0) from catalog.revision";
+        var revision = await Platform.Scalar<long>(Revision);
         await Run("""
             create function pg_temp_fail() returns trigger language plpgsql as $$ begin raise exception 'secret detail'; end $$;
             create trigger fail before insert on catalog.place for each statement execute function pg_temp_fail()
             """);
-        var revision = await Platform.Scalar<long>("select max(id) from catalog.revision");
         try
         {
             batch = await Publish(batch);
@@ -86,7 +87,7 @@ public sealed class PublishingTests(Platform platform, DatabaseServer server) : 
         Assert.Equal((BatchStatus.Checked, null), (batch.Status, batch.PublishedRevision));
         Assert.DoesNotContain("secret", batch.Failure!);
         Assert.Contains("secret detail", Platform.Host.Log.All);
-        Assert.Equal(revision, await Platform.Scalar<long>("select max(id) from catalog.revision"));
+        Assert.Equal(revision, await Platform.Scalar<long>(Revision));
         Assert.Equal(0L, await Platform.Scalar<long>($"select count(*) from catalog.record where region = '{region.Name}'"));
         batch = await Publish(batch);
         Assert.Equal((BatchStatus.Published, null), (batch.Status, batch.Failure));

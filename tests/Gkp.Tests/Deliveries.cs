@@ -130,7 +130,7 @@ public abstract class DeliveryTests(Platform platform) : PlatformTests(platform)
     protected async Task<BatchResult> Import(Region region, IReadOnlyList<Delivered> records, string release = "2026-01-01.0", string source = "overture")
     {
         var batch = await Publish(await Seal(region, records, release, source), force: true);
-        Assert.True(batch.Status == BatchStatus.Published, batch.Failure);
+        Assert.True(batch.Status == BatchStatus.Published, $"{batch.Failure} {Platform.Host.Log.All}");
         return batch.Result!;
     }
 

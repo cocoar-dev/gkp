@@ -167,20 +167,33 @@ impl Glance {
     }
 }
 
-/// A record that fits one place.
+/// A record that fits one place, with the evidence for it.
 #[derive(Debug, Deserialize)]
 pub struct Link {
     pub place: String,
+    pub metres: f64,
+    pub name: f64,
+    pub reasons: Vec<String>,
 }
 
-/// Which links of one source can be made without a person. Two new records that fit the same place contradict each
-/// other: at most one of them is right, and nothing says which.
+/// Which links of one source stand. For a source two records are two places, so of several that fit one place only the
+/// closest describes it.
 pub fn accept(links: &[Link]) -> Vec<bool> {
-    let mut count: HashMap<&str, usize> = HashMap::new();
-    for link in links {
-        *count.entry(&link.place).or_default() += 1;
+    let closeness = |link: &Link| closeness(link.name, link.reasons.iter().map(String::as_str), link.metres);
+    let mut best: HashMap<&str, usize> = HashMap::new();
+    for (i, link) in links.iter().enumerate() {
+        let first = best.entry(&link.place).or_insert(i);
+        if closeness(link) > closeness(&links[*first]) {
+            *first = i;
+        }
     }
-    links.iter().map(|link| count[link.place.as_str()] == 1).collect()
+    links.iter().enumerate().map(|(i, link)| best[link.place.as_str()] == i).collect()
+}
+
+/// Orders what fits: the same name first, then what else agrees, then the better name and the shorter distance.
+fn closeness<'a>(name: f64, reasons: impl Iterator<Item = &'a str>, metres: f64) -> (bool, i32, f64, f64) {
+    let agrees = |reason: &str| i32::from(reason.starts_with("same_")) - i32::from(reason.starts_with("other_"));
+    (name >= SAME_NAME, reasons.map(agrees).sum(), name, -metres)
 }
 
 /// How well a place fits a record.
@@ -204,14 +217,15 @@ struct Found {
 /// Phone, website, address and kind: whether they contradict, are not known or agree.
 type Support = [Option<bool>; 4];
 
-/// Whether a place is the only one of its name among those that fit, and none of the others has more in its favour. The
-/// others are most likely duplicates of it that a source has under a name of their own.
-fn is_clearly_best(place: &Found, others: &[&Found]) -> bool {
+/// The one that is meant when several places fit. They are most likely duplicates of each other, so it has to have the
+/// name of the record, and none of the others may have a fact in its favour that it lacks.
+fn clearly_best<'a>(places: &[&'a Found]) -> Option<&'a Found> {
+    let closeness = |f: &Found| closeness(f.evidence.name, f.evidence.reasons.iter().copied(), f.evidence.metres);
+    let order = |f: &Found| (closeness(f), std::cmp::Reverse(f.evidence.id.clone()));
+    let best = places.iter().copied().reduce(|best, f| if order(f) > order(best) { f } else { best })?;
     let strength = |fact: Option<bool>| fact.map_or(1, |agrees| if agrees { 2 } else { 0 });
-    let no_weaker = |other: &Found| place.support.iter().zip(other.support).all(|(a, b)| strength(*a) >= strength(b));
-    let is_place = |other: &Found| std::ptr::eq(place, other);
-    place.evidence.name >= SAME_NAME
-        && others.iter().all(|other| is_place(other) || other.evidence.name < SAME_NAME && no_weaker(other))
+    let no_weaker = |other: &&Found| best.support.iter().zip(other.support).all(|(a, b)| strength(*a) >= strength(b));
+    (best.evidence.name >= SAME_NAME && places.iter().all(no_weaker)).then_some(best)
 }
 
 fn conclude(mut found: Vec<Found>, incomplete: bool) -> Decision {
@@ -219,7 +233,7 @@ fn conclude(mut found: Vec<Found>, incomplete: bool) -> Decision {
     let likely = found.iter().filter(|f| f.fit == Fit::Likely).count();
     let rivals = found.iter().filter(|f| f.fit == Fit::Likely || f.evidence.name >= SAME_NAME).count();
     let least = if sure.is_empty() && likely == 1 && rivals == 1 && !incomplete { Fit::Likely } else { Fit::Sure };
-    let best = sure.iter().find(|f| is_clearly_best(f, &sure)).map(|f| f.evidence.id.clone());
+    let best = clearly_best(&sure).map(|f| f.evidence.id.clone());
     for Found { fit, evidence, .. } in &mut found {
         let same = *fit >= least && best.as_ref().is_none_or(|id| *id == evidence.id);
         evidence.verdict = if same { Outcome::Same } else { Outcome::Uncertain };
@@ -624,10 +638,13 @@ mod tests {
     }
 
     #[test]
-    fn two_equal_candidates_stay_open() {
-        let decision = decide_between(at("Example Inn", 5.0), vec![at("Example Inn", 0.0), at("Example Inn", 12.0)]);
-        assert_eq!((decision.outcome, decision.id), (Outcome::Uncertain, None));
-        assert_eq!(decision.evidence.len(), 2);
+    fn of_two_equal_candidates_the_nearer_one_is_meant() {
+        let decide = |a, b| decide_between(at("Example Inn", 5.0), vec![at("Example Inn", a), at("Example Inn", b)]);
+        assert_eq!(decide(0.0, 12.0).id.as_deref(), Some("place-0"));
+        assert_eq!(decide(12.0, 0.0).id.as_deref(), Some("place-1"));
+        // Never by the order in which the host passes them on.
+        assert_eq!(decide(5.0, 5.0).id.as_deref(), Some("place-0"));
+        assert_eq!(decide(0.0, 12.0).evidence.len(), 2);
     }
 
     #[test]
@@ -769,8 +786,9 @@ mod tests {
         // The other one has the phone number in its favour.
         let decision = decide_between(opera("Exampleoper", 30.0, "01 234 5678"), places("01 234 5678"));
         assert_eq!(decision.outcome, Outcome::Uncertain);
+        // Twice the same: the nearer one.
         let twice = vec![opera("Exampleoper", 0.0, ""), opera("Exampleoper", 5.0, "")];
-        assert_eq!(decide_between(opera("Exampleoper", 30.0, ""), twice).outcome, Outcome::Uncertain);
+        assert_eq!(decide_between(opera("Exampleoper", 30.0, ""), twice).id.as_deref(), Some("place-1"));
     }
 
     #[test]
@@ -865,9 +883,24 @@ mod tests {
     }
 
     #[test]
-    fn records_that_fit_one_place_contradict_each_other() {
-        let links = ["a", "b", "a", "c"].map(|place| Link { place: place.into() });
-        assert_eq!(accept(&links), [false, true, false, true]);
+    fn of_several_records_the_closest_describes_the_place() {
+        let link = |place: &str, name, metres, reasons: &[&str]| Link {
+            place: place.into(),
+            metres,
+            name,
+            reasons: reasons.iter().map(|r| (*r).into()).collect(),
+        };
+        let links = [
+            link("a", 0.7, 2.0, &["same_kind", "same_phone"]),
+            link("b", 0.7, 90.0, &[]),
+            link("a", 1.0, 30.0, &["same_kind", "other_phone"]),
+            link("c", 1.0, 5.0, &["same_kind"]),
+            link("c", 1.0, 20.0, &["same_kind", "same_address"]),
+            link("d", 1.0, 20.0, &[]),
+            link("d", 1.0, 10.0, &[]),
+            link("d", 1.0, 10.0, &[]),
+        ];
+        assert_eq!(accept(&links), [false, true, true, false, true, false, true, false]);
     }
 
     #[test]
