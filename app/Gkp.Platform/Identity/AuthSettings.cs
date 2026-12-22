@@ -16,6 +16,7 @@ public sealed record AuthSettings
     /// <summary>Scopes to ask for at the sign-in, separated by spaces.</summary>
     public string Scope { get; init; } = "openid profile";
 
+    /// <summary>The claim with the permissions. Those in <c>resource_access</c> for the audience count as well.</summary>
     public string PermissionClaim { get; init; } = "permission";
     public PermissionValues Permissions { get; init; } = new();
 

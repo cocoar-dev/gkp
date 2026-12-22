@@ -82,6 +82,20 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Takes_the_permissions_for_this_service_from_the_provider()
+    {
+        _provider.User = new
+        {
+            sub = "u2",
+            name = "Browser User",
+            resource_access = new { gkp = new { permissions = new[] { "gkp:edit" } }, other = new { permissions = new[] { "gkp:publish" } } },
+        };
+        await SignIn();
+        var me = JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement;
+        Assert.Equal(["read", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+    }
+
+    [Fact]
     public async Task Never_leads_to_another_site() => Assert.Equal("/", (await SignIn("https://evil.example")).Headers.Location!.OriginalString);
 
     [Fact]
@@ -111,11 +125,13 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
 
         public string Challenge { get; set; } = "";
 
+        public object User { get; set; } = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } };
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.AbsolutePath == "/me")
             {
-                return Answer(new { sub = "u2", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } });
+                return Answer(User);
             }
 
             var form = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));

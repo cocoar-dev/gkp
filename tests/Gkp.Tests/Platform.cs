@@ -122,7 +122,8 @@ public class PlatformHost(string connection, string environment = "Production") 
     }
 
     public static string Token(
-        string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null)
+        string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,
+        string access = "{}")
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(5));
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -132,7 +133,13 @@ public class PlatformHost(string connection, string environment = "Production") 
             NotBefore = expires.AddHours(-1),
             IssuedAt = expires.AddHours(-1),
             Expires = expires,
-            Claims = new Dictionary<string, object> { ["sub"] = "u1", ["name"] = "Test Editor", ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray() },
+            Claims = new Dictionary<string, object>
+            {
+                ["sub"] = "u1",
+                ["name"] = "Test Editor",
+                ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray(),
+                ["resource_access"] = JsonDocument.Parse(access).RootElement,
+            },
             SigningCredentials = credentials ?? new(Key, SecurityAlgorithms.RsaSha256),
         });
     }
