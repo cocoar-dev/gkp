@@ -16,6 +16,9 @@ public record PlaceDescription
     /// <summary>Places of the category cover hectares, and sources put them far apart.</summary>
     public bool Spacious { get; init; }
 
+    /// <summary>Businesses of the category come and go in rooms that stay, so another name is another place.</summary>
+    public bool Tenant { get; init; }
+
     public string? Street { get; init; }
     public string? Locality { get; init; }
     public string? Website { get; init; }

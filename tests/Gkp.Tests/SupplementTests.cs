@@ -82,6 +82,22 @@ public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
     }
 
     [Fact]
+    public async Task A_shop_is_not_what_was_in_its_rooms_before()
+    {
+        var region = NewRegion();
+        var items = new[] { NewItem(region), NewItem(region, 2) };
+        await Import(region, [.. items.Select((item, i) => new Delivered($"{region.Name}-{i}", new
+        {
+            name = $"Buchhandlung Muster {i}", position = region.Point(i * 60), source_category = new[] { "shop", "shop=books" }, source_wikidata = item,
+        }, null))], source: "osm");
+        var result = await Supplement(region, [Item(region, items[0], "Alte Apotheke"), Item(region, items[1], "Buchhandlung Muster 1", 60)]);
+        Assert.Equal((1, 1), (result.Matched, result.Unlinked));
+        Assert.Equal("store", (await Place($"{region.Name}-0")).Category);
+        Assert.Null((await Place($"{region.Name}-0")).ShortDescription);
+        Assert.NotNull((await Place($"{region.Name}-1")).ShortDescription);
+    }
+
+    [Fact]
     public async Task A_corrected_identifier_takes_the_wrong_facts_away()
     {
         var region = NewRegion();

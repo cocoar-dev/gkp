@@ -22,6 +22,9 @@ pub struct Description {
     /// Places of the category cover hectares: one source puts a park in its middle, another one at its gate.
     #[serde(default)]
     pub spacious: bool,
+    /// Businesses of the category come and go in rooms that stay: another name there is another place.
+    #[serde(default)]
+    pub tenant: bool,
     #[serde(default)]
     pub street: Option<String>,
     #[serde(default)]
@@ -128,14 +131,15 @@ pub fn decide_area(request: &AreaRequest) -> Vec<Decision> {
     request.records.iter().map(decide).collect()
 }
 
-/// So close to its coordinates a place is what an identifier says, whatever its name.
+/// So close to its coordinates a place is what an identifier says, whatever its name, unless it is a tenant.
 const IDENTIFIED: f64 = 150.0;
 
 /// Whole parks and airports are further from the middle that another source gives them.
 const IDENTIFIED_SPACIOUS: f64 = 3000.0;
 
 /// Which of the candidates a record is about when each of them names the identifier of the record. That says more than
-/// any likeness. The distance shows where somebody mistook it: for the company, the district or the former building.
+/// any likeness. The distance shows where somebody mistook it for the company or the district, and the name where a shop
+/// has the identifier of its building or of the shop before.
 pub fn identify(request: &Request) -> Decision {
     let record = Prepared::new(&request.record);
     let mut found: Vec<Found> = request
@@ -147,7 +151,7 @@ pub fn identify(request: &Request) -> Decision {
             let name = name_similarity(&record, &place);
             let reach = if place.of.spacious { IDENTIFIED_SPACIOUS } else { MAX_METRES };
             let common = Common::new(metres, &record, &place);
-            (metres <= IDENTIFIED || metres <= reach && name >= ALIKE).then(|| Found {
+            (metres <= IDENTIFIED && !place.of.tenant || metres <= reach && name >= ALIKE).then(|| Found {
                 fit: Fit::Sure,
                 support: common.support(),
                 evidence: common.evidence(&candidate.id, name, Outcome::Uncertain),
@@ -704,6 +708,7 @@ mod tests {
             category: None,
             category_group: None,
             spacious: false,
+            tenant: false,
             street: None,
             locality: None,
             website: None,
@@ -743,6 +748,11 @@ mod tests {
         park.spacious = true;
         assert_eq!(identified(at("Botanic Garden", 0.0), vec![park]).as_deref(), Some("0"));
         assert_eq!(identified(at("Town Hall", 0.0), vec![at("Rathauskeller", 140.0)]).as_deref(), Some("0"));
+        let mut shop = at("Example Books", 2.0);
+        assert!(identified(at("Former Pharmacy", 0.0), vec![shop.clone()]).is_some());
+        shop.tenant = true;
+        assert_eq!(identified(at("Former Pharmacy", 0.0), vec![shop.clone()]), None);
+        assert!(identified(at("Example Bookshop", 0.0), vec![shop]).is_some());
         assert_eq!(identified(at("Example District", 0.0), vec![at("Council Office", 400.0)]), None);
         assert_eq!(identified(at("Old Theatre", 0.0), vec![at("Old Theatre", 1_100.0)]), None);
         assert_eq!(identified(at("Old Theatre", 0.0), vec![]), None);
