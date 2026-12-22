@@ -104,7 +104,16 @@ public sealed class HostingTests(DatabaseServer server)
         }
 
         await using var host = new PlatformHost(server.Name(name));
-        var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        CancellationToken stopping;
+        try
+        {
+            stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+            stopping = new(canceled: true); // it ended before anybody could ask
+        }
+
         await Task.Delay(TimeSpan.FromSeconds(20), stopping).ContinueWith(_ => { }, TaskScheduler.Default);
         Assert.True(stopping.IsCancellationRequested);
         Assert.Contains("Critical The service cannot start: The migration '0001_catalog' was changed", host.Log.All);
