@@ -40,6 +40,35 @@ test('a new place gets its position from the map and warns about a similar one',
   await expect(page.getByText('Redaktionell gepflegt')).toBeVisible();
 });
 
+for (const trouble of ['takes long', 'fails']) {
+  test(`a place is not saved without a hint when the question for similar ones ${trouble}`, async ({ page }) => {
+    let asked = 0;
+    await page.route('**/api/v1/places/similar', async (route) => {
+      if (++asked > 1) return route.continue();
+      if (trouble === 'fails') return route.abort();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return route.continue();
+    });
+    await page.goto('/new');
+    await page.getByRole('combobox', { name: 'Kategorie' }).click();
+    await page.getByRole('option', { name: /Café/ }).click();
+    await field(page, 'Breite').fill('48,2091');
+    await field(page, 'Länge').fill('16,3809');
+    await field(page, 'Name').fill('Eissalon Polar');
+    const save = page.getByRole('button', { name: 'Speichern' });
+    // While typing the question comes on its own, a quick click on save asks it itself.
+    if (trouble === 'takes long') await expect.poll(() => asked).toBe(1);
+    await save.click();
+    if (trouble === 'fails') {
+      await expect.poll(() => asked).toBe(1);
+      await expect(save).toBeEnabled();
+      await save.click();
+    }
+    await expect(page.getByRole('alert').filter({ hasText: 'Gibt es diesen Ort schon?' })).toBeVisible();
+    await expect(page).toHaveURL(/\/new/);
+  });
+}
+
 test('hours with a last admission are entered for one day and copied to all', async ({ page }) => {
   await page.goto(`/places/${id(7)}/edit`);
   await page.getByRole('group', { name: 'Status am Mo' }).getByRole('button', { name: 'Geöffnet' }).click();

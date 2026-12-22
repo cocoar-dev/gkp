@@ -4,7 +4,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ApiError, api } from '../api/client';
-import type { OperatingStatus, PlaceProfile, Position, SimilarPlace } from '../api/contracts';
+import type { OperatingStatus, PlaceProfile, Position, SimilarPlace, SimilarQuestion } from '../api/contracts';
 import PlaceMap from '../components/PlaceMap.vue';
 import DateField from '../components/DateField.vue';
 import ScheduleEditor from '../components/ScheduleEditor.vue';
@@ -97,31 +97,49 @@ const similar = ref<SimilarPlace[]>([]);
 const accepted = ref(false);
 let typing: ReturnType<typeof setTimeout> | undefined;
 let question = '';
+let answer = Promise.resolve();
 
-async function findSimilar(): Promise<void> {
+/** Whoever asks the same again waits for the same answer. After a failure the question is asked anew. */
+function findSimilar(): Promise<void> {
   const at = position.value;
   const name = form.value.name.trim();
-  if (props.id || !at || !name) return void (similar.value = []);
-  const asked = JSON.stringify([name, at, form.value.category, valueOf(form.value, 'address'), form.value.website, form.value.phone]);
-  if (asked === question) return;
-  question = asked;
-  const found = await api.similar({
+  if (props.id || !at || !name) {
+    question = '';
+    similar.value = [];
+    return Promise.resolve();
+  }
+  const description = {
     name,
     position: at,
     category: form.value.category,
     address: valueOf(form.value, 'address') as object | null,
     website: valueOf(form.value, 'website') as string | null,
     phone: valueOf(form.value, 'phone') as string | null,
-  });
-  if (asked !== question) return;
-  const known = similar.value.map((s) => s.place.id);
-  if (found.some((s) => !known.includes(s.place.id))) accepted.value = false;
-  similar.value = found;
+  };
+  const asked = JSON.stringify(description);
+  if (asked !== question) {
+    question = asked;
+    answer = ask(description, asked);
+  }
+  return answer;
+}
+
+async function ask(description: SimilarQuestion, asked: string): Promise<void> {
+  try {
+    const found = await api.similar(description);
+    if (asked !== question) return;
+    const known = similar.value.map((s) => s.place.id);
+    if (found.some((s) => !known.includes(s.place.id))) accepted.value = false;
+    similar.value = found;
+  } catch (error) {
+    if (asked === question) question = '';
+    throw error;
+  }
 }
 watch([() => form.value.name, position, () => form.value.category], () => {
   clearTimeout(typing);
   // Only a hint while typing. Saving asks again and reports a failure.
-  typing = setTimeout(() => findSimilar().catch(() => (question = '')), 500);
+  typing = setTimeout(() => findSimilar().catch(() => {}), 500);
 });
 const similarMarkers = computed(() => similar.value.map((s, i) => ({ ...s.place, label: String(i + 1) })));
 
