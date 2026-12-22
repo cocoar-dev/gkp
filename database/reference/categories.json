@@ -34,6 +34,7 @@
     { "key": "event_venue", "group": "entertainment", "weight": 0.4, "en": "Event venue", "de": "Veranstaltungsort", "emoji": "🎪" },
     { "key": "restaurant", "group": "food", "weight": 0.7, "tenant": true, "en": "Restaurant", "de": "Restaurant" },
     { "key": "cafe", "group": "food", "weight": 0.7, "tenant": true, "en": "Café", "de": "Café", "emoji": "☕" },
+    { "key": "pub", "group": "food", "weight": 0.6, "tenant": true, "en": "Pub", "de": "Pub oder Kneipe", "emoji": "🍺" },
     { "key": "bar", "group": "food", "weight": 0.6, "tenant": true, "en": "Bar", "de": "Bar", "emoji": "🍸" },
     { "key": "fast_food", "group": "food", "weight": 0.5, "tenant": true, "en": "Snack or fast food", "de": "Imbiss oder Fast Food", "emoji": "🍔" },
     { "key": "hotel", "group": "lodging", "weight": 0.7, "tenant": true, "en": "Hotel", "de": "Hotel", "emoji": "🏨" },
