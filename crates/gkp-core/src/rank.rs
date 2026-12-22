@@ -14,6 +14,9 @@ pub struct Request {
 pub struct Candidate {
     pub id: String,
     pub keys: Vec<String>,
+    /// What the place is called first. The other keys are from its other names. Without it all count the same.
+    #[serde(default)]
+    pub name: String,
     /// Street, postcode and town as the place has them. They tell apart what has the same name.
     #[serde(default)]
     pub address: String,
@@ -48,6 +51,10 @@ const MEANT: f64 = 0.6;
 /// What a word in the address counts, compared with one in the name.
 const ADDRESS: f64 = 0.9;
 
+/// What another name counts, compared with the own one: it may be a former one, or that of the district. Little enough
+/// that the palace still comes before the station of the same name.
+const OTHER_NAME: f64 = 0.985;
+
 pub fn rank(request: &Request) -> Response {
     let mut items: Vec<(Ranked, f64)> = request
         .candidates
@@ -66,7 +73,8 @@ pub fn rank(request: &Request) -> Response {
                 // Nearby places in walking distance compete by prominence, further ones by distance.
                 0.35 * c.prominence + 0.65 * near
             } else {
-                0.7 * text + 0.2 * c.prominence + 0.1 * near
+                // Fame makes up for no word that is missing: the station is no answer to `Example Books Station Road`.
+                text * (0.7 + 0.2 * c.prominence) + 0.1 * near
             };
             Some((Ranked { id: c.id.clone(), score: (score * 10_000.0).round() / 10_000.0 }, c.metres.unwrap_or(0.0)))
         })
@@ -81,8 +89,12 @@ pub fn rank(request: &Request) -> Response {
 fn text_score(queries: &[String], candidate: &Candidate) -> f64 {
     // Most queries are one word, and an address never answers them.
     let address = if queries.iter().any(|q| q.contains(' ')) { address_words(&candidate.address) } else { vec![] };
-    let pairs = queries.iter().flat_map(|q| candidate.keys.iter().map(move |k| (q, k)));
-    pairs.map(|(q, k)| compare(q, k, &address)).fold(0.0, f64::max)
+    let own = [fold(&candidate.name), transliterate(&candidate.name)];
+    let scores = candidate.keys.iter().map(|key| {
+        let score = queries.iter().map(|q| compare(q, key, &address)).fold(0.0, f64::max);
+        if candidate.name.is_empty() || own.contains(key) { score } else { OTHER_NAME * score }
+    });
+    scores.fold(0.0, f64::max)
 }
 
 /// The words in both spellings, and the whole as one word: `Example Straße` is also written `Examplestraße`.
@@ -114,6 +126,11 @@ fn best<'a>(asked: &str, last: bool, words: impl Iterator<Item = &'a str>) -> f6
     scores.fold(0.0, f64::max)
 }
 
+fn letters(text: &str) -> impl Iterator<Item = char> {
+    let bare = ["the ", "der ", "die ", "das "].iter().find_map(|article| text.strip_prefix(article));
+    bare.unwrap_or(text).chars().filter(|c| *c != ' ')
+}
+
 struct Asked {
     tells_apart: bool,
     weight: f64,
@@ -125,8 +142,8 @@ fn compare(query: &str, key: &str, address: &[String]) -> f64 {
     if query == key {
         return 1.0;
     }
-    // Gaps are a matter of spelling: `Stephans Dom`.
-    if query.chars().filter(|c| *c != ' ').eq(key.chars().filter(|c| *c != ' ')) {
+    // Gaps are a matter of spelling, and so is the article: `Stephans Dom`, `The Globe`.
+    if letters(query).eq(letters(key)) {
         return 0.99;
     }
     let last = query.split(' ').count() - 1;
@@ -168,6 +185,7 @@ mod tests {
             .map(|(name, prominence, metres)| Candidate {
                 id: (*name).into(),
                 keys: to_keys(name),
+                name: String::new(),
                 address: String::new(),
                 named: false,
                 prominence: *prominence,
@@ -215,6 +233,7 @@ mod tests {
         let place = |id: &str, prominence, named| Candidate {
             id: id.into(),
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            name: String::new(),
             address: String::new(),
             named,
             prominence,
@@ -241,6 +260,7 @@ mod tests {
             .map(|(name, address)| Candidate {
                 id: format!("{name}, {address}"),
                 keys: to_keys(name),
+                name: String::new(),
                 address: (*address).into(),
                 named: false,
                 prominence: 0.5,
@@ -295,10 +315,18 @@ mod tests {
     }
 
     #[test]
+    fn an_article_is_a_matter_of_spelling() {
+        let places = [("The Example", 0.5, None), ("Example Theatre", 0.55, None)];
+        assert_eq!(search("example", &places)[0], "The Example");
+        assert_eq!(search("the example", &[("Example", 0.5, None), ("The Example Theatre", 0.55, None)])[0], "Example");
+    }
+
+    #[test]
     fn a_shop_in_the_street_beats_a_station_called_like_it() {
         let place = |id: &str, address: &str, prominence| Candidate {
             id: id.into(),
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            name: String::new(),
             address: address.into(),
             named: false,
             prominence,
@@ -307,6 +335,43 @@ mod tests {
         let candidates = vec![place("Example Street-Opera", "", 0.8), place("Muster Pharmacy", "9 Example Street", 0.3)];
         let items = rank(&Request { query: vec!["pharmacy example street".into()], candidates, limit: 10 }).items;
         assert_eq!(items[0].id, "Muster Pharmacy");
+    }
+
+    #[test]
+    fn fame_makes_up_for_no_missing_word() {
+        let place = |id: &str, address: &str, prominence| Candidate {
+            id: id.into(),
+            keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            name: id.into(),
+            address: address.into(),
+            named: false,
+            prominence,
+            metres: None,
+        };
+        let candidates = vec![place("Garden Court Road", "", 1.0), place("Muster", "9 Garden Court Road", 0.2)];
+        let items = rank(&Request { query: vec!["muster garden court road".into()], candidates, limit: 10 }).items;
+        assert_eq!(items[0].id, "Muster");
+    }
+
+    #[test]
+    fn the_own_name_counts_more_than_another_one() {
+        let place = |names: &[&str], prominence| Candidate {
+            id: names[0].into(),
+            keys: keys(&KeysRequest { texts: names.iter().map(|n| (*n).into()).collect() }).keys,
+            name: names[0].into(),
+            address: String::new(),
+            named: false,
+            prominence,
+            metres: None,
+        };
+        let order = |palace: f64| {
+            let candidates = vec![place(&["Example Palace", "Example"], palace), place(&["Example"], 0.8)];
+            let items = rank(&Request { query: vec!["example".into()], candidates, limit: 10 }).items;
+            items.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        assert_eq!(order(0.84), ["Example", "Example Palace"]);
+        // One that is much better known is still meant.
+        assert_eq!(order(0.9), ["Example Palace", "Example"]);
     }
 
     #[test]

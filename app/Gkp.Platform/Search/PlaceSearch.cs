@@ -75,7 +75,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         {
             var (candidates, capped) = await Candidates(snapshot, question, keys, categories);
             var ranked = engine.Rank(new(
-                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Address, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
+                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || (capped && ranked.Count == candidates.Count);
             return new SearchAnswer(

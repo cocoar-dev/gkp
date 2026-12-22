@@ -119,9 +119,11 @@ public sealed record TextSplit(string Name, string Address);
 
 public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
 
+/// <param name="Keys">The search keys of all names.</param>
+/// <param name="Name">What the place is called first.</param>
 /// <param name="Address">Street, postcode and town, as the place has them.</param>
 /// <param name="Named">The query is the name of its category.</param>
-public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, string Address, bool Named, double Prominence, double? Metres);
+public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, string Name, string Address, bool Named, double Prominence, double? Metres);
 
 public sealed record RankedCandidate(string Id, double Score);
 
