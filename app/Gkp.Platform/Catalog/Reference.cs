@@ -60,6 +60,9 @@ public sealed class Reference
     /// </summary>
     public IReadOnlyList<string> Areas { get; }
 
+    /// <returns>Null without a category.</returns>
+    public bool? IsArea(string? category) => category is null ? null : Areas.Contains(category);
+
     public CategoryInfo? Find(string category) => _categories.GetValueOrDefault(category);
 
     /// <summary>

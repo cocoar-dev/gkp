@@ -16,6 +16,9 @@ public record PlaceDescription
     /// <summary>Places of the category cover hectares, and sources put them far apart.</summary>
     public bool Spacious { get; init; }
 
+    /// <summary>Whether places of the category have others in them, such as a district. Null without a category.</summary>
+    public bool? Area { get; init; }
+
     /// <summary>Businesses of the category come and go in rooms that stay, so another name is another place.</summary>
     public bool Tenant { get; init; }
 
