@@ -1,7 +1,7 @@
 //! Proposes which catalog place a source record describes. A wrong link mixes two businesses, a missed one only
 //! leaves a duplicate, so every doubt ends in `uncertain` and is left to the host.
 use crate::geo::{Position, distance};
-use crate::text::{Trigrams, fold, transliterate, trigrams};
+use crate::text::{CITY, Trigrams, fold, transliterate, trigrams, word_weight};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -15,9 +15,13 @@ pub struct Description {
     pub position: Position,
     #[serde(default)]
     pub category: Option<String>,
-    /// The broad kind of the category: a museum and a gallery may be one place, a museum and a bank not.
+    /// The broad kind of the category: a museum and a gallery may be one place, a museum and a bank hardly. Missing when
+    /// the category only says that a source did not know better.
     #[serde(default)]
     pub category_group: Option<String>,
+    /// Places of the category cover hectares: one source puts a park in its middle, another one at its gate.
+    #[serde(default)]
+    pub spacious: bool,
     #[serde(default)]
     pub street: Option<String>,
     #[serde(default)]
@@ -74,6 +78,12 @@ pub struct Evidence {
     pub reasons: Vec<&'static str>,
 }
 
+/// From here names agree but for their spelling and words that say little.
+const SAME_NAME: f64 = 0.85;
+
+/// Sources put the same place up to this far apart, at its door or in the middle of the building.
+const AT_THE_DOOR: f64 = 40.0;
+
 /// Closer than this a place counts even with another address.
 const NEXT_DOOR: f64 = 100.0;
 
@@ -127,21 +137,19 @@ struct Glance {
     /// The last six digits. Phones that agree share them.
     phone: Option<u32>,
     street: bool,
-    /// Streets that agree have the same one, as far as both have any.
-    number: Option<u32>,
+    numbers: Option<Numbers>,
 }
 
 impl Glance {
     fn new(of: &Prepared) -> Self {
         let Position { lat, lon } = of.of.position;
-        let number = of.street.as_ref().and_then(|s| s.number.as_deref());
         Self {
             lat,
             lon,
             width: DEGREE * (lat.abs() + 0.01).min(90.0).to_radians().cos(),
             phone: of.phone.as_deref().and_then(|p| p[p.len() - 6..].parse().ok()),
             street: of.street.is_some(),
-            number: number.map(|n| n.bytes().fold(0, |sum: u32, b| sum.wrapping_mul(10).wrapping_add(u32::from(b)))),
+            numbers: of.street.as_ref().and_then(|s| s.numbers),
         }
     }
 
@@ -151,7 +159,7 @@ impl Glance {
         let (north, east) = ((self.lat - other.lat).abs() * DEGREE, apart.min(360.0 - apart) * self.width);
         let square = north * north + east * east;
         let within = |metres: f64| square <= metres * metres;
-        let other_number = both(&self.number, &other.number, |a, b| a != b) == Some(true);
+        let other_number = both(&self.numbers, &other.numbers, Numbers::overlap) == Some(false);
         within(NEXT_DOOR)
             || within(NEIGHBOURS) && !other_number
             || within(MAX_METRES)
@@ -175,7 +183,48 @@ pub fn accept(links: &[Link]) -> Vec<bool> {
     links.iter().map(|link| count[link.place.as_str()] == 1).collect()
 }
 
-fn conclude(mut evidence: Vec<Evidence>, incomplete: bool) -> Decision {
+/// How well a place fits a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    No,
+    /// For a person to decide.
+    Maybe,
+    /// Good enough as long as no other place could be meant.
+    Likely,
+    Sure,
+}
+
+/// A place that is or may be the described one.
+struct Found {
+    fit: Fit,
+    support: Support,
+    evidence: Evidence,
+}
+
+/// Phone, website, address and kind: whether they contradict, are not known or agree.
+type Support = [Option<bool>; 4];
+
+/// Whether a place is the only one of its name among those that fit, and none of the others has more in its favour. The
+/// others are most likely duplicates of it that a source has under a name of their own.
+fn is_clearly_best(place: &Found, others: &[&Found]) -> bool {
+    let strength = |fact: Option<bool>| fact.map_or(1, |agrees| if agrees { 2 } else { 0 });
+    let no_weaker = |other: &Found| place.support.iter().zip(other.support).all(|(a, b)| strength(*a) >= strength(b));
+    let is_place = |other: &Found| std::ptr::eq(place, other);
+    place.evidence.name >= SAME_NAME
+        && others.iter().all(|other| is_place(other) || other.evidence.name < SAME_NAME && no_weaker(other))
+}
+
+fn conclude(mut found: Vec<Found>, incomplete: bool) -> Decision {
+    let sure: Vec<&Found> = found.iter().filter(|f| f.fit == Fit::Sure).collect();
+    let likely = found.iter().filter(|f| f.fit == Fit::Likely).count();
+    let rivals = found.iter().filter(|f| f.fit == Fit::Likely || f.evidence.name >= SAME_NAME).count();
+    let least = if sure.is_empty() && likely == 1 && rivals == 1 && !incomplete { Fit::Likely } else { Fit::Sure };
+    let best = sure.iter().find(|f| is_clearly_best(f, &sure)).map(|f| f.evidence.id.clone());
+    for Found { fit, evidence, .. } in &mut found {
+        let same = *fit >= least && best.as_ref().is_none_or(|id| *id == evidence.id);
+        evidence.verdict = if same { Outcome::Same } else { Outcome::Uncertain };
+    }
+    let mut evidence: Vec<Evidence> = found.into_iter().map(|f| f.evidence).collect();
     evidence.sort_by(|a, b| {
         let order = |e: &Evidence| (e.verdict != Outcome::Same, -e.name, e.metres);
         order(a).partial_cmp(&order(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.id.cmp(&b.id))
@@ -184,7 +233,7 @@ fn conclude(mut evidence: Vec<Evidence>, incomplete: bool) -> Decision {
     let outcome = match same {
         1 => Outcome::Same,
         0 if evidence.is_empty() && !incomplete => Outcome::New,
-        _ => Outcome::Uncertain, // two places that both fit are most likely duplicates of each other
+        _ => Outcome::Uncertain, // of two places that fit alike nothing says which one is meant
     };
     let id = (outcome == Outcome::Same).then(|| evidence[0].id.clone());
     evidence.truncate(5);
@@ -221,6 +270,8 @@ struct Common {
     website: Option<bool>,
     street: Option<bool>,
     group: Option<bool>,
+    category: bool,
+    spacious: bool,
 }
 
 impl Common {
@@ -231,6 +282,8 @@ impl Common {
             website: both(&a.website, &b.website, |a, b| a == b),
             street: both(&a.street, &b.street, Street::agrees),
             group: both(&a.of.category_group, &b.of.category_group, |a, b| a == b),
+            category: both(&a.of.category, &b.of.category, |a, b| a == b) == Some(true),
+            spacious: a.of.spacious && b.of.spacious,
         }
     }
 
@@ -242,27 +295,38 @@ impl Common {
             || metres <= MAX_METRES && (street == Some(true) || phone == Some(true))
     }
 
-    fn verdict(&self, name: f64) -> Outcome {
-        let &Self { metres, phone, website, street, group } = self;
+    fn fit(&self, name: f64) -> Fit {
+        let &Self { metres, phone, website, street, group, category, spacious } = self;
+        let same_name = name >= SAME_NAME;
+        let alike = name >= 0.6;
         // A chain shares its website, sometimes even one phone number, between branches: contact data only
         // supports a name and never replaces it.
-        let contact = phone == Some(true) || website == Some(true);
-        let supported = contact || street == Some(true);
-        let contradicted = street == Some(false) || group == Some(false);
+        let same_contact = phone == Some(true) || website == Some(true);
+        let other_contact = !same_contact && (phone == Some(false) || website == Some(false));
+        let (same_street, other_street) = (street == Some(true), street == Some(false));
+        let other_kind = group == Some(false);
 
-        if metres <= 40.0 && name >= 0.85 && !contradicted
-            || metres <= 150.0 && name >= 0.85 && supported && !contradicted
-            || metres <= NEXT_DOOR && name >= 0.6 && contact && street != Some(false) && group != Some(false)
-        {
-            Outcome::Same
-        } else if metres <= NEXT_DOOR && name >= 0.6
-            || metres <= NEIGHBOURS && name >= 0.85 && street != Some(false)
-            || metres <= MAX_METRES && name >= 0.85 && (street == Some(true) || phone == Some(true))
-            || metres <= 60.0 && contact && phone == Some(true)
-        {
-            Outcome::Uncertain
-        } else {
-            Outcome::New
+        // A house at a corner has two addresses, and sources often are wrong by a door.
+        let sure = metres <= AT_THE_DOOR
+            && (same_name && (same_contact || same_street || !other_kind && !(other_street && other_contact))
+                || same_street && !other_kind && (alike || name >= 0.25 && phone == Some(true)))
+            || metres <= 150.0 && same_name && (same_contact || same_street) && !other_street && !other_kind
+            || metres <= NEXT_DOOR && alike && same_contact && !other_street && !other_kind;
+        let likely = !other_street
+            && !other_kind
+            && (metres <= if spacious && category { NEIGHBOURS } else { NEXT_DOOR } && same_name
+                || metres <= AT_THE_DOOR && alike && category && !other_contact);
+        // What has the name of a square is often something else at the square.
+        let maybe = metres <= AT_THE_DOOR && alike
+            || metres <= NEXT_DOOR && alike && !other_kind
+            || metres <= NEIGHBOURS && same_name && !other_street && !other_kind
+            || metres <= MAX_METRES && same_name && (same_street || phone == Some(true))
+            || metres <= 60.0 && phone == Some(true);
+        match () {
+            _ if sure => Fit::Sure,
+            _ if likely => Fit::Likely,
+            _ if maybe => Fit::Maybe,
+            _ => Fit::No,
         }
     }
 
@@ -283,8 +347,8 @@ impl Common {
     }
 }
 
-/// The evidence for a place that is or may be the described one.
-fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Evidence> {
+/// The evidence for a place that is or may be the described one. Its verdict depends on the other places.
+fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Found> {
     let metres = distance(record.of.position, place.of.position);
     if metres > MAX_METRES {
         return None;
@@ -294,8 +358,9 @@ fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Evidence> {
         return None;
     }
     let name = name_similarity(record, place);
-    let verdict = common.verdict(name);
-    (verdict != Outcome::New).then(|| common.evidence(id, name, verdict))
+    let fit = common.fit(name);
+    let support = [common.phone, common.website, common.street, common.group];
+    (fit != Fit::No).then(|| Found { fit, support, evidence: common.evidence(id, name, Outcome::Uncertain) })
 }
 
 #[derive(Debug, Deserialize)]
@@ -347,46 +412,6 @@ struct Word {
     trigrams: Trigrams,
 }
 
-/// Words that say what or where a place is, not which one.
-const GENERIC: &[&str] = &[
-    "the",
-    "der",
-    "die",
-    "das",
-    "am",
-    "an",
-    "im",
-    "in",
-    "bei",
-    "beim",
-    "zum",
-    "zur",
-    "at",
-    "of",
-    "and",
-    "und",
-    "by",
-    "restaurant",
-    "ristorante",
-    "cafe",
-    "coffee",
-    "bar",
-    "hotel",
-    "museum",
-    "gasthaus",
-    "shop",
-    "store",
-    "filiale",
-    "gmbh",
-    "kg",
-    "og",
-    "ag",
-    "ltd",
-    "inc",
-    "co",
-    "eu",
-];
-
 /// Umlauts count in both spellings: `Prückel` is `Pruckel` to one source and `Prueckel` to another.
 fn spellings(text: &str) -> Vec<String> {
     let mut keys = vec![fold(text), transliterate(text)];
@@ -397,13 +422,7 @@ fn spellings(text: &str) -> Vec<String> {
 impl<'a> Name<'a> {
     fn new(text: &'a str, key: &str, locality: &str) -> Self {
         let word = |w: &str| Word {
-            weight: if locality.split(' ').any(|l| l == w) || matches!(w, "wien" | "vienna" | "london") {
-                0.1
-            } else if GENERIC.contains(&w) {
-                0.3
-            } else {
-                1.0
-            },
+            weight: if locality.split(' ').any(|l| l == w) { CITY } else { word_weight(w) },
             trigrams: trigrams(w),
         };
         let words: Vec<Word> = key.split(' ').filter(|w| !w.is_empty()).map(word).collect();
@@ -468,43 +487,71 @@ pub fn website_key(website: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.to_owned())
 }
 
-/// A street without its gaps and its house number, both as far as they are known.
+/// The numbers of a house, which can have several: `48-50`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Numbers {
+    from: u32,
+    until: u32,
+}
+
+impl Numbers {
+    /// Reads `14`, `14a` and `48-50`. In `5/13` the second number is a door.
+    fn new(word: &str) -> Option<Self> {
+        fn number(text: &str) -> Option<(u32, &str)> {
+            let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+            Some((text[..end].parse().ok()?, &text[end..]))
+        }
+        let (from, rest) = number(word)?;
+        let rest = rest.trim_start_matches(|c: char| c.is_alphabetic());
+        let until = rest.strip_prefix('-').and_then(number).map(|(until, _)| until);
+        Some(Self { from, until: until.filter(|until| (from..from.saturating_add(100)).contains(until)).unwrap_or(from) })
+    }
+
+    fn overlap(&self, other: &Self) -> bool {
+        self.from <= other.until && other.from <= self.until
+    }
+}
+
+/// A street without its gaps, and the numbers of the house, both as far as they are known.
 struct Street {
     name: String,
     trigrams: Trigrams,
-    number: Option<String>,
+    numbers: Option<Numbers>,
 }
 
 impl Street {
     fn new(street: &str) -> Option<Self> {
-        let folded = fold(street);
-        let (mut name, mut number) = (String::new(), None);
-        for word in folded.split(' ').filter(|w| !w.is_empty()) {
-            if number.is_some() {
+        let (mut name, mut numbers) = (String::new(), None);
+        let street = street.replace('–', "-").replace(" - ", "-");
+        for part in street.split(|c: char| c.is_whitespace() || matches!(c, ',' | '/')).filter(|p| !p.is_empty()) {
+            if part.starts_with(|c: char| c.is_ascii_digit()) {
+                numbers = numbers.or_else(|| Numbers::new(part));
+                // Some write the number first. What follows after both is a door or a town.
+                if name.is_empty() {
+                    continue;
+                }
                 break;
             }
-            if word.starts_with(|c: char| c.is_ascii_digit()) {
-                // 14a and 14 are doors of one building
-                number = Some(word.chars().take_while(char::is_ascii_digit).collect());
-                continue;
-            }
-            // The common ways to abbreviate a street.
-            match word {
-                "str" | "st" | "street" => name.push_str("strasse"),
-                "g" => name.push_str("gasse"),
-                "pl" => name.push_str("platz"),
-                w if w.ends_with("str") => name.extend([w, "asse"]),
-                w if w.len() > 4 && w.ends_with("pl") => name.extend([w, "atz"]),
-                w => name.push_str(w),
+            for word in fold(part).split(' ').filter(|w| !w.is_empty()) {
+                // The common ways to abbreviate a street.
+                match word {
+                    "st" | "saint" if name.is_empty() => name.push_str("sankt"),
+                    "str" | "st" | "street" => name.push_str("strasse"),
+                    "g" => name.push_str("gasse"),
+                    "pl" => name.push_str("platz"),
+                    w if w.ends_with("str") => name.extend([w, "asse"]),
+                    w if w.len() > 4 && w.ends_with("pl") => name.extend([w, "atz"]),
+                    w => name.push_str(w),
+                }
             }
         }
-        (!name.is_empty() || number.is_some()).then(|| Self { trigrams: trigrams(&name), name, number })
+        (!name.is_empty() || numbers.is_some()).then(|| Self { trigrams: trigrams(&name), name, numbers })
     }
 
     fn agrees(&self, other: &Self) -> bool {
-        let number = both(&self.number, &other.number, |a, b| a == b).unwrap_or(true);
+        let numbers = both(&self.numbers, &other.numbers, Numbers::overlap).unwrap_or(true);
         let same = || !self.name.is_empty() && self.name == other.name;
-        number && (same() || self.trigrams.similarity(&other.trigrams, 0.7) > 0.0)
+        numbers && (same() || self.trigrams.similarity(&other.trigrams, 0.7) > 0.0)
     }
 }
 
@@ -527,6 +574,7 @@ mod tests {
             position: Position { lat: LAT + metres / 111_195.0, lon: LON },
             category: None,
             category_group: None,
+            spacious: false,
             street: None,
             locality: None,
             website: None,
@@ -614,6 +662,145 @@ mod tests {
     }
 
     #[test]
+    fn an_address_has_many_spellings() {
+        let agree = |a: &str, b: &str| Street::new(a).unwrap().agrees(&Street::new(b).unwrap());
+        for (a, b) in [
+            ("Ringstraße 16", "16 Ringstraße"),
+            ("Ringstraße 50", "48-50 RINGSTRASSE"),
+            ("Ringstr. 48 - 50", "Ringstraße 50a"),
+            ("Ringstraße 5", "Ringstr. 5/13, 1010 Wien"),
+            ("Ringstraße 5 Top 3", "5 Ringstraße, 1010 Wien"),
+            ("St.-Example-Platz 1", "Sankt-Example-Pl. 1"),
+            ("Ringstraße", "Ringstraße 7"),
+        ] {
+            assert!(agree(a, b), "{a} is {b}");
+        }
+        for (a, b) in [("Ringstraße 5", "Ringstraße 13"), ("Ringstraße 5/13", "Ringstraße 13"), ("5 Ringstraße", "5 Seegasse")]
+        {
+            assert!(!agree(a, b), "{a} is not {b}");
+        }
+    }
+
+    /// Name, metres, category, kind, street and phone.
+    type Sketch<'a> = (&'a str, f64, &'a str, &'a str, &'a str, &'a str);
+
+    fn sketch((name, metres, category, group, street, phone): Sketch) -> Description {
+        let known = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+        Description {
+            category: known(category),
+            category_group: known(group),
+            street: known(street),
+            phone: known(phone),
+            ..at(name, metres)
+        }
+    }
+
+    #[test]
+    fn what_everybody_sees_needs_no_person() {
+        let same: [(Sketch, Sketch); 7] = [
+            // The entrance is around the corner.
+            (
+                ("Noodle Example", 11.0, "fast_food", "food", "Ringstraße 38", ""),
+                ("Noodle Example", 0.0, "restaurant", "food", "Seegasse 1", ""),
+            ),
+            // One source knows the kind of shop, and the address says the rest.
+            (
+                ("Dance Example", 7.0, "nightlife", "fun", "Ringstraße 11", ""),
+                ("Dance-Example", 0.0, "sport", "sport", "Ringstr. 11", ""),
+            ),
+            // The full name and the one on the sign.
+            (
+                ("Example", 8.0, "store", "shopping", "Ringstraße 15", ""),
+                ("Example Fashion", 0.0, "store", "shopping", "Ringstr. 15", ""),
+            ),
+            (
+                ("Example Vintage Interieur", 10.0, "store", "shopping", "Ringstraße 28", "01 234 5678"),
+                ("Example", 0.0, "store", "shopping", "Ringstr. 28", "+43 1 2345678"),
+            ),
+            // Nothing but the name and the kind, and nobody else has it.
+            (
+                ("Example & Mike", 62.0, "store", "shopping", "", ""),
+                ("Example & Mike", 0.0, "store", "shopping", "Ringstr. 5", ""),
+            ),
+            (("Schnipi", 3.0, "fast_food", "food", "", ""), ("Schnipi Schnitzel", 0.0, "fast_food", "food", "Ringstr. 5", "")),
+            // Nobody knows the kind.
+            (
+                ("Example Cleaners", 5.0, "laundry", "service", "", ""),
+                ("Example Cleaners", 0.0, "business", "", "Ringstr. 5", ""),
+            ),
+        ];
+        for (record, place) in same {
+            assert_eq!(decide_between(sketch(record), vec![sketch(place)]).outcome, Outcome::Same, "{record:?} is {place:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_likely_needs_to_be_the_only_one() {
+        let shop = |metres| sketch(("Example & Mike", metres, "store", "shopping", "", ""));
+        assert_eq!(decide_between(shop(62.0), vec![shop(0.0)]).outcome, Outcome::Same);
+        let decision = decide_between(shop(62.0), vec![shop(0.0), shop(200.0)]);
+        assert_eq!((decision.outcome, decision.evidence.len()), (Outcome::Uncertain, 2));
+        assert!(decision.evidence.iter().all(|e| e.verdict == Outcome::Uncertain));
+        let request = Request {
+            record: shop(62.0),
+            candidates: vec![Candidate { id: "place".into(), description: shop(0.0) }],
+            incomplete: true,
+        };
+        assert_eq!(decide(&request).outcome, Outcome::Uncertain);
+        // One that is certain needs no such caution.
+        assert_eq!(decide_between(shop(62.0), vec![shop(60.0), shop(0.0)]).id.as_deref(), Some("place-0"));
+    }
+
+    #[test]
+    fn a_park_has_a_middle_and_a_gate() {
+        let park = |metres, spacious| Description { spacious, ..sketch(("Examplegarten", metres, "park", "nature", "", "")) };
+        assert_eq!(decide_between(park(190.0, true), vec![park(0.0, true)]).outcome, Outcome::Same);
+        assert_eq!(decide_between(park(190.0, false), vec![park(0.0, false)]).outcome, Outcome::Uncertain);
+        assert_eq!(decide_between(park(190.0, true), vec![park(0.0, true), park(30.0, true)]).outcome, Outcome::Uncertain);
+    }
+
+    #[test]
+    fn a_duplicate_with_a_name_of_its_own_is_not_the_one_meant() {
+        let opera = |name, metres, phone| sketch((name, metres, "theatre", "fun", "Ringstr. 2", phone));
+        let places = |phone| vec![opera("Example Opera House", 0.0, phone), opera("Exampleoper", 5.0, "")];
+        let decision = decide_between(opera("Exampleoper", 30.0, "01 234 5678"), places(""));
+        assert_eq!((decision.outcome, decision.id.as_deref()), (Outcome::Same, Some("place-1")));
+        assert_eq!(decision.evidence.iter().filter(|e| e.verdict == Outcome::Same).count(), 1);
+        // The other one has the phone number in its favour.
+        let decision = decide_between(opera("Exampleoper", 30.0, "01 234 5678"), places("01 234 5678"));
+        assert_eq!(decision.outcome, Outcome::Uncertain);
+        let twice = vec![opera("Exampleoper", 0.0, ""), opera("Exampleoper", 5.0, "")];
+        assert_eq!(decide_between(opera("Exampleoper", 30.0, ""), twice).outcome, Outcome::Uncertain);
+    }
+
+    #[test]
+    fn what_may_be_somebody_else_stays_open() {
+        let open: [(Sketch, Sketch); 3] = [
+            // The next business may keep the phone.
+            (
+                ("Example", 5.0, "bar", "food", "Ringstr. 11", "01 234 5678"),
+                ("Leopold", 0.0, "bar", "food", "Ringstr. 11", "01 234 5678"),
+            ),
+            // A memorial at the square.
+            (("Mahnmal Example", 26.0, "monument", "sight", "", ""), ("Example", 0.0, "historic_site", "sight", "", "")),
+            // Another branch of a chain, or the same one.
+            (("Example", 140.0, "store", "shopping", "", ""), ("Example", 0.0, "store", "shopping", "Ringstr. 6", "")),
+        ];
+        for (record, place) in open {
+            assert_eq!(decide_between(sketch(record), vec![sketch(place)]).outcome, Outcome::Uncertain, "{record:?}, {place:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_called_like_the_square_is_not_the_square() {
+        let square = ("Exampleplatz", 0.0, "square", "sight", "", "");
+        for (name, category, group) in [("Exampleplatz", "station", "transport"), ("Café Exampleplatz", "cafe", "food")] {
+            let record = sketch((name, 80.0, category, group, "", ""));
+            assert_eq!(decide_between(record, vec![sketch(square)]).outcome, Outcome::New, "{name}");
+        }
+    }
+
+    #[test]
     fn a_shared_generic_word_is_no_match() {
         assert_eq!(decide_between(at("Hotel Post", 10.0), vec![at("Hotel Adler", 0.0)]).outcome, Outcome::New);
         assert_eq!(decide_between(at("Museum Wien", 10.0), vec![at("Hotel Wien", 0.0)]).outcome, Outcome::New);
@@ -670,8 +857,9 @@ mod tests {
                 .flat_map(|(p, w)| facts.map(|s| (p, w, s)))
                 .flat_map(|(p, w, s)| facts.map(|g| (*p, w, s, g)))
             {
-                let common = Common { metres, phone, website, street, group };
-                assert!(common.is_worth_a_look() || common.verdict(1.0) == Outcome::New, "{metres} {phone:?} {street:?}");
+                let category = group != Some(false);
+                let common = Common { metres, phone, website, street, group, category, spacious: category };
+                assert!(common.is_worth_a_look() || common.fit(1.0) == Fit::No, "{metres} {phone:?} {street:?}");
             }
         }
     }

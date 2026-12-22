@@ -66,6 +66,7 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
         await Search("name", () => $"q={Name()}");
         await Search("name with typing error", () => $"q={Uri.EscapeDataString(names[random.Next(names.Length)].Remove(4, 1))}");
         await Search("name near a point", () => $"q={Name()}&{Near()}");
+        await Search("name in the box of the whole city", () => $"q={Name()}&bbox=16.1,48.0,16.7,48.4");
         await Search("frequent word near a point", () => $"q=restaurant&{Near()}");
         await Search("frequent word, no area", () => "q=hotel");
         await Search("two letters", () => $"q={(char)('a' + random.Next(20))}a");

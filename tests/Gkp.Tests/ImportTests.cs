@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Gkp.Platform.Api;
@@ -243,6 +244,56 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         result = await Import(region, [new($"{region.Name}-g", Claims(region, "Glass Museum", 15, phone: "+43 1 5550100")), new($"{region.Name}-h", Claims(region, "Glass Museum", 10))], Later);
         Assert.Equal((1, 0, 1), (result.Created, result.Matched, result.Unchanged));
         Assert.NotEqual(place.Id, await PlaceOf($"{region.Name}-h"));
+    }
+
+    [Fact]
+    public async Task Two_sources_tell_more_than_one()
+    {
+        var region = NewRegion();
+        var phone = "+43 1 5550100";
+        await Import(region, [new($"{region.Name}-a", new
+        {
+            name = "Quellenhof Palace Austria", position = region.Point(0), source_category = new[] { "services_and_business" },
+            phone, website = "https://quellenhof.example", address = new { street = "16 RINGSTRAßE" },
+        })]);
+        var before = await Place($"{region.Name}-a");
+        var way = new Delivered($"{region.Name}-b", new
+        {
+            name = "Schloss Quellenhof",
+            position = region.Point(20),
+            source_category = new[] { "historic", "historic=castle" },
+            phone,
+            address = new { street = "Ringstraße 14-16" },
+            source_wikidata = "Q42",
+        }, null);
+        Assert.Equal((1, 0, 0), await Import(region, [way], source: "osm") is var r ? (r.Matched, r.Created, r.Open) : default);
+
+        var place = await Place(way.Id);
+        Assert.Equal((before.Id, "Schloss Quellenhof", "historic_site", "Ringstraße 14-16"), (place.Id, place.Name, place.Category, place.Address!.Street));
+        Assert.Equal("https://quellenhof.example", place.Website);
+        Assert.Empty(place.Conflicts);
+        // Whoever knows the name of the other source finds it too.
+        var box = string.Join(',', region.Area.Select(d => d.ToString(CultureInfo.InvariantCulture)));
+        Assert.Equal(place.Id, (await Get<SearchAnswer>($"places?q=quellenhof palace&bbox={box}")).Items[0].Id);
+
+        var twin = new Delivered($"{region.Name}-c", new { name = "Schloss Quellenhof", position = region.Point(3000), source_category = new[] { "historic=castle" } }, null);
+        await Import(region, [way, twin], Later, "osm");
+        // Both have the name, and only one is in an encyclopedia.
+        Assert.Equal(place.Id, (await Get<SearchAnswer>($"places?q=schloss quellenhof&bbox={box}")).Items[0].Id);
+    }
+
+    [Fact]
+    public async Task Sources_put_a_park_further_apart_than_a_shop()
+    {
+        var region = NewRegion();
+        await Import(region, [
+            new($"{region.Name}-a", new { name = "Quellengarten", position = region.Point(0), source_category = new[] { "park" } }),
+            new($"{region.Name}-b", new { name = "Quellenbuch", position = region.Point(0), source_category = new[] { "shopping", "bookstore" } })]);
+        var result = await Import(region, [
+            new($"{region.Name}-c", new { name = "Quellengarten", position = region.Point(190), source_category = new[] { "leisure=park" } }, null),
+            new($"{region.Name}-d", new { name = "Quellenbuch", position = region.Point(190), source_category = new[] { "shop", "shop=books" } }, null)], source: "osm");
+        Assert.Equal((1, 0, 1), (result.Matched, result.Created, result.Open));
+        Assert.Equal(await PlaceOf($"{region.Name}-a"), await PlaceOf($"{region.Name}-c"));
     }
 
     [Fact]

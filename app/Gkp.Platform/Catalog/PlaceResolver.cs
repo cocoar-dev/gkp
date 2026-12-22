@@ -14,14 +14,15 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
 {
     private const int BlockSize = 2_000;
 
-    /// <summary>Sources in the order of preference.</summary>
-    private static readonly SourcePolicy Policy = new(
-        ["overture", "osm"],
-        new Dictionary<string, IReadOnlyList<string>>
-        {
-            [Attributes.OpeningHours] = ["osm", "overture"],
-            [Attributes.Aliases] = ["osm", "overture"],
-        });
+    /// <summary>What a source says of an encyclopedia that has the place.</summary>
+    private static readonly string[] Encyclopedias = ["source_wikidata", "source_wikipedia"];
+
+    /// <summary>
+    /// Sources in the order of preference. People on site keep OpenStreetMap by hand: it knows the kind of a place, its
+    /// position and its local name better. Overture has more places and says which ones closed.
+    /// </summary>
+    private readonly SourcePolicy _policy = new(
+        ["osm", "overture"], new Dictionary<string, IReadOnlyList<string>>(), reference.Categories.ToDictionary(c => c.Key, c => c.Weight));
 
     // The place itself has rank 0, the places merged into it have rank 1. The lateral joins look up every place in an
     // index. In the middle of an import nobody has counted the new rows yet, and the planner would sort whole tables.
@@ -85,7 +86,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
         foreach (var block in places.Union(targets).Chunk(BlockSize))
         {
             var claims = await Load(change, block);
-            var resolved = engine.Resolve(new(EngineTime.Format(change.Now), Policy, claims));
+            var resolved = engine.Resolve(new(EngineTime.Format(change.Now), _policy, claims));
             await Copy(connection, Derive(claims, resolved), change.CancellationToken);
             changed += await connection.Scalar<int>(Publish, change.CancellationToken, change.Revision);
             await connection.Execute("truncate resolved", change.CancellationToken);
@@ -113,15 +114,16 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
         }, change.CancellationToken, places);
         await change.Connection.Query(Records, row =>
         {
+            // A record also keeps what is no attribute of a place, such as the category in the words of the source.
+            var claims = row.GetFieldValue<JsonElement>(4).EnumerateObject().ToDictionary(claim => claim.Name, claim => claim.Value);
             records[row.GetGuid(0)].Add(new(
                 row.GetInt64(2).ToString(),
                 row.GetString(3),
-                // A record also keeps what is no attribute of a place, such as the category in the words of the source.
-                row.GetFieldValue<JsonElement>(4).EnumerateObject()
-                    .Where(claim => Attributes.All.Contains(claim.Name)).ToDictionary(claim => claim.Name, claim => claim.Value),
+                claims.Where(claim => Attributes.All.Contains(claim.Key)).ToDictionary(),
                 row.IsDBNull(5) ? null : row.GetFloat(5),
                 row.GetInt32(1),
-                row.GetBoolean(6)));
+                row.GetBoolean(6),
+                Encyclopedias.Any(claims.ContainsKey)));
             return true;
         }, change.CancellationToken, places);
         return [.. places.Select(id => new PlaceClaims(id.ToString(), entries[id], records[id]))];
@@ -131,26 +133,21 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     {
         var rows = new List<PlaceRow>(resolved.Count);
         var names = new List<IReadOnlyList<string>>(resolved.Count);
-        foreach (var (place, facts) in claims.Zip(resolved, (c, r) => (c, r.Facts)))
+        foreach (var (place, (_, facts, prominence)) in claims.Zip(resolved))
         {
             RequireLasting(place, facts);
             var name = facts[Attributes.Name].Value.GetString()!;
             var category = facts[Attributes.Category].Value.GetString()!;
             var position = facts[Attributes.Position].Value;
             var status = facts.GetValueOrDefault(Attributes.OperatingStatus)?.Value.GetString() ?? "unknown";
-            var curated = facts.Values.Any(f => f.Origin.Entry is not null);
-            // What a person entered is as certain as it gets.
-            var confidence = curated ? 1 : place.Records.Max(r => r.Confidence) ?? 0;
-            var weight = reference.Find(category)?.Weight ?? 0;
             rows.Add(new(
                 Guid.Parse(place.Id), name, category,
                 position.GetProperty("lat").GetDouble(), position.GetProperty("lon").GetDouble(),
                 status, JsonSerializer.Serialize(facts, CatalogEngine.Json),
                 [.. facts.Where(f => f.Value.State == Gkp.Engine.FactState.Conflicting).Select(f => f.Key).Order(StringComparer.Ordinal)],
-                curated,
-                (float)(weight * (0.5 + (0.5 * confidence)) * (status == "permanently_closed" ? 0.1 : 1))));
-            var aliases = facts.GetValueOrDefault(Attributes.Aliases)?.Value.EnumerateArray().Select(a => a.GetString()!) ?? [];
-            names.Add([name, .. aliases]);
+                facts.Values.Any(f => f.Origin.Entry is not null),
+                (float)prominence));
+            names.Add([name, .. Said(facts, Attributes.Aliases).SelectMany(a => a.EnumerateArray()).Concat(Said(facts, Attributes.Name)).Select(n => n.GetString()!)]);
         }
 
         foreach (var (row, keys) in rows.Zip(engine.Keys(names)))
@@ -160,6 +157,10 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
 
         return rows;
     }
+
+    /// <summary>The published value and those that differ from it: whoever knows a place by the name another source has finds it too.</summary>
+    private static IEnumerable<JsonElement> Said(IReadOnlyDictionary<string, ResolvedFact> facts, string attribute) =>
+        facts.TryGetValue(attribute, out var fact) ? [fact.Value, .. (fact.Alternatives ?? []).Select(a => a.Value)] : [];
 
     /// <summary>
     /// Refuses a place without name, category or position, also when only an entry that expires says it:

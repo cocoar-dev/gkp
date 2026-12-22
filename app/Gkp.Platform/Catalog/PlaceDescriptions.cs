@@ -35,6 +35,7 @@ internal static class PlaceDescriptions
             Position = new(row.GetDouble(first + 2), row.GetDouble(first + 3)),
             Category = category,
             CategoryGroup = reference.Kind(category),
+            Spacious = reference.IsSpacious(category),
             Street = row.Optional<string>(first + 5),
             Locality = row.Optional<string>(first + 6),
             Website = row.Optional<string>(first + 7),

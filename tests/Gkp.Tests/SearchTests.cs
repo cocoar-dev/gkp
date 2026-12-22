@@ -66,6 +66,8 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
         Assert.Equal(["Albertina"], await Names($"{Here}&category=museum"));
         Assert.Contains("Altes Kino", await Names($"{Here}&includeClosed=true"));
         Assert.Contains("Ordination Dr. Muster", await Names($"{Here}&q=ordination"));
+        Assert.Equal(["Pension Stephansdom"], await Names("q=stephansdom&lat=48.2090&lon=16.3740&radius=30"));
+        Assert.Equal(["Stephansdom"], await Names("q=stephansdom&bbox=16.3730,48.2084,16.3735,48.2086"));
         Assert.InRange((await Search(Here)).Items[0].Metres!.Value, 1, 20);
         Assert.Equal(["Schloss Schönbrunn"], await Names("bbox=16.30,48.18,16.32,48.19"));
     }

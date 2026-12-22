@@ -71,7 +71,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         {
             var (candidates, capped) = await Candidates(snapshot, question, keys, categories);
             var ranked = engine.Rank(new(
-                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Prominence, c.Place.Metres))], MaxCandidates));
+                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || (capped && ranked.Count == candidates.Count);
             return new SearchAnswer(
@@ -99,14 +99,19 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var point = question.Near is { } near
             ? $"st_setsrid(st_makepoint({Parameter(near.Lon)}, {Parameter(near.Lat)}), 4326)::geography"
             : null;
+        // The planner does not know that comparing a text takes longer than reading a row. With the index of the area it would
+        // compare the names of a whole city, so with a text long enough for its own index the area has none.
+        var byText = keys.Length > 0 && keys.All(k => k.Length > Prefix);
         if (question.Radius is { } radius)
         {
-            conditions.Add($"st_dwithin(p.position, {point}, {Parameter(radius)})");
+            conditions.Add(byText ? $"st_distance(p.position, {point}) <= {Parameter(radius)}" : $"st_dwithin(p.position, {point}, {Parameter(radius)})");
         }
 
         if (question.Box is { } box)
         {
-            conditions.Add($"p.position::geometry && {Envelope(box, Parameter)}");
+            conditions.Add(byText
+                ? $"st_x(p.position::geometry) between {Parameter(box.West)} and {Parameter(box.East)} and st_y(p.position::geometry) between {Parameter(box.South)} and {Parameter(box.North)}"
+                : $"p.position::geometry && {Envelope(box, Parameter)}");
         }
 
         if (categories is not null || keys.Length == 0)
@@ -155,12 +160,9 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         {
             rows++;
             var place = PlaceReader.Summary(reader);
-            var placeKeys = reader.GetFieldValue<string[]>(9);
             candidates.TryAdd(place.Id, new(
                 place with { Metres = reader.IsDBNull(11) ? null : Math.Round(reader.GetDouble(11), 1) },
-                // Asked for `museum`, every museum fits as well as one that is called so.
-                named.Contains(place.Category) ? [.. placeKeys, .. keys] : placeKeys,
-                reader.GetFloat(10)));
+                reader.GetFieldValue<string[]>(9), named.Contains(place.Category), reader.GetFloat(10)));
         }
 
         return (candidates, rows >= limit);
@@ -221,5 +223,5 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             : throw ProblemException.Invalid("'bbox' must be west,south,east,north in degrees, such as 16.3,48.1,16.5,48.3.");
     }
 
-    private sealed record Candidate(PlaceSummary Place, string[] Keys, double Prominence);
+    private sealed record Candidate(PlaceSummary Place, string[] Keys, bool Named, double Prominence);
 }

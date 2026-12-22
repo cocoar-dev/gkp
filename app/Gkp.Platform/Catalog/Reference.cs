@@ -14,7 +14,11 @@ public sealed class Reference
     /// <summary>The category of a place whose kind nobody knows.</summary>
     public const string Unknown = "other";
 
+    /// <summary>The group of what fits nowhere else.</summary>
+    private const string Rest = "other";
+
     private readonly FrozenDictionary<string, CategoryInfo> _categories;
+    private readonly FrozenSet<string> _spacious;
     private readonly FrozenDictionary<string, string[]> _groups;
     private readonly FrozenDictionary<string, string[]> _named;
     private readonly Dictionary<string, Dictionary<string, string>> _sources;
@@ -28,6 +32,7 @@ public sealed class Reference
         Categories = [.. file.Categories.Select(c => new CategoryInfo(c.Key, c.Group, c.Weight, c.En, c.De, c.Emoji ?? emoji[c.Group]))];
         _categories = Categories.ToFrozenDictionary(c => c.Key);
         _groups = Categories.GroupBy(c => c.Group).ToFrozenDictionary(g => g.Key, g => g.Select(c => c.Key).ToArray());
+        _spacious = file.Categories.Where(c => c.Spacious).Select(c => c.Key).ToFrozenSet();
         Relevant = [.. Categories.Where(c => c.Weight >= RelevantForTravel).Select(c => c.Key)];
 
         var names = Categories.SelectMany(c => Names(c.En, c.De).Select(name => (Name: name, Categories: new[] { c.Key })))
@@ -45,8 +50,14 @@ public sealed class Reference
 
     public CategoryInfo? Find(string category) => _categories.GetValueOrDefault(category);
 
-    /// <summary>The broad kind of a category to compare places by. Null when the category says that nobody knows.</summary>
-    public string? Kind(string? category) => category is null or Unknown ? null : Find(category)?.Group;
+    /// <summary>
+    /// The broad kind of a category to compare places by. Null for the rest: a source calls much a business that another one
+    /// knows better.
+    /// </summary>
+    public string? Kind(string? category) => category is not null && Find(category) is { Group: not Rest } known ? known.Group : null;
+
+    /// <summary>Whether places of a category cover hectares, such as a park: its middle and its gate are far apart.</summary>
+    public bool IsSpacious(string? category) => category is not null && _spacious.Contains(category);
 
     /// <summary>
     /// The category for what a source calls a place, from the general to the specific: the most specific name that is known.
@@ -78,5 +89,5 @@ public sealed class Reference
 
     private sealed record ReferenceFile(IReadOnlyList<CategoryGroupInfo> Groups, IReadOnlyList<CategoryEntry> Categories);
 
-    private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji);
+    private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji, bool Spacious = false);
 }

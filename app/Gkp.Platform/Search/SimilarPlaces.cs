@@ -19,6 +19,7 @@ public sealed class SimilarPlaces(CatalogReader catalog, CatalogEngine engine, R
             Position = new(question.Position.Lat, question.Position.Lon),
             Category = question.Category,
             CategoryGroup = reference.Kind(question.Category),
+            Spacious = reference.IsSpacious(question.Category),
             Street = question.Address?.Street,
             Locality = question.Address?.Locality,
             Website = question.Website,

@@ -12,6 +12,10 @@ public record PlaceDescription
     public required GeoPosition Position { get; init; }
     public string? Category { get; init; }
     public string? CategoryGroup { get; init; }
+
+    /// <summary>Places of the category cover hectares, and sources put them far apart.</summary>
+    public bool Spacious { get; init; }
+
     public string? Street { get; init; }
     public string? Locality { get; init; }
     public string? Website { get; init; }
@@ -50,7 +54,9 @@ public sealed record ContinuityDecision(MatchOutcome Outcome, MatchEvidence Evid
 /// <param name="Now">UTC to the second, see <see cref="EngineTime"/>.</param>
 public sealed record ResolveRequest(string Now, SourcePolicy Policy, IReadOnlyList<PlaceClaims> Items);
 
-public sealed record SourcePolicy(IReadOnlyList<string> Default, IReadOnlyDictionary<string, IReadOnlyList<string>> Attributes);
+/// <param name="Weights">How likely a traveller looks for a place of a category, from 0 to 1.</param>
+public sealed record SourcePolicy(
+    IReadOnlyList<string> Default, IReadOnlyDictionary<string, IReadOnlyList<string>> Attributes, IReadOnlyDictionary<string, double> Weights);
 
 public sealed record PlaceClaims(string Id, IReadOnlyList<EntryClaim> Entries, IReadOnlyList<RecordClaims> Records);
 
@@ -64,9 +70,12 @@ public sealed record EntryClaim(
     int Rank);
 
 /// <param name="Superseded">Counts only while no other record of its source describes the place.</param>
-public sealed record RecordClaims(string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false);
+/// <param name="Notable">The source knows an encyclopedia that has the place.</param>
+public sealed record RecordClaims(
+    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false);
 
-public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts);
+/// <param name="Prominence">How likely a traveller looks for this very place, from 0 to 1.</param>
+public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence);
 
 public enum FactState
 {
@@ -91,7 +100,8 @@ public sealed record HoursInterval(string From, string Until, string? LastAdmiss
 
 public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
 
-public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, double Prominence, double? Metres);
+/// <param name="Named">The query is the name of its category.</param>
+public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, bool Named, double Prominence, double? Metres);
 
 public sealed record RankedCandidate(string Id, double Score);
 

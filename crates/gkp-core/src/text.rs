@@ -87,6 +87,66 @@ fn letter(c: char) -> Option<&'static str> {
     })
 }
 
+/// Words that say what or where a place is, not which one.
+const GENERIC: &[&str] = &[
+    "the",
+    "der",
+    "die",
+    "das",
+    "am",
+    "an",
+    "im",
+    "in",
+    "bei",
+    "beim",
+    "zum",
+    "zur",
+    "at",
+    "of",
+    "and",
+    "und",
+    "by",
+    "restaurant",
+    "ristorante",
+    "cafe",
+    "coffee",
+    "bar",
+    "hotel",
+    "museum",
+    "kirche",
+    "church",
+    "friedhof",
+    "cemetery",
+    "bahnhof",
+    "haltestelle",
+    "station",
+    "u",
+    "gasthaus",
+    "shop",
+    "store",
+    "filiale",
+    "gmbh",
+    "kg",
+    "og",
+    "ag",
+    "ltd",
+    "inc",
+    "co",
+    "eu",
+];
+
+/// The weight of a word that only says in which city a place is.
+pub const CITY: f64 = 0.1;
+
+/// How much a folded word of a name says about which place it is, from 0 to 1.
+pub fn word_weight(word: &str) -> f64 {
+    match word {
+        "wien" | "vienna" | "london" => CITY,
+        w if GENERIC.contains(&w) => 0.3,
+        _ => 1.0,
+    }
+}
+
 /// How much two folded texts share, from 0 to 1, by three-letter groups. Forgives typing errors.
 pub fn similarity(a: &str, b: &str) -> f64 {
     if a == b && !a.is_empty() {

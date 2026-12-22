@@ -27,6 +27,9 @@ pub struct Policy {
     pub default: Vec<String>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Vec<String>>,
+    /// How likely a traveller looks for a place of a category, from 0 to 1.
+    #[serde(default)]
+    pub weights: BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,6 +77,9 @@ pub struct Record {
     /// for the place only while no other record of the source does.
     #[serde(default)]
     pub superseded: bool,
+    /// The source knows an encyclopedia that has the place.
+    #[serde(default)]
+    pub notable: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -85,6 +91,8 @@ pub struct Response {
 pub struct Resolved {
     pub id: String,
     pub facts: BTreeMap<String, Fact>,
+    /// How likely a traveller looks for this very place, from 0 to 1.
+    pub prominence: f64,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -138,7 +146,18 @@ fn resolve(place: &Place, policy: &Policy, now: &str) -> Resolved {
     names.sort_unstable();
     names.dedup();
     let facts = names.into_iter().filter_map(|a| Some((a.to_owned(), decide(place, &records, a, policy, now)?))).collect();
-    Resolved { id: place.id.clone(), facts }
+    Resolved { id: place.id.clone(), prominence: prominence(&records, &facts, &policy.weights), facts }
+}
+
+fn prominence(records: &[&Record], facts: &BTreeMap<String, Fact>, weights: &BTreeMap<String, f64>) -> f64 {
+    let text = |attribute: &str| facts.get(attribute).and_then(|f| f.value.as_str());
+    let weight = text("category").and_then(|c| weights.get(c)).copied().unwrap_or(0.0);
+    // What a person entered is as certain as it gets. Not every source says how sure it is.
+    let curated = facts.values().any(|f| matches!(f.origin, Origin::Entry(_)));
+    let certain = records.iter().map(|r| r.confidence.unwrap_or(0.8)).fold(if curated { 1.0 } else { 0.0 }, f64::max);
+    let notable = if records.iter().any(|r| r.notable) { 1.0 } else { 0.7 };
+    let closed = if text("operating_status") == Some("permanently_closed") { 0.1 } else { 1.0 };
+    weight * (0.5 + 0.5 * certain) * notable * closed
 }
 
 fn decide(place: &Place, records: &[&Record], attribute: &str, policy: &Policy, now: &str) -> Option<Fact> {
@@ -222,6 +241,23 @@ mod tests {
             "items": [place],
         });
         resolve_all(serde_json::from_value(request).unwrap()).unwrap().items.remove(0).facts
+    }
+
+    #[test]
+    fn a_place_everybody_knows_is_prominent() {
+        let prominence = |extra: Value| {
+            let mut record = json!({ "id": "1", "source": "alpha", "claims": { "category": "museum" } });
+            record.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let request =
+                json!({ "now": NOW, "policy": { "weights": { "museum": 0.9 } }, "items": [{ "id": "p", "records": [record] }] });
+            resolve_all(serde_json::from_value(request).unwrap()).unwrap().items[0].prominence
+        };
+        let known = prominence(json!({ "notable": true }));
+        assert!(known > prominence(json!({ "confidence": 1.0 })));
+        assert!(prominence(json!({ "confidence": 1.0 })) > prominence(json!({ "confidence": 0.2 })));
+        let closed = json!({ "notable": true, "claims": { "category": "museum", "operating_status": "permanently_closed" } });
+        assert!(known > 5.0 * prominence(closed));
+        assert_eq!(prominence(json!({ "claims": { "category": "warehouse" } })), 0.0);
     }
 
     fn record(id: &str, source: &str, claims: Value) -> Value {

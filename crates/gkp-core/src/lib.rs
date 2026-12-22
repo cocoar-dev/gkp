@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Changes whenever a rule can give another result for the same input. Hosts store it with their decisions.
-pub const RULES_VERSION: &str = "2026.12.2";
+pub const RULES_VERSION: &str = "2026.12.4";
 
 #[derive(Debug, PartialEq)]
 pub struct InvalidRequest(pub String);

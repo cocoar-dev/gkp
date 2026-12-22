@@ -9,12 +9,12 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
     private const string Third = "2026-03-01.0";
     private const string Fourth = "2026-04-01.0";
 
-    /// <summary>A record that may be the entered place 70 m away or not.</summary>
+    /// <summary>A record that may be the entered place 150 m away or not.</summary>
     private async Task<(Region Region, PlaceProfile Entered, Delivered Record)> Uncertain()
     {
         var region = NewRegion();
         var entered = await Create("Harbour Gallery", lat: region.Lat + 0.05, lon: region.Lon + 0.05);
-        var record = new Delivered($"{region.Name}-u", Claims(region, "Harbour Gallery", 70, phone: "+43 1 5550100"));
+        var record = new Delivered($"{region.Name}-u", Claims(region, "Harbour Gallery", 150, phone: "+43 1 5550100"));
         var result = await Import(region, [record]);
         Assert.Equal((0, 0, 1), (result.Created, result.Matched, result.Open));
         return (region, entered, record);
@@ -46,7 +46,7 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
         Assert.Equal(("match", null, null, null), (review.Kind, review.Proposed, review.Place, review.Record.PlaceId));
         var candidate = Assert.Single(review.Candidates);
         Assert.Equal((entered.Id, "uncertain", 1.0), (candidate.Place.Id, candidate.Evidence.Verdict, candidate.Evidence.Name));
-        Assert.Equal(70, candidate.Evidence.Metres, 1.0);
+        Assert.Equal(150, candidate.Evidence.Metres, 1.0);
 
         // The same question is asked once.
         Assert.Equal((1, 0), await Import(region, [record], Second) is var r ? (r.Open, r.Unchanged) : default);
@@ -71,7 +71,7 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
         await Fails(await TryDecide(review.Id, "dismiss"), HttpStatusCode.NotFound, "not_found");
 
         Assert.Equal((1, 0), await Import(region, [record], Second) is var same ? (same.Unchanged, same.Open) : default);
-        Assert.Equal((1, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 80)], Third) is var r ? (r.Changed, r.Open) : default);
+        Assert.Equal((1, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 160)], Third) is var r ? (r.Changed, r.Open) : default);
         Assert.Equal((entered.Id, "+43 1 5550177"), ((await Place(record.Id)).Id, (await Place(record.Id)).Phone));
     }
 
@@ -82,7 +82,7 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
         await Decide(await Review(record.Id), "create");
         var place = await Place(record.Id);
         Assert.NotEqual(entered.Id, place.Id);
-        Assert.Equal((1, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 60)], Second) is var r ? (r.Changed, r.Open) : default);
+        Assert.Equal((1, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 140)], Second) is var r ? (r.Changed, r.Open) : default);
         Assert.Equal(place.Id, await PlaceOf(record.Id));
     }
 
@@ -92,11 +92,11 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
         var (region, _, record) = await Uncertain();
         await Decide(await Review(record.Id), "dismiss");
         Assert.Equal((1, 0, 0), await Import(region, [record], Second) is var a ? (a.Unchanged, a.Open, a.Created) : default);
-        Assert.Equal((1, 0, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 60)], Third) is var b ? (b.Changed, b.Open, b.Created) : default);
+        Assert.Equal((1, 0, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 140)], Third) is var b ? (b.Changed, b.Open, b.Created) : default);
         Assert.Null(await PlaceOf(record.Id));
         // Gone and back: still not wanted.
         await Import(region, [new($"{region.Name}-other", Claims(region, "Elsewhere", 900))], Third);
-        await Import(region, [Slightly(record, region, "Harbour Gallery", 60)], Third);
+        await Import(region, [Slightly(record, region, "Harbour Gallery", 140)], Third);
         Assert.Null(await PlaceOf(record.Id));
 
         Assert.Equal(1, (await Import(region, [new(record.Id, Claims(region, "Clock Tower", 60))], Fourth)).Created);
@@ -108,7 +108,7 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
     {
         var (region, entered, record) = await Uncertain();
         var first = (await Review(record.Id))!;
-        Assert.Equal(1, (await Import(region, [Slightly(record, region, "Harbour Gallery", 75)], Second)).Open);
+        Assert.Equal(1, (await Import(region, [Slightly(record, region, "Harbour Gallery", 155)], Second)).Open);
         var second = (await Review(record.Id))!;
         Assert.NotEqual(first.Id, second.Id);
         await Fails(await TryDecide(first.Id, "create"), HttpStatusCode.NotFound, "not_found");
@@ -117,7 +117,7 @@ public sealed class ReviewTests(Platform platform) : DeliveryTests(platform)
         // Gone, and back with the same content: asked again.
         await Import(region, [new($"{region.Name}-other", Claims(region, "Elsewhere", 900))], Second);
         Assert.Null(await Review(record.Id));
-        Assert.Equal(1, (await Import(region, [Slightly(record, region, "Harbour Gallery", 75)], Second)).Open);
+        Assert.Equal(1, (await Import(region, [Slightly(record, region, "Harbour Gallery", 155)], Second)).Open);
         // Clear now: nobody has to answer.
         Assert.Equal((1, 0), await Import(region, [Slightly(record, region, "Harbour Gallery", 5)], Third) is var r ? (r.Matched, r.Open) : default);
         Assert.Equal(entered.Id, await PlaceOf(record.Id));
