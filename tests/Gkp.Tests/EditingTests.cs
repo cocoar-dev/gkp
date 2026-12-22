@@ -242,6 +242,8 @@ public sealed class EditingTests(Platform platform) : PlatformTests(platform)
     [InlineData("""{"expectedRevision":"1","entries":[]}""")]
     [InlineData("""{"expectedRevision":1,"entry":[]}""")]
     [InlineData("""{"expectedRevision":1}""")]
+    [InlineData("""{"expectedRevision":1,"entries":[null]}""")]
+    [InlineData("""{"expectedRevision":1,"entries":[],"retract":[null]}""")]
     [InlineData("{")]
     public async Task Refuses_requests_that_are_not_in_the_contract(string body)
     {
