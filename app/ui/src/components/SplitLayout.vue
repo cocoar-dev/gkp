@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A panel next to the map. Where there is no room for both, the map goes on top. */
+/** A panel next to the map. Where there is no room for both, the map goes on top. The panel scrolls, the map stays. */
 defineProps<{ wide?: boolean }>();
 </script>
 
@@ -22,9 +22,10 @@ defineProps<{ wide?: boolean }>();
 }
 
 .side {
+  /* Keeps the texts that only screen readers get inside of what scrolls. */
+  position: relative;
   min-width: 0;
   overflow: auto;
-  border-right: 1px solid var(--coar-border-neutral-tertiary);
 }
 
 .map {
@@ -39,8 +40,6 @@ defineProps<{ wide?: boolean }>();
 
   .side {
     grid-row: 2;
-    border: 0;
-    border-top: 1px solid var(--coar-border-neutral-tertiary);
   }
 
   .map {

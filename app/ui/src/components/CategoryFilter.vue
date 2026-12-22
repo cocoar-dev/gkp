@@ -13,6 +13,12 @@ const groups = computed(() =>
   session.reference.groups.map((group) => ({ ...group, categories: session.reference.categories.filter((c) => c.group === group.key) })),
 );
 
+/** A group with only some of its categories chosen looks chosen a little. */
+function chip(group: { key: string; categories: { key: string }[] }) {
+  if (props.selected.includes(group.key)) return 'primary';
+  return group.categories.some((c) => props.selected.includes(c.key)) ? 'tertiary' : 'secondary';
+}
+
 function toggle(key: string, group?: string): void {
   // Asking for one category narrows its group, and the group covers its categories.
   const covered = group ? [group] : session.reference.categories.filter((c) => c.group === key).map((c) => c.key);
@@ -46,17 +52,9 @@ function toggle(key: string, group?: string): void {
       </template>
     </CoarPopover>
     <div class="groups">
-      <button
-        v-for="group in groups"
-        :key="group.key"
-        type="button"
-        class="chip"
-        :class="{ partly: group.categories.some((c) => selected.includes(c.key)) }"
-        :aria-pressed="selected.includes(group.key)"
-        @click="toggle(group.key)"
-      >
+      <CoarButton v-for="group in groups" :key="group.key" size="s" :variant="chip(group)" :aria-pressed="selected.includes(group.key)" @click="toggle(group.key)">
         <span aria-hidden="true">{{ group.emoji }}</span> {{ group[language] }}
-      </button>
+      </CoarButton>
     </div>
     <CoarButton v-if="selected.length || includeClosed" variant="ghost" size="s" @click="emit('change', { categories: [], includeClosed: false })">{{ t('search.clear') }}</CoarButton>
   </div>
@@ -67,7 +65,7 @@ function toggle(key: string, group?: string): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--coar-spacing-s);
 }
 
 /* One line to swipe through, fading where it goes on. The button in front of it has them all. */
@@ -77,55 +75,28 @@ function toggle(key: string, group?: string): void {
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
-  padding: 2px 32px 2px 2px;
+  /* Room for the focus ring. */
+  padding: 4px 32px 4px 4px;
   scrollbar-width: none;
   mask-image: linear-gradient(to left, transparent, #000 32px);
 }
 
-.chip {
+.groups > * {
   flex: none;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--coar-border-neutral-tertiary);
-  border-radius: 999px;
-  background: var(--coar-background-neutral-primary);
-  color: inherit;
-  font: 500 13px/1 var(--coar-font-family-body);
-  cursor: pointer;
-}
-
-.coar-mobile .chip {
-  min-height: 40px;
-}
-
-.chip:hover,
-.chip.partly {
-  border-color: var(--coar-background-accent-primary);
-}
-
-.chip:focus-visible {
-  outline: 2px solid var(--coar-focus-color);
-  outline-offset: 1px;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: transparent;
-  background: var(--coar-background-accent-primary);
-  color: var(--coar-text-on-accent);
 }
 
 .all {
   display: grid;
-  gap: 16px;
+  gap: var(--coar-spacing-m);
   width: min(320px, calc(100vw - 32px));
   max-height: var(--coar-popover-max-height);
   overflow: auto;
-  padding: 16px;
+  padding: var(--coar-spacing-m);
 }
 
 fieldset {
   display: grid;
-  gap: 8px;
+  gap: var(--coar-spacing-s);
   margin: 0;
   padding: 0;
   border: 0;

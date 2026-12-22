@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { CoarButton } from '@cocoar/vue-ui';
+import { CoarButton, CoarCard } from '@cocoar/vue-ui';
 import type { SimilarPlace } from '../api/contracts';
 import { useText } from '../i18n';
 import EvidenceLine from './EvidenceLine.vue';
 import PlaceRow from './PlaceRow.vue';
+import StatusText from './StatusText.vue';
 
 /** Warns before the same place is entered twice. */
 defineProps<{ places: SimilarPlace[]; busy: boolean }>();
@@ -13,23 +14,22 @@ const { t } = useText();
 </script>
 
 <template>
-  <section class="similar" role="alert">
-    <h2>{{ t('similar.title') }}</h2>
+  <CoarCard borderless role="alert">
+    <h2><StatusText tone="warning">{{ t('similar.title') }}</StatusText></h2>
     <p>{{ t('similar.text') }}</p>
-    <PlaceRow v-for="({ place, evidence }, i) in places" :key="place.id" :place="{ ...place, metres: null }" :label="String(i + 1)" :to="{ name: 'place', params: { id: place.id } }" target="_blank">
-      <EvidenceLine :evidence="evidence" />
-    </PlaceRow>
-    <div><CoarButton variant="secondary" size="s" :disabled="busy" @click="$emit('create')">{{ t('similar.create') }}</CoarButton></div>
-  </section>
+    <div class="rows">
+      <PlaceRow v-for="({ place, evidence }, i) in places" :key="place.id" :place="{ ...place, metres: null }" :label="String(i + 1)" :to="{ name: 'place', params: { id: place.id } }" target="_blank">
+        <EvidenceLine :evidence="evidence" />
+      </PlaceRow>
+    </div>
+    <CoarButton variant="tertiary" size="s" :disabled="busy" @click="$emit('create')">{{ t('similar.create') }}</CoarButton>
+  </CoarCard>
 </template>
 
 <style scoped>
-.similar {
-  display: grid;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--coar-border-semantic-warning-subtle);
-  border-radius: var(--coar-panel-radius);
-  background: var(--coar-background-semantic-warning-subtlest);
+.rows {
+  --row-surface: var(--coar-background-neutral-primary);
+
+  margin: 12px 0;
 }
 </style>

@@ -15,6 +15,7 @@ import { useFeedback } from '../feedback';
 import { useLoad } from '../load';
 import { openReviews } from '../open-reviews';
 import { forgetResults } from '../search-session';
+import { wayBack } from '../way-back';
 
 const props = defineProps<{ id?: string }>();
 
@@ -37,6 +38,25 @@ const kinds = computed(() => [
   { value: 'continuity' as const, label: t('reviews.kind.continuity') },
 ]);
 const current = computed(() => data.value?.items.find((r) => String(r.id) === props.id) ?? null);
+
+// The way to a case and back
+
+const list = useTemplateRef('list');
+const title = useTemplateRef('title');
+const casesBack = wayBack();
+watch(() => props.id, (id, before) => {
+  // Still the list: the page changes after this.
+  if (id && !before) casesBack.leave(list.value!, { list: '', id, name: '' });
+});
+watch(() => props.id, async (id) => {
+  if (id || !casesBack.left.value) return;
+  await nextTick();
+  if (!list.value) return;
+  casesBack.scrollBack(list.value);
+  // The case may be decided by now.
+  if (!casesBack.focusEntry(list.value)) title.value?.focus();
+}, { flush: 'post' });
+
 const claims = (review: ReviewInfo) => review.proposed ?? review.record.claims;
 
 /** The record and everything it could be. */
@@ -93,27 +113,26 @@ async function next(decided: number): Promise<void> {
 
 <template>
   <SplitLayout wide>
-    <div class="reviews">
+    <div ref="list" class="reviews">
       <template v-if="current">
-        <div><CoarButton variant="ghost" size="s" icon-start="arrow-left" :to="{ name: 'reviews' }">{{ t('reviews.list') }}</CoarButton></div>
+        <div class="bar"><CoarButton variant="ghost" size="s" icon-start="arrow-left" :to="{ name: 'reviews' }">{{ t('reviews.list') }}</CoarButton></div>
         <ReviewCase :review="current" :busy="busy" :highlighted="highlighted" @decide="decide" @hover="highlighted = $event" />
       </template>
       <template v-else>
-        <h1>{{ t('reviews.title') }}</h1>
+        <h1 ref="title" tabindex="-1">{{ t('reviews.title') }}</h1>
         <div><CoarSegmentedControl v-model="kind" :options="kinds" :aria-label="t('reviews.title')" /></div>
         <StateMessage v-if="error" icon="triangle-alert" :title="t('error.title')" :text="describe(error)">
           <CoarButton variant="secondary" icon-start="refresh-cw" @click="reload">{{ t('action.reload') }}</CoarButton>
         </StateMessage>
         <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
         <StateMessage v-else-if="data && !data.items.length" icon="check-circle-2" :title="t('reviews.empty')" :text="data.open ? undefined : t('reviews.emptyText')" />
-        <ul v-else :aria-label="t('reviews.list')">
+        <ul v-else class="rows" :aria-label="t('reviews.list')">
           <li v-for="review in data?.items" :key="review.id">
-            <RouterLink :to="{ name: 'reviews', params: { id: review.id } }" class="case">
+            <RouterLink :to="{ name: 'reviews', params: { id: review.id } }" class="case" :data-entry="review.id">
               <CategorySymbol :category="String(claims(review).category)" />
               <span>
-                <strong>{{ claims(review).name }}</strong>
-                <span class="muted"> · {{ review.record.sourceName }}</span><br />
-                <span>{{ t(`reviews.kind.${review.kind}`) }}</span>
+                <strong>{{ claims(review).name }}</strong><br />
+                <span class="kind">{{ t(`reviews.kind.${review.kind}`) }} · {{ review.record.sourceName }}</span>
               </span>
               <CoarIcon name="chevron-right" size="s" />
             </RouterLink>
@@ -130,14 +149,20 @@ async function next(decided: number): Promise<void> {
 <style scoped>
 .reviews {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
   align-content: start;
   padding: 16px;
 }
 
-ul {
-  display: grid;
-  gap: 8px;
+/* The way back stays in reach. */
+.bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: -16px -16px -12px;
+  padding: 8px;
+  background: var(--coar-background-neutral-primary);
 }
 
 .case {
@@ -145,15 +170,23 @@ ul {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--coar-border-neutral-tertiary);
-  border-radius: var(--coar-panel-radius);
-  background: var(--coar-background-neutral-primary);
+  padding: 6px 12px;
+  border-radius: var(--coar-radius-xl);
   color: inherit;
   text-decoration: none;
 }
 
 .case:hover {
-  border-color: var(--coar-background-accent-primary);
+  background: var(--coar-background-neutral-tertiary);
+}
+
+.case:focus-visible {
+  outline: var(--coar-focus-width) solid var(--coar-focus-color);
+  outline-offset: calc(var(--coar-focus-width) * -1);
+}
+
+.kind {
+  color: var(--coar-text-neutral-secondary);
+  font-size: var(--coar-ui-font-size);
 }
 </style>

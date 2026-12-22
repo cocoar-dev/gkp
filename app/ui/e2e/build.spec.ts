@@ -9,9 +9,9 @@ test('the built styles keep the colours of both schemes', async ({ page }, info)
   rmSync(out, { recursive: true });
   const background = (scheme: string) =>
     page.evaluate((name) => {
-      document.documentElement.className = `coar-compact ${name}`;
+      document.documentElement.className = `coar-theme--calm-workspace ${name}`;
       const box = document.body.appendChild(document.createElement('div'));
-      box.style.background = 'var(--coar-background-accent-primary)';
+      box.style.background = 'var(--coar-background-neutral-primary)';
       return getComputedStyle(box).backgroundColor;
     }, scheme);
   await page.setContent(`<!doctype html><style>${css.replaceAll('</style', '')}</style>`);

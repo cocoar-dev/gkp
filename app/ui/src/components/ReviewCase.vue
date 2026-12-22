@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { CoarButton } from '@cocoar/vue-ui';
-import { computed } from 'vue';
+import { CoarButton, CoarTable } from '@cocoar/vue-ui';
+import { computed, onMounted, useTemplateRef, watch } from 'vue';
 import type { DecideReview, ReviewInfo } from '../api/contracts';
 import { canonical, inOrder } from '../domain/attributes';
 import { useText } from '../i18n';
+import { arrive } from '../way-back';
 import AttributeValue from './AttributeValue.vue';
 import EvidenceLine from './EvidenceLine.vue';
 import PlaceRow from './PlaceRow.vue';
+import StatusText from './StatusText.vue';
 
 const props = defineProps<{ review: ReviewInfo; busy: boolean; highlighted: string | null }>();
 defineEmits<{ decide: [decision: DecideReview['decision'], placeId?: string]; hover: [id: string | null] }>();
 
 const { t, named } = useText();
+const heading = useTemplateRef('heading');
+onMounted(() => arrive(heading.value));
+watch(() => props.review.id, () => arrive(heading.value), { flush: 'post' });
+
 const isContinuity = computed(() => props.review.kind === 'continuity');
 const rows = computed(() => {
   const { record, proposed } = props.review;
@@ -28,14 +34,14 @@ const rows = computed(() => {
 
 <template>
   <div>
-    <h1>{{ t(isContinuity ? 'reviews.continuityQuestion' : 'reviews.matchQuestion') }}</h1>
+    <h1 ref="heading" tabindex="-1">{{ t(isContinuity ? 'reviews.continuityQuestion' : 'reviews.matchQuestion') }}</h1>
     <p v-if="!isContinuity" class="muted">{{ t('reviews.matchText') }}</p>
   </div>
 
-  <section class="panel">
+  <section class="group">
     <h2>{{ t('reviews.record', { source: review.record.sourceName }) }}</h2>
     <p class="muted">{{ review.record.externalId }} · {{ t('place.release', { release: review.record.release }) }}</p>
-    <table>
+    <CoarTable separated compact :hover="false" class="record">
       <thead v-if="isContinuity">
         <tr>
           <td></td>
@@ -47,26 +53,35 @@ const rows = computed(() => {
         <tr v-for="row in rows" :key="row.attribute">
           <th scope="row">{{ named('attribute', row.attribute) }}</th>
           <td v-if="isContinuity"><AttributeValue :attribute="row.attribute" :value="row.before" /></td>
-          <td :class="{ differs: isContinuity && row.differs }"><AttributeValue :attribute="row.attribute" :value="row.now" /></td>
+          <td>
+            <AttributeValue :attribute="row.attribute" :value="row.now" />
+            <StatusText v-if="isContinuity && row.differs" tone="warning" class="differs">{{ t('reviews.changed') }}</StatusText>
+          </td>
         </tr>
       </tbody>
-    </table>
+    </CoarTable>
   </section>
 
-  <section v-if="isContinuity" class="panel" @mouseenter="$emit('hover', review.place.id)" @mouseleave="$emit('hover', null)">
+  <section v-if="isContinuity" class="group">
     <h2>{{ t('reviews.place') }}</h2>
-    <PlaceRow :place="{ ...review.place, metres: null }" :to="{ name: 'place', params: { id: review.place.id } }" target="_blank" :highlighted="highlighted === review.place.id" />
-    <div><CoarButton size="s" icon-start="check" :disabled="busy" @click="$emit('decide', 'keep')">{{ t('reviews.keep') }}</CoarButton></div>
+    <div class="rows">
+      <div class="candidate" @mouseenter="$emit('hover', review.place.id)" @mouseleave="$emit('hover', null)">
+        <PlaceRow :place="{ ...review.place, metres: null }" :to="{ name: 'place', params: { id: review.place.id } }" target="_blank" :highlighted="highlighted === review.place.id" />
+        <CoarButton size="s" icon-start="check" :disabled="busy" @click="$emit('decide', 'keep')">{{ t('reviews.keep') }}</CoarButton>
+      </div>
+    </div>
   </section>
 
-  <section v-if="!isContinuity || review.candidates.length" class="panel">
+  <section v-if="!isContinuity || review.candidates.length" class="group">
     <h2>{{ t('reviews.candidates') }}</h2>
     <p v-if="!review.candidates.length" class="muted">{{ t('reviews.noCandidates') }}</p>
-    <div v-for="({ place, evidence }, i) in review.candidates" :key="place.id" class="candidate" @mouseenter="$emit('hover', place.id)" @mouseleave="$emit('hover', null)">
-      <PlaceRow :place="{ ...place, metres: null }" :label="String(i + 1)" :to="{ name: 'place', params: { id: place.id } }" target="_blank" :highlighted="highlighted === place.id">
-        <EvidenceLine :evidence="evidence" />
-      </PlaceRow>
-      <CoarButton size="s" icon-start="link" :disabled="busy" @click="$emit('decide', 'link', place.id)">{{ t(isContinuity ? 'reviews.linkRecord' : 'reviews.link') }}</CoarButton>
+    <div v-else class="rows">
+      <div v-for="({ place, evidence }, i) in review.candidates" :key="place.id" class="candidate" @mouseenter="$emit('hover', place.id)" @mouseleave="$emit('hover', null)">
+        <PlaceRow :place="{ ...place, metres: null }" :label="String(i + 1)" :to="{ name: 'place', params: { id: place.id } }" target="_blank" :highlighted="highlighted === place.id">
+          <EvidenceLine :evidence="evidence" />
+        </PlaceRow>
+        <CoarButton size="s" icon-start="link" :disabled="busy" @click="$emit('decide', 'link', place.id)">{{ t(isContinuity ? 'reviews.linkRecord' : 'reviews.link') }}</CoarButton>
+      </div>
     </div>
   </section>
 
@@ -77,57 +92,40 @@ const rows = computed(() => {
 </template>
 
 <style scoped>
-.panel {
-  display: grid;
-  gap: 8px;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
+.record {
   table-layout: fixed;
 }
 
-th {
-  color: var(--coar-text-neutral-secondary);
-  font-weight: 400;
-  text-align: left;
-}
-
-tbody th {
-  width: 8em;
-}
-
-thead td {
-  width: 8em;
-}
-
-th,
-td {
-  padding: 6px 8px 6px 0;
+.record :is(td, th) {
   vertical-align: top;
 }
 
+.record tbody th {
+  color: var(--coar-text-neutral-secondary);
+  font-weight: 400;
+}
+
+.record :is(tbody th, thead td) {
+  width: 8em;
+}
+
 .differs {
-  padding-left: 8px;
-  border-radius: 4px;
-  background: var(--coar-background-semantic-warning-subtle);
+  display: block;
 }
 
 .candidate {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   justify-items: start;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--coar-border-neutral-quaternary);
-}
-
-.candidate:last-child {
-  padding-bottom: 0;
-  border: 0;
 }
 
 .candidate > :first-child {
   width: 100%;
+}
+
+/* In line with the text of the place. */
+.candidate > :last-child {
+  margin-left: 60px;
 }
 </style>

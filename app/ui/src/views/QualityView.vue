@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CoarButton, CoarSpinner, CoarTable } from '@cocoar/vue-ui';
+import { CoarButton, CoarCard, CoarLink, CoarSpinner, CoarTable } from '@cocoar/vue-ui';
 import { computed, onMounted } from 'vue';
 import { api } from '../api/client';
 import ShareBars from '../components/ShareBars.vue';
@@ -20,7 +20,6 @@ const totals = computed(() => {
   const q = data.value;
   if (!q) return [];
   return [
-    { text: t('quality.places'), count: q.places },
     { text: t('quality.curated'), count: q.curated },
     { text: t('quality.conflicts'), count: q.withConflicts },
     { text: t('quality.openReviews'), count: q.openReviews, to: { name: 'reviews' } },
@@ -32,46 +31,51 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
 </script>
 
 <template>
-  <div class="page stack">
+  <div class="page groups">
     <h1>{{ t('quality.title') }}</h1>
     <StateMessage v-if="error" icon="triangle-alert" :title="t('error.title')" :text="describe(error)">
       <CoarButton variant="secondary" icon-start="refresh-cw" @click="reload">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
     <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
     <template v-else-if="data">
+      <!-- Every other number on this page is a part of this one. -->
+      <CoarCard variant="accent" borderless class="lead">
+        <span>{{ t('quality.places') }}</span>
+        <strong class="coar-title num">{{ number(data.places) }}</strong>
+      </CoarCard>
       <dl class="totals">
-        <div v-for="total in totals" :key="total.text" class="panel">
+        <div v-for="total in totals" :key="total.text">
           <dt>
-            <RouterLink v-if="total.to" :to="total.to">{{ total.text }}</RouterLink>
+            <CoarLink v-if="total.to" :to="total.to">{{ total.text }}</CoarLink>
             <template v-else>{{ total.text }}</template>
           </dt>
-          <dd>{{ number(total.count) }}</dd>
+          <dd class="coar-heading num">{{ number(total.count) }}</dd>
         </div>
       </dl>
 
-      <section class="panel stack">
+      <section class="group">
         <h2>{{ t('quality.coverage') }}</h2>
         <p v-if="!data.coverage.length" class="muted">{{ t('quality.noCoverage') }}</p>
         <div v-else class="scroll">
-          <CoarTable variant="plain">
+          <CoarTable separated class="coverage">
             <thead>
               <tr>
-                <th>{{ t('quality.region') }}</th>
-                <th>{{ t('quality.source') }}</th>
-                <th>{{ t('quality.release') }}</th>
-                <th>{{ t('quality.records') }}</th>
-                <th>{{ t('quality.retrieved') }}</th>
-                <th></th>
+                <th scope="col">{{ t('quality.region') }}</th>
+                <th scope="col">{{ t('quality.source') }}</th>
+                <th scope="col">{{ t('quality.release') }}</th>
+                <th scope="col" class="count">{{ t('quality.records') }}</th>
+                <th scope="col">{{ t('quality.retrieved') }}</th>
+                <td></td>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in data.coverage" :key="`${row.source}/${row.region}`">
-                <td>{{ row.region }}</td>
+                <th scope="row">{{ row.region }}</th>
                 <td>{{ sourceName(row.source) }}</td>
                 <td>{{ row.release }}</td>
-                <td>{{ number(row.records) }}</td>
+                <td class="count num">{{ number(row.records) }}</td>
                 <td>{{ day(row.retrievedAt) }}</td>
-                <td><CoarButton size="xs" variant="ghost" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
+                <td class="count"><CoarButton size="xs" variant="tertiary" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
               </tr>
             </tbody>
           </CoarTable>
@@ -79,19 +83,17 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
       </section>
 
       <div class="columns">
-        <section class="panel stack">
-          <div>
-            <h2>{{ t('quality.attributes') }}</h2>
-            <p class="muted">{{ t('quality.attributesText') }}</p>
-          </div>
+        <section class="group">
+          <h2>{{ t('quality.attributes') }}</h2>
+          <p class="muted">{{ t('quality.attributesText') }}</p>
           <ShareBars :total="data.places" :items="data.attributes.map((a) => ({ name: named('attribute', a.key), count: a.count }))" />
         </section>
-        <div class="stack">
-          <section class="panel stack">
+        <div class="groups">
+          <section class="group">
             <h2>{{ t('quality.operating') }}</h2>
             <ShareBars :total="data.places" :items="data.operatingStatus.map((s) => ({ name: named('operating', s.key), count: s.count }))" />
           </section>
-          <section class="panel stack">
+          <section class="group">
             <h2>{{ t('quality.categories') }}</h2>
             <ShareBars :total="data.places" :items="data.categories.map((c) => ({ name: categoryName(c.key), count: c.count }))" />
           </section>
@@ -102,34 +104,42 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
 </template>
 
 <style scoped>
+.lead {
+  justify-self: start;
+  min-width: min(100%, 240px);
+}
+
+.lead > * {
+  display: block;
+}
+
 .totals {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--coar-spacing-m);
 }
 
-.totals .panel {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 4px;
-}
-
+.lead > span,
 dt {
   color: var(--coar-text-neutral-secondary);
-}
-
-dd {
-  font: 600 26px/1.2 var(--coar-font-family-title);
 }
 
 .scroll {
   overflow-x: auto;
 }
 
+.coverage {
+  min-width: 44rem;
+}
+
+/* The table sets its cells to the start. Its class makes this rule win. */
+.coverage .count {
+  text-align: end;
+}
+
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 16px;
+  gap: 26px 40px;
 }
 </style>

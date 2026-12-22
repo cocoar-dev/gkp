@@ -86,7 +86,6 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
 
 .top {
   grid-area: 1 / 1;
-  background: var(--coar-background-neutral-primary);
 }
 
 .brand {
@@ -109,6 +108,7 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
 }
 
 .pages a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -128,6 +128,16 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
 .pages a[aria-current] {
   background: var(--coar-background-accent-tertiary);
   color: var(--coar-text-accent-primary);
+}
+
+/* The page also stands out without the colour. */
+.pages a[aria-current]::after {
+  position: absolute;
+  inset: auto 12px 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
 }
 
 main {
@@ -177,7 +187,6 @@ main {
   }
 
   .pages a {
-    position: relative;
     flex: 1;
     flex-direction: column;
     justify-content: center;

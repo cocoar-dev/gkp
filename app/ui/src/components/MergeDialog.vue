@@ -48,11 +48,14 @@ void reload();
     </CoarFormField>
     <CoarNotice v-if="error" variant="error">{{ describe(error) }}</CoarNotice>
     <fieldset v-else-if="data?.length">
-      <legend class="muted">{{ text.trim() ? t('search.list') : t('change.mergeNearby') }}</legend>
-      <label v-for="candidate in data" :key="candidate.id">
-        <input v-model="chosen" type="radio" name="into" :value="candidate" />
-        <PlaceRow :place="candidate" :highlighted="chosen?.id === candidate.id" />
-      </label>
+      <legend>{{ text.trim() ? t('search.list') : t('change.mergeNearby') }}</legend>
+      <!-- Plain radio buttons: the ones of the library do not let their text fill a row. -->
+      <div class="rows">
+        <label v-for="candidate in data" :key="candidate.id" :class="{ chosen: chosen?.id === candidate.id }">
+          <input v-model="chosen" type="radio" name="into" :value="candidate" />
+          <PlaceRow :place="candidate" />
+        </label>
+      </div>
     </fieldset>
     <p v-else-if="data" class="muted">{{ t('coar.ui.select.noResults') }}</p>
     <CoarFormField :label="t('change.note')">
@@ -67,7 +70,6 @@ void reload();
 
 <style scoped>
 fieldset {
-  display: grid;
   max-height: 300px;
   margin: 0;
   overflow: auto;
@@ -75,17 +77,40 @@ fieldset {
   border: 0;
 }
 
+legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
 label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  padding-left: 12px;
   cursor: pointer;
+}
+
+label:hover {
+  background: var(--coar-background-neutral-tertiary);
+}
+
+.chosen,
+.chosen:hover {
+  background: var(--coar-background-accent-tertiary);
+}
+
+/* Inside of the row: the scroll area would cut a ring around it. */
+label:has(:focus-visible) {
+  outline: var(--coar-focus-width) solid var(--coar-focus-color);
+  outline-offset: calc(var(--coar-focus-width) * -1);
 }
 
 input {
   width: 18px;
   height: 18px;
+  margin: 0;
+  outline: none;
   accent-color: var(--coar-background-accent-primary);
 }
 </style>

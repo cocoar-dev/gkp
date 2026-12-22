@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { CoarButton, CoarProgressBar, CoarTextInput } from '@cocoar/vue-ui';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import CategoryFilter from '../components/CategoryFilter.vue';
 import PlaceRow from '../components/PlaceRow.vue';
 import StateMessage from '../components/StateMessage.vue';
+import StatusText from '../components/StatusText.vue';
 import { type SearchState, emptyReason, fromQuery, toQuery } from '../domain/search';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
-import { places, results } from '../search-session';
+import { places, results, resultsBack } from '../search-session';
 
 defineEmits<{ changed: [] }>();
 
@@ -38,17 +39,46 @@ onBeforeUnmount(() => {
 });
 
 const reason = computed(() => (results.answer && !places.value.length ? emptyReason(results.answer) : null));
+
+// The way to a place and back
+
+const panel = useTemplateRef('panel');
+const summary = useTemplateRef('summary');
+const question = computed(() => JSON.stringify(toQuery(state.value)));
+const opened = computed(() => (resultsBack.left.value?.list === question.value ? resultsBack.left.value : null));
+/** The name of the opened place when it left the results in the meantime. */
+const gone = ref<string | null>(null);
+watch(question, () => (gone.value = null));
+
+onBeforeRouteLeave((to) => {
+  const place = to.name === 'place' && places.value.find((p) => p.id === to.params.id);
+  if (place) resultsBack.leave(panel.value!, { list: question.value, id: place.id, name: place.name });
+});
+
+onMounted(async () => {
+  if (!opened.value) return;
+  resultsBack.scrollBack(panel.value!);
+  // After a change of the place the search runs again, and only its answer says whether the place is still there.
+  await nextTick();
+  if (results.loading) await new Promise((resolve) => watch(() => results.loading, resolve, { once: true, flush: 'post' }));
+  if (!panel.value || !opened.value || results.error || resultsBack.focusEntry(panel.value)) return;
+  gone.value = opened.value.name;
+  await nextTick();
+  summary.value?.scrollIntoView({ block: 'end' });
+  summary.value?.focus({ preventScroll: true });
+});
 </script>
 
 <template>
-  <div class="results">
+  <div ref="panel" class="results">
     <form class="question" role="search" @submit.prevent="change({ q: text })">
       <CoarTextInput v-model="text" :placeholder="t('search.placeholder')" clearable />
       <CategoryFilter :selected="state.categories" :include-closed="state.includeClosed" @change="change" />
+      <CoarProgressBar v-if="results.loading" class="loading" indeterminate size="s" :label="t('coar.ui.button.loading')" />
     </form>
 
-    <div class="summary" aria-live="polite">
-      <CoarProgressBar v-if="results.loading" indeterminate size="s" :label="t('coar.ui.button.loading')" />
+    <div ref="summary" class="summary" tabindex="-1" aria-live="polite">
+      <p v-if="gone">{{ t('search.gone', { name: gone }) }}</p>
       <template v-if="results.answer && places.length">
         <div class="row">
           <strong>{{ counted('search.results', places.length) }}</strong>
@@ -67,9 +97,11 @@ const reason = computed(() => (results.answer && !places.value.length ? emptyRea
       <CoarButton v-if="state.categories.length" variant="secondary" size="s" @click="change({ categories: [] })">{{ t('search.clear') }}</CoarButton>
       <CoarButton v-if="state.area && state.q" variant="secondary" size="s" @click="change({ area: null })">{{ t('search.everywhere') }}</CoarButton>
     </StateMessage>
-    <ul v-else :aria-label="t('search.list')">
-      <li v-for="place in places" :key="place.id" @mouseenter="results.highlighted = place.id" @mouseleave="results.highlighted = null">
-        <PlaceRow :place="place" :to="{ name: 'place', params: { id: place.id }, query: route.query }" :highlighted="results.highlighted === place.id" />
+    <ul v-else class="rows" :aria-label="t('search.list')">
+      <li v-for="place in places" :key="place.id" :class="{ opened: opened?.id === place.id }" @mouseenter="results.highlighted = place.id" @mouseleave="results.highlighted = null">
+        <PlaceRow :place="place" :data-entry="place.id" :to="{ name: 'place', params: { id: place.id }, query: route.query }" :highlighted="results.highlighted === place.id">
+          <StatusText v-if="opened?.id === place.id" tone="success" class="mark">{{ t('search.lastOpened') }}</StatusText>
+        </PlaceRow>
       </li>
     </ul>
   </div>
@@ -82,21 +114,33 @@ const reason = computed(() => (results.answer && !places.value.length ? emptyRea
   top: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px 16px;
-  background: var(--coar-background-neutral-secondary);
+  gap: var(--coar-spacing-s);
+  padding: 12px 16px 8px;
+  background: var(--coar-background-neutral-primary);
+}
+
+/* On the edge, so that nothing moves when it comes and goes. */
+.loading {
+  position: absolute;
+  inset: auto 16px 0;
 }
 
 .summary {
   display: grid;
   gap: 4px;
-  min-height: 4px;
-  padding: 0 16px 8px;
+  padding: 4px 16px 8px;
+  outline: none;
 }
 
-ul {
-  display: grid;
-  gap: 2px;
+.rows {
   padding: 0 8px 16px;
+}
+
+.opened {
+  background: var(--coar-background-accent-tertiary);
+}
+
+.mark {
+  color: var(--coar-text-accent-primary);
 }
 </style>

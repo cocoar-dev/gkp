@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { CoarTag } from '@cocoar/vue-ui';
 import { computed } from 'vue';
 import { type RouteLocationRaw, RouterLink } from 'vue-router';
 import type { PlaceSummary } from '../api/contracts';
 import { addressLine } from '../domain/attributes';
 import { useText } from '../i18n';
 import CategorySymbol from './CategorySymbol.vue';
+import StatusText from './StatusText.vue';
 import { useCategoryName } from './category-name';
 
 const props = defineProps<{ place: PlaceSummary; to?: RouteLocationRaw; target?: string; highlighted?: boolean; label?: string }>();
@@ -22,13 +22,13 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
     <span class="text">
       <span class="name">{{ place.name }}</span>
       <span class="details">{{ details }}</span>
-      <span v-if="closed || place.conflicts.length" class="row tags">
-        <CoarTag v-if="closed" size="s" variant="neutral">{{ t(`operating.${place.operatingStatus}`) }}</CoarTag>
-        <CoarTag v-if="place.conflicts.length" size="s" variant="warning">{{ t('place.conflict') }}</CoarTag>
+      <span v-if="closed || place.conflicts.length" class="row states">
+        <StatusText v-if="closed">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>
+        <StatusText v-if="place.conflicts.length" tone="warning">{{ t('place.conflict') }}</StatusText>
       </span>
       <slot />
     </span>
-    <span v-if="place.metres != null" class="muted">{{ distance(place.metres) }}</span>
+    <span v-if="place.metres != null" class="muted num">{{ distance(place.metres) }}</span>
   </component>
 </template>
 
@@ -38,8 +38,8 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
   min-height: 52px;
-  padding: 8px;
-  border-radius: var(--coar-control-radius);
+  padding: 6px 12px;
+  border-radius: var(--coar-radius-xl);
   color: inherit;
   text-decoration: none;
 }
@@ -47,6 +47,12 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
 a.place:hover,
 .highlighted {
   background: var(--coar-background-neutral-tertiary);
+}
+
+/* Inside, so that neither the next row nor the scroll area cuts it off. */
+a.place:focus-visible {
+  outline: var(--coar-focus-width) solid var(--coar-focus-color);
+  outline-offset: calc(var(--coar-focus-width) * -1);
 }
 
 .text {
@@ -62,11 +68,10 @@ a.place:hover,
 
 .details {
   color: var(--coar-text-neutral-secondary);
-  font-size: 13px;
+  font-size: var(--coar-ui-font-size);
 }
 
-.tags {
-  gap: 4px;
-  margin-top: 2px;
+.states {
+  gap: 0 12px;
 }
 </style>

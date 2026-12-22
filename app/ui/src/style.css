@@ -1,3 +1,11 @@
+/* The look is the preset in coar-theme--calm-workspace.css. Here is what a theme leaves to the app. */
+html {
+  /* The width of a toast is fixed in the library and wider than a phone. */
+  --coar-toast-width: min(380px, calc(100vw - 48px));
+  /* The list of categories is long and scrolls by itself. */
+  --coar-popover-max-height: min(520px, 60dvh);
+}
+
 *,
 *::before,
 *::after {
@@ -12,8 +20,7 @@ body,
 }
 
 body {
-  background: var(--coar-background-neutral-secondary);
-  color: var(--coar-text-neutral-primary);
+  background: var(--coar-background-neutral-primary);
 }
 
 h1,
@@ -34,50 +41,88 @@ ol {
 }
 
 h1 {
-  font: 600 20px/1.3 var(--coar-font-family-title);
+  font: 600 var(--coar-titles-subtitle-size) / 1.3 var(--coar-font-family-title);
   text-wrap: balance;
 }
 
-h2 {
-  font: 600 15px/1.4 var(--coar-font-family-title);
+h2,
+h3 {
+  font-size: inherit;
+  font-weight: 600;
 }
 
-h3 {
-  font: 600 13px/1.4 var(--coar-font-family-title);
+/* A heading takes the focus when its page replaces another one. It is no control. */
+:is(h1, h2)[tabindex='-1'] {
+  outline: none;
 }
 
 a {
   color: var(--coar-text-accent-primary);
 }
 
+summary {
+  cursor: pointer;
+}
+
 .muted {
-  color: var(--coar-text-neutral-tertiary);
-  font-size: 12px;
+  color: var(--coar-text-neutral-secondary);
+  font-size: var(--coar-caption-font-size);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--coar-spacing-s);
 }
 
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--coar-spacing-m);
   align-content: start;
 }
 
-.panel {
-  background: var(--coar-background-neutral-primary);
-  border: 1px solid var(--coar-border-neutral-tertiary);
-  border-radius: var(--coar-panel-radius);
-  padding: 16px;
+/* Headings and space make the groups, not a box around each of them. */
+.groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  align-content: start;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  align-content: start;
+}
+
+/* Records as `separated` draws them in CoarTable and CoarDataList. These lists are links and forms in the
+   page that scrolls, which neither a table nor a list with a scroll area and a selection of its own can be. */
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--coar-spacing-xs);
+}
+
+.rows > * {
+  min-width: 0;
+  border-radius: var(--coar-radius-xl);
+  background: var(--row-surface, var(--coar-background-neutral-secondary));
+}
+
+.rows > .record {
+  padding: 10px 12px;
 }
 
 /* A page without a map. */
 .page {
+  position: relative;
   height: 100%;
   overflow: auto;
   padding: 24px max(24px, calc((100% - 1160px) / 2));
@@ -101,20 +146,4 @@ a {
 /* The street map has no dark version. */
 .dark-mode .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.85) saturate(0.6);
-}
-
-/* The library sets both a tone below what lies around them here: secondary buttons vanish on the page,
-   and tags shout in capitals. */
-.coar-button.coar-button--secondary {
-  box-shadow: inset 0 0 0 1px var(--coar-border-input);
-}
-
-.coar-button.coar-button--secondary:not(:hover, :active) {
-  background: var(--coar-background-neutral-primary);
-  color: var(--coar-text-neutral-primary);
-}
-
-.coar-tag.coar-tag {
-  letter-spacing: normal;
-  text-transform: none;
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CoarButton, CoarFormField, CoarNotice, CoarSegmentedControl, CoarSelect, CoarTextInput } from '@cocoar/vue-ui';
+import { CoarButton, CoarFormField, CoarSegmentedControl, CoarSelect, CoarTextInput } from '@cocoar/vue-ui';
 import { computed } from 'vue';
 import type { Weekday } from '../api/contracts';
 import { type DayPlan, type SchedulePlan, WEEKDAYS, type WeekPlan, emptyWeek, readMonthDay } from '../domain/schedule';
@@ -31,53 +31,57 @@ function copyToAll(week: WeekPlan, from: Weekday): void {
 
 <template>
   <div class="stack">
-    <section v-for="(week, i) in plan.weeks" :key="i" class="stack week">
+    <section v-for="(week, i) in plan.weeks" :key="i" class="group">
       <div v-if="week.season" class="season">
         <ShortField v-model="week.season.from" :label="t('schedule.seasonFrom')" :hint="t('form.problem.day')" :read="readMonthDay" :show="showDay" />
         <ShortField v-model="week.season.until" :label="t('schedule.seasonUntil')" :hint="t('form.problem.day')" :read="readMonthDay" :show="showDay" />
         <CoarButton variant="ghost" size="s" icon-start="trash-2" @click="plan.weeks.splice(i, 1)">{{ t('action.remove') }}</CoarButton>
       </div>
       <h3 v-else-if="plan.weeks.length > 1">{{ t('schedule.regularWithSeasons') }}</h3>
-      <div v-for="day in WEEKDAYS" :key="day" class="day">
-        <strong>{{ weekday(day) }}</strong>
-        <CoarSegmentedControl
-          :model-value="week.days[day].status"
-          :options="statuses"
-          size="s"
-          :aria-label="t('schedule.status', { day: weekday(day) })"
-          @update:model-value="setStatus(week.days[day], $event)"
-        />
-        <IntervalList v-if="week.days[day].status === 'open'" v-model="week.days[day].intervals" class="hours">
-          <CoarButton variant="ghost" size="xs" icon-start="copy" @click="copyToAll(week, day)">{{ t('schedule.copy') }}</CoarButton>
-        </IntervalList>
+      <div class="rows">
+        <div v-for="day in WEEKDAYS" :key="day" class="day">
+          <strong>{{ weekday(day) }}</strong>
+          <CoarSegmentedControl
+            :model-value="week.days[day].status"
+            :options="statuses"
+            size="s"
+            :aria-label="t('schedule.status', { day: weekday(day) })"
+            @update:model-value="setStatus(week.days[day], $event)"
+          />
+          <IntervalList v-if="week.days[day].status === 'open'" v-model="week.days[day].intervals" class="hours">
+            <CoarButton variant="ghost" size="xs" icon-start="copy" @click="copyToAll(week, day)">{{ t('schedule.copy') }}</CoarButton>
+          </IntervalList>
+        </div>
       </div>
     </section>
-    <CoarNotice variant="neutral">{{ t('schedule.hint') }}</CoarNotice>
+    <p class="muted">{{ t('schedule.hint') }}</p>
     <div>
       <CoarButton variant="secondary" size="s" icon-start="plus" @click="plan.weeks.push(emptyWeek({ from: '', until: '' }))">{{ t('schedule.addSeason') }}</CoarButton>
     </div>
 
     <h3>{{ t('schedule.exceptions') }}</h3>
-    <section v-for="(exception, i) in plan.exceptions" :key="i" class="exception">
-      <div class="fields">
-        <DateField :model-value="exception.from || null" :label="t('schedule.exceptionFrom')" @update:model-value="exception.from = $event ?? ''" />
-        <DateField :model-value="exception.until || null" :label="t('schedule.exceptionUntil')" @update:model-value="exception.until = $event ?? ''" />
-        <CoarFormField :label="t('schedule.exceptionNote')">
-          <CoarTextInput :model-value="exception.note ?? ''" @update:model-value="exception.note = $event" />
-        </CoarFormField>
-      </div>
-      <div class="row">
-        <CoarSegmentedControl
-          :model-value="exception.intervals.length ? 'open' : 'closed'"
-          :options="statuses.slice(1)"
-          size="s"
-          :aria-label="t('attribute.opening_hours')"
-          @update:model-value="exception.intervals = $event === 'open' ? [{ from: '', until: '' }] : []"
-        />
-        <CoarButton variant="ghost" size="s" icon-start="trash-2" @click="plan.exceptions.splice(i, 1)">{{ t('action.remove') }}</CoarButton>
-      </div>
-      <IntervalList v-if="exception.intervals.length" v-model="exception.intervals" />
-    </section>
+    <div v-if="plan.exceptions.length" class="rows">
+      <section v-for="(exception, i) in plan.exceptions" :key="i" class="record exception">
+        <div class="fields">
+          <DateField :model-value="exception.from || null" :label="t('schedule.exceptionFrom')" @update:model-value="exception.from = $event ?? ''" />
+          <DateField :model-value="exception.until || null" :label="t('schedule.exceptionUntil')" @update:model-value="exception.until = $event ?? ''" />
+          <CoarFormField :label="t('schedule.exceptionNote')">
+            <CoarTextInput :model-value="exception.note ?? ''" @update:model-value="exception.note = $event" />
+          </CoarFormField>
+        </div>
+        <div class="row">
+          <CoarSegmentedControl
+            :model-value="exception.intervals.length ? 'open' : 'closed'"
+            :options="statuses.slice(1)"
+            size="s"
+            :aria-label="t('attribute.opening_hours')"
+            @update:model-value="exception.intervals = $event === 'open' ? [{ from: '', until: '' }] : []"
+          />
+          <CoarButton variant="ghost" size="s" icon-start="trash-2" @click="plan.exceptions.splice(i, 1)">{{ t('action.remove') }}</CoarButton>
+        </div>
+        <IntervalList v-if="exception.intervals.length" v-model="exception.intervals" />
+      </section>
+    </div>
     <div>
       <CoarButton variant="secondary" size="s" icon-start="plus" @click="plan.exceptions.push({ from: '', until: '', intervals: [], note: '' })">{{ t('schedule.addException') }}</CoarButton>
     </div>
@@ -93,16 +97,11 @@ function copyToAll(week: WeekPlan, from: Weekday): void {
 </template>
 
 <style scoped>
-.week {
-  gap: 0;
-}
-
 .season {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
-  padding-bottom: 8px;
 }
 
 .day {
@@ -112,8 +111,7 @@ function copyToAll(week: WeekPlan, from: Weekday): void {
   justify-content: start;
   justify-items: start;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--coar-border-neutral-quaternary);
+  padding: 6px 12px;
 }
 
 .hours {
@@ -123,14 +121,11 @@ function copyToAll(week: WeekPlan, from: Weekday): void {
 .exception {
   display: grid;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--coar-border-neutral-tertiary);
-  border-radius: var(--coar-control-radius);
 }
 
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  gap: var(--coar-spacing-m);
 }
 </style>

@@ -29,7 +29,7 @@ const reason = (day: HoursDay) => [day.reason === 'weekly' ? '' : t(`hours.reaso
 </script>
 
 <template>
-  <section class="panel stack">
+  <section class="group">
     <div class="row head">
       <h2>{{ t('hours.title') }}</h2>
       <span v-if="hours?.known && hours.timeZone" class="muted">{{ t('hours.localTime', { zone: hours.timeZone }) }}</span>
@@ -41,7 +41,7 @@ const reason = (day: HoursDay) => [day.reason === 'weekly' ? '' : t(`hours.reaso
       <CoarNotice v-if="hours.state === 'conflicting'" variant="warning">{{ t('hours.conflicting') }}</CoarNotice>
       <ol>
         <li v-for="day in hours.days" :key="day.date" :class="day.status">
-          <span class="date">{{ day.date === from ? t('hours.today') : dayOfWeek(day.date) }}</span>
+          <span>{{ day.date === from ? t('hours.today') : dayOfWeek(day.date) }}</span>
           <CoarIcon :name="icons[day.status]" size="s" />
           <span class="what">
             <span v-if="day.status !== 'open'">{{ t(`hours.${day.status}`) }}</span>
@@ -58,10 +58,6 @@ const reason = (day: HoursDay) => [day.reason === 'weekly' ? '' : t(`hours.reaso
 </template>
 
 <style scoped>
-.stack {
-  gap: 12px;
-}
-
 .head {
   justify-content: space-between;
 }
@@ -72,37 +68,25 @@ const reason = (day: HoursDay) => [day.reason === 'weekly' ? '' : t(`hours.reaso
   color: var(--coar-text-neutral-secondary);
 }
 
-ol {
-  display: grid;
-  gap: 2px;
-}
-
 li {
   display: grid;
   grid-template-columns: 6.5em auto minmax(0, 1fr);
   gap: 8px;
-  padding: 4px 8px;
-  border-left: 3px solid var(--coar-border-neutral-tertiary);
+  padding: 3px 0;
   font-variant-numeric: tabular-nums;
 }
 
 /* Shape, icon and text differ, not only the colour. */
-.open {
-  border-left-color: var(--coar-background-semantic-success-bold);
-}
-
 .open > :nth-child(2) {
   color: var(--coar-text-semantic-success-bold);
 }
 
-.closed {
+.closed,
+.unknown {
   color: var(--coar-text-neutral-secondary);
 }
 
 .unknown {
-  border-left-style: dashed;
-  border-left-color: var(--coar-border-input);
-  color: var(--coar-text-neutral-secondary);
   font-style: italic;
 }
 

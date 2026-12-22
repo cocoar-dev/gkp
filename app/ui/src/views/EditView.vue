@@ -11,12 +11,14 @@ import ScheduleEditor from '../components/ScheduleEditor.vue';
 import SimilarPlaces from '../components/SimilarPlaces.vue';
 import SplitLayout from '../components/SplitLayout.vue';
 import StateMessage from '../components/StateMessage.vue';
+import StatusText from '../components/StatusText.vue';
 import type { Attribute } from '../domain/attributes';
 import { type EntryOptions, changedAttributes, findProblems, rebase, toChange, toForm, valueOf } from '../domain/place-form';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { forgetResults } from '../search-session';
 import { session } from '../session';
+import { arrive } from '../way-back';
 
 /** Without an identifier the form adds a place. */
 const props = defineProps<{ id?: string }>();
@@ -28,6 +30,7 @@ const { t, language } = useText();
 const { describe, done, fail } = useFeedback();
 const map = useTemplateRef('map');
 const panel = useTemplateRef('panel');
+const heading = useTemplateRef('heading');
 
 const place = ref<PlaceProfile | null>(null);
 const loadError = ref<unknown>(null);
@@ -77,13 +80,14 @@ async function load(): Promise<PlaceProfile | null> {
 }
 
 async function start(): Promise<void> {
-  if (!props.id) return;
+  if (!props.id) return arrive(heading.value);
   loadError.value = null;
   try {
     place.value = await load();
     base.value = toForm(place.value);
     form.value = toForm(place.value);
     await nextTick();
+    arrive(heading.value);
     map.value?.reveal(base.value.position as Position);
   } catch (error) {
     loadError.value = error;
@@ -154,7 +158,9 @@ function validUntil(): string | null {
 
 async function showProblem(): Promise<void> {
   await nextTick();
-  panel.value?.querySelector('[aria-invalid="true"], .similar')?.scrollIntoView({ block: 'center' });
+  const first = panel.value?.querySelector<HTMLElement>('[aria-invalid="true"], .similar');
+  first?.scrollIntoView({ block: 'center' });
+  first?.focus({ preventScroll: true });
 }
 
 async function save(): Promise<void> {
@@ -233,91 +239,99 @@ onBeforeUnmount(() => {
       <CoarButton variant="secondary" icon-start="refresh-cw" @click="start">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
     <div v-else-if="!ready" class="waiting"><CoarSpinner :label="t('coar.ui.button.loading')" /></div>
-    <form v-else ref="panel" class="stack form" novalidate @submit.prevent="save">
-      <h1>{{ place ? t('form.edit', { name: place.name }) : t('form.create') }}</h1>
+    <form v-else ref="panel" class="groups form" novalidate @submit.prevent="save">
+      <h1 ref="heading" tabindex="-1">{{ place ? t('form.edit', { name: place.name }) : t('form.create') }}</h1>
       <CoarNotice v-if="rebased" variant="warning">{{ t('form.rebased') }}</CoarNotice>
 
-      <section class="panel stack">
+      <section class="group">
         <h2>{{ t('form.basics') }}</h2>
-        <CoarFormField :label="t('attribute.name')" :error="problem('name')" required>
-          <CoarTextInput v-model="form.name" required />
-        </CoarFormField>
-        <div class="fields">
-          <CoarFormField :label="t('attribute.category')" :error="problem('category')" required>
-            <CoarSelect v-model="form.category" :options="categories" :placeholder="t('form.choose')" searchable sort-groups="none" />
+        <div class="stack">
+          <CoarFormField :label="t('attribute.name')" :error="problem('name')" required status-trigger="click">
+            <CoarTextInput v-model="form.name" required />
           </CoarFormField>
-          <CoarFormField :label="t('attribute.operating_status')" :error="problem('operating_status')">
-            <CoarSelect v-model="form.operating_status" :options="statuses" />
-          </CoarFormField>
-        </div>
-        <div>
-          <div class="fields">
-            <CoarFormField :label="t('form.lat')" :error="problem('position')" required>
-              <CoarNumberInput v-model="form.position.lat" :min="-90" :max="90" :decimals="null" clamp-on-blur required />
+          <div class="fields choices">
+            <CoarFormField :label="t('attribute.category')" :error="problem('category')" required status-trigger="click">
+              <CoarSelect v-model="form.category" :options="categories" :placeholder="t('form.choose')" searchable sort-groups="none" />
             </CoarFormField>
-            <CoarFormField :label="t('form.lon')" :error="problem('position')" required>
-              <CoarNumberInput v-model="form.position.lon" :min="-180" :max="180" :decimals="null" clamp-on-blur required />
+            <CoarFormField :label="t('attribute.operating_status')" :error="problem('operating_status')" status-trigger="click">
+              <CoarSelect v-model="form.operating_status" :options="statuses" />
             </CoarFormField>
           </div>
-          <p class="muted">{{ t('map.pick') }}</p>
+          <div>
+            <div class="fields">
+              <CoarFormField :label="t('form.lat')" :error="problem('position')" required status-trigger="click">
+                <CoarNumberInput v-model="form.position.lat" :min="-90" :max="90" :decimals="null" clamp-on-blur required />
+              </CoarFormField>
+              <CoarFormField :label="t('form.lon')" :error="problem('position')" required status-trigger="click">
+                <CoarNumberInput v-model="form.position.lon" :min="-180" :max="180" :decimals="null" clamp-on-blur required />
+              </CoarFormField>
+            </div>
+            <p class="muted">{{ t('map.pick') }}</p>
+          </div>
         </div>
       </section>
 
       <SimilarPlaces v-if="similar.length && !accepted" class="similar" :places="similar" :busy="saving" @create="createAnyway" />
 
-      <section class="panel stack">
+      <section class="group">
         <h2>{{ t('attribute.address') }}</h2>
-        <CoarFormField :label="t('form.street')"><CoarTextInput v-model="form.address.street" /></CoarFormField>
-        <div class="fields">
-          <CoarFormField :label="t('form.postcode')"><CoarTextInput v-model="form.address.postcode" /></CoarFormField>
-          <CoarFormField :label="t('form.locality')"><CoarTextInput v-model="form.address.locality" /></CoarFormField>
-          <CoarFormField :label="t('form.region')"><CoarTextInput v-model="form.address.region" /></CoarFormField>
-          <CoarFormField :label="t('form.country')" :error="problem('address')"><CoarTextInput v-model="form.address.country" /></CoarFormField>
+        <div class="stack">
+          <CoarFormField :label="t('form.street')"><CoarTextInput v-model="form.address.street" /></CoarFormField>
+          <div class="fields">
+            <CoarFormField :label="t('form.postcode')"><CoarTextInput v-model="form.address.postcode" /></CoarFormField>
+            <CoarFormField :label="t('form.locality')"><CoarTextInput v-model="form.address.locality" /></CoarFormField>
+            <CoarFormField :label="t('form.region')"><CoarTextInput v-model="form.address.region" /></CoarFormField>
+            <CoarFormField :label="t('form.country')" :error="problem('address')" status-trigger="click"><CoarTextInput v-model="form.address.country" /></CoarFormField>
+          </div>
         </div>
       </section>
 
-      <section class="panel stack">
+      <section class="group">
         <h2>{{ t('attribute.opening_hours') }}</h2>
         <CoarNotice v-if="problem('opening_hours')" :variant="submitted ? 'error' : 'info'">{{ problem('opening_hours') }}</CoarNotice>
         <ScheduleEditor v-model="form.opening_hours" />
       </section>
 
-      <section class="panel stack">
+      <section class="group">
         <h2>{{ t('form.contact') }}</h2>
-        <CoarFormField :label="t('attribute.website')" :error="problem('website')"><CoarTextInput v-model="form.website" placeholder="https://" /></CoarFormField>
-        <div class="fields">
-          <CoarFormField :label="t('attribute.phone')" :error="problem('phone')"><CoarTextInput v-model="form.phone" /></CoarFormField>
-          <CoarFormField :label="t('attribute.email')" :error="problem('email')"><CoarTextInput v-model="form.email" /></CoarFormField>
-          <CoarFormField :label="t('attribute.visit_minutes')" :error="problem('visit_minutes')">
-            <CoarNumberInput v-model="form.visit_minutes" :min="1" :max="1440" :suffix="t('form.minutes')" clamp-on-blur clearable />
-          </CoarFormField>
+        <div class="stack">
+          <CoarFormField :label="t('attribute.website')" :error="problem('website')" status-trigger="click"><CoarTextInput v-model="form.website" placeholder="https://" /></CoarFormField>
+          <div class="fields">
+            <CoarFormField :label="t('attribute.phone')" :error="problem('phone')" status-trigger="click"><CoarTextInput v-model="form.phone" /></CoarFormField>
+            <CoarFormField :label="t('attribute.email')" :error="problem('email')" status-trigger="click"><CoarTextInput v-model="form.email" /></CoarFormField>
+            <CoarFormField :label="t('attribute.visit_minutes')" :error="problem('visit_minutes')" status-trigger="click">
+              <CoarNumberInput v-model="form.visit_minutes" :min="1" :max="1440" :suffix="t('form.minutes')" clamp-on-blur clearable />
+            </CoarFormField>
+          </div>
+          <CoarFormField :label="t('attribute.aliases')" :hint="t('form.aliasesHint')" :error="problem('aliases')" status-trigger="click"><CoarTextInput v-model="form.aliases" :rows="2" /></CoarFormField>
+          <CoarFormField :label="t('attribute.description')" :error="problem('description')" status-trigger="click"><CoarTextInput v-model="form.description" :rows="3" /></CoarFormField>
         </div>
-        <CoarFormField :label="t('attribute.aliases')" :hint="t('form.aliasesHint')" :error="problem('aliases')"><CoarTextInput v-model="form.aliases" :rows="2" /></CoarFormField>
-        <CoarFormField :label="t('attribute.description')" :error="problem('description')"><CoarTextInput v-model="form.description" :rows="3" /></CoarFormField>
       </section>
 
-      <section class="panel stack">
+      <section class="group">
         <div>
           <h2>{{ t('form.origin') }}</h2>
           <p class="muted">{{ t('form.originText') }}</p>
         </div>
-        <CoarFormField :label="t('form.url')"><CoarTextInput v-model="options.url" placeholder="https://" /></CoarFormField>
-        <CoarFormField :label="t('form.note')"><CoarTextInput v-model="options.note" /></CoarFormField>
-        <div class="fields">
-          <DateField v-model="options.observedOn" :label="t('form.observedOn')" />
-          <DateField v-model="options.validUntil" :label="t('form.validUntil')" />
-        </div>
-        <div>
-          <CoarCheckbox v-model="options.pinned" :label="t('form.pinned')" />
-          <p class="muted">{{ t('form.pinnedHint') }}</p>
+        <div class="stack">
+          <CoarFormField :label="t('form.url')"><CoarTextInput v-model="options.url" placeholder="https://" /></CoarFormField>
+          <CoarFormField :label="t('form.note')"><CoarTextInput v-model="options.note" /></CoarFormField>
+          <div class="fields">
+            <DateField v-model="options.observedOn" :label="t('form.observedOn')" />
+            <DateField v-model="options.validUntil" :label="t('form.validUntil')" />
+          </div>
+          <div>
+            <CoarCheckbox v-model="options.pinned" :label="t('form.pinned')" />
+            <p class="muted">{{ t('form.pinnedHint') }}</p>
+          </div>
         </div>
       </section>
 
       <footer>
         <CoarNotice v-if="refusal" variant="error">{{ describe(refusal) }}</CoarNotice>
-        <CoarNotice v-else-if="submitted && changed.length && Object.keys(problems).length" variant="error">{{ t('form.check') }}</CoarNotice>
         <div class="row">
-          <span class="muted changes">{{ changed.length ? t('form.changes', { names: changed.map((a) => t(`attribute.${a}`)).join(', ') }) : t('form.noChanges') }}</span>
+          <StatusText v-if="submitted && changed.length && Object.keys(problems).length" tone="error" role="status" class="changes">{{ t('form.check') }}</StatusText>
+          <span v-else class="muted changes">{{ changed.length ? t('form.changes', { names: changed.map((a) => t(`attribute.${a}`)).join(', ') }) : t('form.noChanges') }}</span>
           <CoarButton variant="secondary" :to="back">{{ t('action.cancel') }}</CoarButton>
           <CoarButton type="submit" :loading="saving" :disabled="!changed.length">{{ t('action.save') }}</CoarButton>
         </div>
@@ -343,7 +357,12 @@ onBeforeUnmount(() => {
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 16px;
+  gap: var(--coar-spacing-m);
+}
+
+/* A select cuts a text that is longer than itself. */
+.choices {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
 
 footer {
