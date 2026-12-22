@@ -96,6 +96,20 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_session_opens_nothing_for_agents()
+    {
+        await SignIn();
+        _browser.DefaultRequestHeaders.Add("X-GKP-Request", "1");
+        Assert.Equal(HttpStatusCode.OK, (await _browser.GetAsync("/api/v1/me")).StatusCode);
+        foreach (var method in new[] { HttpMethod.Post, HttpMethod.Get })
+        {
+            var refused = await _browser.SendAsync(new(method, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list" }) });
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            Assert.Contains("resource_metadata=", refused.Headers.WwwAuthenticate.ToString());
+        }
+    }
+
+    [Fact]
     public async Task Never_leads_to_another_site() => Assert.Equal("/", (await SignIn("https://evil.example")).Headers.Location!.OriginalString);
 
     [Fact]

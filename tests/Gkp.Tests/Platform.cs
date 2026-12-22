@@ -21,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.Client;
 using Npgsql;
 using Serilog.Core;
 using Serilog.Events;
@@ -123,6 +124,12 @@ public class PlatformHost(string connection, string environment = "Production") 
         client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         return client;
     }
+
+    /// <summary>What an agent connects with.</summary>
+    /// <param name="version">Of the protocol. The newest one if missing.</param>
+    public async Task<McpClient> Agent(HttpClient client, string? version = null) => await McpClient.CreateAsync(
+        new HttpClientTransport(new() { Endpoint = new("https://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client),
+        new() { ProtocolVersion = version });
 
     public static string Token(
         string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,

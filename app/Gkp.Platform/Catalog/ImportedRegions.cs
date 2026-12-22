@@ -13,4 +13,7 @@ internal static class ImportedRegions
             """, row => new CoverageInfo(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetInt32(3), row.GetFieldValue<DateTimeOffset>(4),
                 [row.GetDouble(5), row.GetDouble(6), row.GetDouble(7), row.GetDouble(8)]), snapshot.CancellationToken, supplements);
+
+    /// <summary>How old data are that were retrieved at that time.</summary>
+    public static int DaysSince(this TimeProvider clock, DateTimeOffset retrieved) => (int)(clock.GetUtcNow() - retrieved).TotalDays;
 }

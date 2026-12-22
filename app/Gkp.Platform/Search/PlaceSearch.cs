@@ -79,13 +79,17 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
         return new(q, category, feature, near, radius, Box(bbox), Math.Min(limit ?? DefaultLimit, MaxLimit), includeClosed ?? false);
     }
 
-    public Task<SearchAnswer> Search(SearchQuestion question, CancellationToken cancellationToken)
+    public Task<SearchAnswer> Search(SearchQuestion question, CancellationToken cancellationToken) =>
+        Search(question, (_, answer) => Task.FromResult(answer), cancellationToken);
+
+    /// <param name="complete">Reads what else belongs to the answer from the same state of the catalog.</param>
+    public Task<T> Search<T>(SearchQuestion question, Func<CatalogSnapshot, SearchAnswer, Task<T>> complete, CancellationToken cancellationToken)
     {
         var asked = engine.Query(question.Text ?? "", Similar);
         string[] keys = [.. asked.Names.Select(n => n.Text)];
         if (keys.Length == 0 && question is { Radius: null, Box: null })
         {
-            throw ProblemException.Invalid("A search needs a text or an area: 'q', 'bbox', or 'lat', 'lon' and 'radius'.");
+            throw ProblemException.Invalid("A search needs a text in 'q' or an area, such as 'lat', 'lon' and 'radius'.");
         }
 
         var categories = string.IsNullOrWhiteSpace(question.Category) ? null : reference.Expand(question.Category);
@@ -106,9 +110,9 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
             var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
             Guid[] found = [.. ranked.Take(question.Limit).Select(r => Guid.Parse(r.Id))];
             var hits = await places.Summaries(snapshot, found);
-            return new SearchAnswer(
+            return await complete(snapshot, new(
                 snapshot.Revision, await Coverage(snapshot, question), truncated,
-                [.. found.Select(id => hits[id] with { Metres = candidates[id].Metres })]);
+                [.. found.Select(id => hits[id] with { Metres = candidates[id].Metres })]));
         }, cancellationToken);
     }
 

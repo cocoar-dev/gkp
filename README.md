@@ -16,6 +16,30 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 
 The service answers a limited number of requests at the same time and refuses the rest with `503` and `Retry-After`. `Load__Parallel` (16), `Load__Waiting` (100) and `Load__TimeoutSeconds` (10) change the limits.
 
+## Agents
+
+Agents ask the catalog through the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp` (Streamable HTTP, without sessions), with the rights and the limits of the HTTP API. They only read:
+
+| Tool | Answer |
+|---|---|
+| `search_places` | Places by name, kind, address or area |
+| `get_place` | What is known about a place, and what is not |
+| `get_opening_hours` | When a place is open, day by day |
+| `list_categories` | The categories, groups and features that the search accepts |
+| `get_coverage` | The regions and sources of the catalog, and how old they are |
+
+`/mcp` takes bearer tokens only, never the session of the user interface. A client without a token learns from the answer where to sign in: `/.well-known/oauth-protected-resource/mcp` names `Auth__Authority` and the scopes of `Auth__Scope`. The identity provider has to
+
+- publish its metadata, support PKCE with `S256`, and either let clients register themselves or know them already,
+- let these clients ask for the scopes, and put the permission into the access token,
+- accept the parameter `resource` with the address of `/mcp`, and nevertheless issue the token for `Auth__Audience`: a token for any other audience is refused.
+
+Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly, as for the sign-in of people. A service account sends the token it got from the provider. In development without a provider, `/mcp` serves this computer only and needs the header `X-GKP-Request: 1`, as every `POST` to the API:
+
+```sh
+npx @modelcontextprotocol/inspector --cli http://localhost:5180/mcp --transport http --header "X-GKP-Request: 1" --method tools/list
+```
+
 ## Import
 
 An optional tool delivers places of Overture Maps and OpenStreetMap, and what Wikidata adds to them, into the schema `intake`, with a role that has the rights of [importer-role.sql](database/importer-role.sql).

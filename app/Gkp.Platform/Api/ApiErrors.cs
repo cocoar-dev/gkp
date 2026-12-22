@@ -16,7 +16,7 @@ internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErro
             return true;
         }
 
-        var problem = exception as ProblemException ?? Translate(exception);
+        var problem = Translate(exception, log);
         http.Response.StatusCode = problem.Status;
         if (problem.Status == StatusCodes.Status503ServiceUnavailable)
         {
@@ -30,10 +30,13 @@ internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErro
         });
     }
 
-    private ProblemException Translate(Exception exception)
+    /// <summary>What the caller gets to know of a failure. The rest goes to the log.</summary>
+    internal static ProblemException Translate(Exception exception, ILogger log)
     {
         switch (exception)
         {
+            case ProblemException problem:
+                return problem;
             case BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } bad:
                 return ProblemException.Invalid(bad.InnerException is JsonException json ? json.Message : bad.Message);
             case BadHttpRequestException bad:

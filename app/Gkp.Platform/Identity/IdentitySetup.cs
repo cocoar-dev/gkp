@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Gkp.Platform.Agents;
 using Gkp.Platform.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -36,6 +37,16 @@ internal static class IdentitySetup
         {
             authorization.AddPolicy(permission, p => p.RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, permission)));
         }
+
+        authorization.AddPolicy(AgentSignIn.Policy, p =>
+        {
+            p.RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, Permissions.Read));
+            if (settings.HasProvider)
+            {
+                // Never the session: a browser sends it along with requests that other sites cause.
+                p.AddAuthenticationSchemes(Bearer);
+            }
+        });
 
         // An endpoint that names no permission needs one nevertheless.
         authorization.SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
@@ -127,6 +138,28 @@ internal static class IdentitySetup
             ValidAlgorithms = Algorithms,
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "name",
+        };
+        options.Events = new()
+        {
+            OnChallenge = context =>
+            {
+                if (context.Request.Path.StartsWithSegments(AgentEndpoint.Path))
+                {
+                    AgentSignIn.Ask(context.HttpContext, settings);
+                    context.HandleResponse();
+                }
+
+                return Task.CompletedTask;
+            },
+            OnForbidden = context =>
+            {
+                if (context.Request.Path.StartsWithSegments(AgentEndpoint.Path))
+                {
+                    AgentSignIn.Refuse(context.HttpContext, settings);
+                }
+
+                return Task.CompletedTask;
+            },
         };
     }
 

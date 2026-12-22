@@ -123,6 +123,25 @@ try {
   assert.deepEqual(await search(), [created.id]);
   passed(`created place ${created.id} and found it`);
 
+  // Agents
+  const ask = bearer => fetch(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-protocol-version": "2025-11-25",
+      ...(bearer ? {authorization: `Bearer ${bearer}`} : {}),
+    },
+    body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "search_places", arguments: {q: "cafe prufstein"}}}),
+  });
+  const refused = await ask();
+  assert.equal(refused.status, 401, "an agent without a token");
+  const metadata = refused.headers.get("www-authenticate").match(/resource_metadata="([^"]+)"/)[1];
+  assert.deepEqual((await json(await fetch(metadata), 200)).authorization_servers, [issuer]);
+  const answer = await ask(reader);
+  assert.equal(answer.status, 200);
+  const {result} = JSON.parse((await answer.text()).match(/^data: (.+)$/m)[1]);
+  assert.deepEqual(result.structuredContent.places.map(hit => hit.id), [created.id]);
+  passed("an agent finds the sign-in, and with a token the place");
+
   // The user interface
   const page = await get("/");
   assert.equal(page.status, 200);

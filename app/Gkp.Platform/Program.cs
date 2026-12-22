@@ -1,3 +1,4 @@
+using Gkp.Platform.Agents;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
 using Gkp.Platform.Editing;
@@ -57,6 +58,7 @@ builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = context =>
         _ => "invalid",
     }));
 builder.Services.AddOpenApi();
+builder.Services.AddAgents();
 
 var app = builder.Build();
 
@@ -70,7 +72,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseChangeHeader();
-app.Use((http, next) => http.Request.Path.StartsWithSegments("/api") && !http.RequestServices.GetRequiredService<DatabaseState>().IsReady
+app.Use((http, next) => (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments(AgentEndpoint.Path))
+    && !http.RequestServices.GetRequiredService<DatabaseState>().IsReady
     ? throw ProblemException.Unavailable("The database is not ready yet.")
     : next(http));
 app.UseLoadLimit();
@@ -79,6 +82,7 @@ app.MapHealth();
 app.MapIdentity();
 app.MapCatalog();
 app.MapImports();
+app.MapAgents();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
 app.MapUserInterface();
 

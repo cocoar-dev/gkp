@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using Gkp.Platform.Hosting;
+using ModelContextProtocol.Protocol;
 using Npgsql;
 
 namespace Gkp.Tests;
@@ -63,6 +64,39 @@ public sealed class LoadTests(DatabaseServer server)
 
         Assert.Equal(HttpStatusCode.Created, (await change).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Question)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("2026-07-28")]
+    [InlineData("2025-11-25")]
+    public async Task The_limits_hold_for_agents(string version)
+    {
+        await using var database = await NewDatabase();
+        await using var host = await Start(database.ConnectionString, new() { Parallel = 1, Waiting = 0, TimeoutSeconds = 5 });
+        using var client = host.User("read");
+        await using var agent = await host.Agent(client, version);
+        var question = new Dictionary<string, object?> { ["q"] = "anything" };
+        await using (await Block(database))
+        {
+            var asked = agent.CallToolAsync("search_places", question).AsTask();
+            // From here on it has the only turn.
+            await using var waiting = database.CreateCommand("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+            while ((long)(await waiting.ExecuteScalarAsync())! == 0)
+            {
+                Assert.False(asked.IsCompleted);
+                await Task.Delay(20);
+            }
+
+            var refused = await Assert.ThrowsAsync<HttpRequestException>(() => agent.CallToolAsync("search_places", question).AsTask());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+
+            var late = await asked.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.True(late.IsError);
+            Assert.Contains("takes too long", Assert.IsType<TextContentBlock>(Assert.Single(late.Content)).Text);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        }
+
+        Assert.NotEqual(true, (await agent.CallToolAsync("search_places", question)).IsError);
     }
 
     [Fact]

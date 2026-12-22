@@ -36,6 +36,12 @@ internal static class Load
     /// <summary>For endpoints that only read. They end after the time of the settings.</summary>
     public static RouteGroupBuilder LimitQuestions(this RouteGroupBuilder group) => group.WithMetadata(new Limit(HasTimeout: true));
 
+    /// <summary>
+    /// For endpoints that only read, but begin their answer before the work: it is too late for another status then. They get the
+    /// <see cref="Deadline"/> and have to say themselves that their time is over.
+    /// </summary>
+    public static RouteGroupBuilder LimitCalls(this RouteGroupBuilder group) => group.WithMetadata(new Limit(HasTimeout: true, EndsItself: true));
+
     /// <summary>For endpoints that change something. A caller that gets no answer would not know whether it happened, so they take their time.</summary>
     public static RouteGroupBuilder LimitChanges(this RouteGroupBuilder group) => group.WithMetadata(new Limit(HasTimeout: false));
 
@@ -57,6 +63,7 @@ internal static class Load
 
             var gone = http.RequestAborted;
             using var end = CancellationTokenSource.CreateLinkedTokenSource(gone);
+            var deadline = new Deadline(end.Token, gone);
             if (limit.HasTimeout)
             {
                 end.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
@@ -70,12 +77,20 @@ internal static class Load
                     throw ProblemException.Unavailable("Too many requests at the same time. Try again in a moment.");
                 }
 
-                http.RequestAborted = end.Token;
+                if (limit.EndsItself)
+                {
+                    http.Features.Set(deadline);
+                }
+                else
+                {
+                    http.RequestAborted = end.Token;
+                }
+
                 await next(http);
             }
-            catch (Exception exception) when (exception is OperationCanceledException or NpgsqlException && end.IsCancellationRequested && !gone.IsCancellationRequested)
+            catch (Exception exception) when (deadline.Ended(exception))
             {
-                throw ProblemException.Unavailable("The answer takes too long. Try again in a moment.");
+                throw Deadline.Problem();
             }
             finally
             {
@@ -88,5 +103,16 @@ internal static class Load
         PartitionedRateLimiter.Create<string, string>(caller => RateLimitPartition.GetConcurrencyLimiter(
             share(caller), _ => new() { PermitLimit = parallel, QueueLimit = waiting, QueueProcessingOrder = QueueProcessingOrder.OldestFirst }));
 
-    private sealed record Limit(bool HasTimeout);
+    private sealed record Limit(bool HasTimeout, bool EndsItself = false);
+}
+
+/// <param name="Token">Ends the work, because its time is over or because nobody waits for it any more.</param>
+/// <param name="Gone">Only the latter.</param>
+internal sealed record Deadline(CancellationToken Token, CancellationToken Gone)
+{
+    /// <summary>Whether the work failed because its time is over.</summary>
+    public bool Ended(Exception failure) =>
+        failure is OperationCanceledException or NpgsqlException && Token.IsCancellationRequested && !Gone.IsCancellationRequested;
+
+    public static ProblemException Problem() => ProblemException.Unavailable("The answer takes too long. Try again in a moment.");
 }
