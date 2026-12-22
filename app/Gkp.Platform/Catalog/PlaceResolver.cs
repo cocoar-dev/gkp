@@ -23,26 +23,28 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             [Attributes.Aliases] = ["osm", "overture"],
         });
 
-    // The place itself has rank 0, the places merged into it have rank 1.
+    // The place itself has rank 0, the places merged into it have rank 1. The lateral joins look up every place in an
+    // index. In the middle of an import nobody has counted the new rows yet, and the planner would sort whole tables.
     private const string Members = """
         with asked as (select unnest($1::uuid[]) as id),
         member as (
           select id as place, id as member, 0 as rank from asked
           union all
-          select asked.id, p.id, 1 from asked join catalog.place p on p.merged_into = asked.id)
+          select asked.id, p.id, 1
+          from asked cross join lateral (select id from catalog.place where merged_into = asked.id offset 0) p)
         """;
 
     private const string Entries = Members + """
 
         select m.place, m.rank, e.id, e.attribute, e.value, e.pinned, e.valid_until, e.known
-        from member m join catalog.entry e on e.place_id = m.member
-        where e.retracted_revision is null
+        from member m cross join lateral (
+          select * from catalog.entry where place_id = m.member and retracted_revision is null offset 0) e
         """;
 
     private const string Records = Members + """
 
         select m.place, m.rank, r.id, r.source_key, r.claims, r.confidence
-        from member m join catalog.record r on r.place_id = m.member
+        from member m cross join lateral (select * from catalog.record where place_id = m.member offset 0) r
         """;
 
     private const string Publish = """

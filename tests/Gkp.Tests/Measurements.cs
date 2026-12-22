@@ -14,6 +14,7 @@ namespace Gkp.Tests;
 public sealed class Measurements(Platform platform, ITestOutputHelper output) : PlatformTests(platform)
 {
     private const int Places = 120_000;
+    private const int Rounds = 40;
 
     // Invented names from common words, with the spread of a large city: many short lists of similar names.
     private const string Fill = """
@@ -41,6 +42,9 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
           0.3 + 0.7 * random(), '', $3, 'created', $4
         from item
         """;
+
+    /// <summary>Resolving everything once more is one of the measurements.</summary>
+    public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact(Explicit = true)]
     public async Task Large_import_and_search()
@@ -109,12 +113,12 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
     {
         var times = new List<double>();
         var found = 0;
-        for (var i = 0; i < 110; i++)
+        for (var i = 0; i < Rounds + 5; i++)
         {
             var path = $"/api/v1/places?{query()}";
             var start = Stopwatch.GetTimestamp();
             var answer = await Reader.GetFromJsonAsync<SearchAnswer>(path, Json);
-            if (i >= 10)
+            if (i >= 5)
             {
                 times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 found += answer!.Items.Count;
@@ -122,6 +126,6 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
         }
 
         times.Sort();
-        output.WriteLine($"search, {what}: p50 {times[49]:F0} ms, p95 {times[94]:F0} ms, {found / 100.0:F0} of at most {PlaceSearch.DefaultLimit} places");
+        output.WriteLine($"search, {what}: p50 {times[Rounds / 2]:F0} ms, p95 {times[Rounds * 95 / 100]:F0} ms, {found / (double)Rounds:F0} of at most {PlaceSearch.DefaultLimit} places");
     }
 }

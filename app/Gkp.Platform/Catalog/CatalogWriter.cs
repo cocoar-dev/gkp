@@ -40,8 +40,9 @@ public sealed class CatalogWriter(NpgsqlDataSource database, PlaceResolver resol
 
     private static async Task TakeLock(NpgsqlConnection connection, bool wait, CancellationToken cancellationToken)
     {
+        // Compiling a statement takes longer than any of the short ones here.
         await connection.Execute(
-            "select set_config('lock_timeout', $1, true)", cancellationToken, wait ? "0" : $"{Patience.TotalMilliseconds:0}ms");
+            "select set_config('jit', 'off', true), set_config('lock_timeout', $1, true)", cancellationToken, wait ? "0" : $"{Patience.TotalMilliseconds:0}ms");
         try
         {
             await using var command = connection.Command("select pg_advisory_xact_lock($1)", Lock);

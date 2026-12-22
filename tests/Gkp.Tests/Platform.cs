@@ -236,7 +236,7 @@ public abstract class PlatformTests(Platform platform) : IClassFixture<Platform>
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         await Platform.FactsAreDerived();
         GC.SuppressFinalize(this);
