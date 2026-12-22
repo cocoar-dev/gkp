@@ -116,7 +116,7 @@ export const en: typeof de = {
     conflicting: 'A source gives other hours. They are not certain.',
     holidays: 'Public holidays are not considered.',
     localTime: 'Local time {zone}',
-    reason: { exception: 'Exception', holiday: 'Public holiday', weekly: '', not_covered: 'Nothing is stated for this day', outside_validity: 'Outside the period of the schedule', temporarily_closed: 'Temporarily closed', permanently_closed: 'Permanently closed' },
+    reason: { exception: 'Exception', holiday: 'Public holiday', special_day: 'Hours often differ on this day', weekly: '', not_covered: 'Nothing is stated for this day', outside_validity: 'Outside the period of the schedule', temporarily_closed: 'Temporarily closed', permanently_closed: 'Permanently closed' },
     exceptions: { one: '{count} exception', other: '{count} exceptions' },
   },
   sources: {

@@ -113,7 +113,7 @@ export const de = {
     conflicting: 'Eine Quelle nennt andere Zeiten. Die Angaben sind nicht gesichert.',
     holidays: 'Feiertage sind nicht berücksichtigt.',
     localTime: 'Ortszeit {zone}',
-    reason: { exception: 'Ausnahme', holiday: 'Feiertag', weekly: '', not_covered: 'Für diesen Tag ist nichts angegeben', outside_validity: 'Außerhalb des Zeitraums der Angabe', temporarily_closed: 'Vorübergehend geschlossen', permanently_closed: 'Dauerhaft geschlossen' },
+    reason: { exception: 'Ausnahme', holiday: 'Feiertag', special_day: 'An diesem Tag gelten oft andere Zeiten', weekly: '', not_covered: 'Für diesen Tag ist nichts angegeben', outside_validity: 'Außerhalb des Zeitraums der Angabe', temporarily_closed: 'Vorübergehend geschlossen', permanently_closed: 'Dauerhaft geschlossen' },
     exceptions: { one: '{count} Ausnahme', other: '{count} Ausnahmen' },
   },
   sources: {

@@ -21,13 +21,16 @@ public sealed class OpeningHours(CatalogReader catalog, PlaceReader places, Cata
         var fact = place.Facts.GetValueOrDefault(Attributes.OpeningHours);
         var first = from ?? PlaceTime.Today(place.TimeZone!, clock.GetUtcNow());
         var last = until ?? (first <= DateOnly.MaxValue.AddDays(-DefaultDays) ? first.AddDays(DefaultDays - 1) : first);
-        // Nobody maintains a holiday calendar yet, and the engine reports that as unknown.
-        var hours = engine.Hours(new(fact?.Value ?? NoSchedule, Iso(first), Iso(last), Holidays: null,
+        var hours = engine.Hours(new(fact?.Value ?? NoSchedule, Iso(first), Iso(last), Calendar(place.TimeZone!, first, last),
             place.Facts.GetValueOrDefault(Attributes.OperatingStatus)?.Value.GetString()));
         return new(place.Id, answer.Revision, fact is not null, fact?.State ?? FactState.Known, place.TimeZone, hours.HolidaysKnown, fact?.Source,
             [.. hours.Days.Select(d => new Api.HoursDay(DateOnly.ParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), d.Status, d.Reason,
                 [.. d.Intervals.Select(i => new Api.HoursInterval(i.From, i.Until, i.LastAdmission, i.UntilNextDay, i.LastAdmissionNextDay))], d.Note))]);
     }
+
+    private static HoursCalendar? Calendar(string zone, DateOnly from, DateOnly until) => HolidayCalendar.Holidays(zone, from, until) is { } holidays
+        ? new([.. holidays.Select(Iso)], [.. HolidayCalendar.SpecialDays(from, until).Select(Iso)])
+        : null;
 
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

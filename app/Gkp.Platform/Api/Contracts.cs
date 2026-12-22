@@ -133,6 +133,7 @@ public sealed record FactSource
 
 /// <param name="Known">Whether the catalog has opening hours for the place at all.</param>
 /// <param name="State">Conflicting hours are no basis for a promise that a place is open.</param>
+/// <param name="HolidaysKnown">Otherwise a public holiday looks like any other day.</param>
 public sealed record HoursAnswer(
     Guid Id,
     long Revision,
@@ -145,7 +146,7 @@ public sealed record HoursAnswer(
 
 /// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>.</param>
 /// <param name="Reason">
-/// <c>exception</c>, <c>holiday</c>, <c>weekly</c>, <c>not_covered</c>, <c>outside_validity</c>, <c>permanently_closed</c>
+/// <c>exception</c>, <c>holiday</c>, <c>special_day</c> such as Christmas Eve, <c>weekly</c>, <c>not_covered</c>, <c>outside_validity</c>, <c>permanently_closed</c>
 /// or <c>temporarily_closed</c>, which is <c>unknown</c>: nobody knows on which day the place opens again.
 /// </param>
 public sealed record HoursDay(DateOnly Date, string Status, string Reason, IReadOnlyList<HoursInterval> Intervals, string? Note);

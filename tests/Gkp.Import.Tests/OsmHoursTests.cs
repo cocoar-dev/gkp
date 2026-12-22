@@ -182,7 +182,7 @@ public sealed class OsmHoursTests
     private static string On(string text, string date, bool isHoliday = false)
     {
         var schedule = JsonSerializer.SerializeToElement(OsmHours.Translate(text), Json);
-        var day = Assert.Single(Engine.Hours(new HoursRequest(schedule, date, date, isHoliday ? [date] : [])).Days);
+        var day = Assert.Single(Engine.Hours(new HoursRequest(schedule, date, date, new(isHoliday ? [date] : [], []))).Days);
         return day.Status switch
         {
             "open" => string.Join(',', day.Intervals.Select(interval => $"{interval.From}-{interval.Until}")),

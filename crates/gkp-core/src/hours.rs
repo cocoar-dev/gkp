@@ -11,12 +11,20 @@ pub struct Request {
     pub schedule: Schedule,
     pub from: String,
     pub until: String,
-    /// Public holidays at the place in the period. `null` when the host does not know them.
+    /// The days of the period on which the hours of a normal week say little. `null` when the host does not know them.
     #[serde(default)]
-    pub holidays: Option<Vec<String>>,
+    pub calendar: Option<Calendar>,
     /// Whether the place is in business. A closed one has no hours, whatever its schedule says.
     #[serde(default)]
     pub operating_status: Option<OperatingStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Calendar {
+    pub holidays: Vec<String>,
+    /// No holidays, but many places have other hours: Christmas Eve.
+    pub special_days: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -132,6 +140,7 @@ pub enum Status {
 pub enum Reason {
     Exception,
     Holiday,
+    SpecialDay,
     Weekly,
     NotCovered,
     OutsideValidity,
@@ -155,10 +164,9 @@ pub fn evaluate(request: &Request) -> Result<Response, String> {
         return Err(format!("the period must have 1 to {MAX_DAYS} days"));
     }
     let schedule = Checked::new(&request.schedule)?;
-    let holidays = match &request.holidays {
-        Some(days) => Some(days.iter().map(|d| parse_date(d)).collect::<Result<Vec<_>, _>>()?),
-        None => None,
-    };
+    let dates = |days: Option<&Vec<String>>| days.into_iter().flatten().map(|d| parse_date(d)).collect::<Result<Vec<_>, _>>();
+    let calendar = request.calendar.as_ref();
+    let (holidays, special_days) = (dates(calendar.map(|c| &c.holidays))?, dates(calendar.map(|c| &c.special_days))?);
     let without_hours = match request.operating_status {
         Some(OperatingStatus::PermanentlyClosed) => Some((Status::Closed, Reason::PermanentlyClosed)),
         // Nobody knows on which day it opens again.
@@ -168,10 +176,10 @@ pub fn evaluate(request: &Request) -> Result<Response, String> {
     let days = (from..=until)
         .map(|day| match without_hours {
             Some((status, reason)) => Day { date: iso(day), status, reason, intervals: vec![], note: None },
-            None => schedule.day(day, holidays.as_deref().unwrap_or(&[])),
+            None => schedule.day(day, &holidays, &special_days),
         })
         .collect();
-    Ok(Response { holidays_known: holidays.is_some(), days })
+    Ok(Response { holidays_known: calendar.is_some(), days })
 }
 
 /// A schedule whose dates and times are all readable.
@@ -210,7 +218,7 @@ impl<'a> Checked<'a> {
         Ok(Self { schedule, seasons, exceptions, valid })
     }
 
-    fn day(&self, day: i64, holidays: &[i64]) -> Day {
+    fn day(&self, day: i64, holidays: &[i64], special_days: &[i64]) -> Day {
         let (_, month, dom) = civil(day);
         let answer = |status, reason, intervals: &[Interval], note: Option<String>| Day {
             date: iso(day),
@@ -230,13 +238,6 @@ impl<'a> Checked<'a> {
         if !(self.valid.0..=self.valid.1).contains(&day) {
             return answer(Status::Unknown, Reason::OutsideValidity, &[], None);
         }
-        if holidays.contains(&day) {
-            match self.schedule.public_holidays {
-                Some(HolidayRule::Closed) => return known(Reason::Holiday, &[], None),
-                None => return answer(Status::Unknown, Reason::Holiday, &[], None),
-                Some(HolidayRule::Regular) => {}
-            }
-        }
         let applies = |season: &Option<(u32, u32)>| {
             let today = month * 100 + dom;
             season.map(
@@ -245,14 +246,30 @@ impl<'a> Checked<'a> {
         };
         let weekday = weekday(day);
         let rule = |wanted: Option<bool>| {
-            let matching = |(w, s): (&'a Weekly, _)| (w.days.contains(&weekday) && applies(s) == wanted).then_some(w);
-            self.schedule.weekly.iter().zip(&self.seasons).filter_map(matching).next_back()
+            let matching = |(w, s): &(&'a Weekly, &Option<(u32, u32)>)| w.days.contains(&weekday) && applies(s) == wanted;
+            self.schedule.weekly.iter().zip(&self.seasons).rfind(matching)
         };
-        match rule(Some(true)).or_else(|| rule(None)) {
-            Some(weekly) => known(Reason::Weekly, &weekly.intervals, None),
+        let weekly = rule(Some(true)).or_else(|| rule(None));
+        if !weekly.is_some_and(|(_, season)| season.is_some_and(names_its_days)) {
+            match self.schedule.public_holidays {
+                Some(HolidayRule::Regular) => {}
+                Some(HolidayRule::Closed) if holidays.contains(&day) => return known(Reason::Holiday, &[], None),
+                _ if holidays.contains(&day) => return answer(Status::Unknown, Reason::Holiday, &[], None),
+                _ if special_days.contains(&day) => return answer(Status::Unknown, Reason::SpecialDay, &[], None),
+                _ => {}
+            }
+        }
+        match weekly {
+            Some((weekly, _)) => known(Reason::Weekly, &weekly.intervals, None),
             None => answer(Status::Unknown, Reason::NotCovered, &[], None),
         }
     }
+}
+
+/// `Dec 24-26 off` speaks of these very days, whatever holidays they are. `May-Oct` does not.
+fn names_its_days((from, until): (u32, u32)) -> bool {
+    let day = |year, date: u32| days_from_civil(year, i64::from(date / 100), i64::from(date % 100));
+    day(if until < from { 2025 } else { 2024 }, until) - day(2024, from) < 21
 }
 
 fn on_day(interval: &Interval) -> DayInterval {
@@ -369,7 +386,8 @@ mod tests {
     use serde_json::{Value, json};
 
     fn evaluate_json(schedule: Value, from: &str, until: &str, holidays: Value) -> Result<Response, String> {
-        let request = json!({ "schedule": schedule, "from": from, "until": until, "holidays": holidays });
+        let calendar = holidays.is_array().then(|| json!({ "holidays": holidays, "specialDays": ["2026-12-24", "2026-12-31"] }));
+        let request = json!({ "schedule": schedule, "from": from, "until": until, "calendar": calendar });
         evaluate(&serde_json::from_value(request).map_err(|e| e.to_string())?)
     }
 
@@ -451,6 +469,40 @@ mod tests {
         assert_eq!(on_holiday(json!("closed")), Status::Closed);
         assert_eq!(on_holiday(json!("regular")), Status::Open);
         assert!(!evaluate_json(museum(), "2027-01-06", "2027-01-06", Value::Null).unwrap().holidays_known);
+    }
+
+    #[test]
+    fn on_a_special_day_the_normal_week_says_little() {
+        let mut schedule = museum();
+        let mut on = |date: &str, rule: Value| {
+            schedule["publicHolidays"] = rule;
+            let day = day(schedule.clone(), date, json!([]));
+            (day.status, day.reason)
+        };
+        assert_eq!(on("2026-12-31", Value::Null), (Status::Unknown, Reason::SpecialDay));
+        assert_eq!(on("2026-12-31", json!("closed")), (Status::Unknown, Reason::SpecialDay));
+        assert_eq!(on("2026-12-31", json!("regular")), (Status::Open, Reason::Weekly));
+        assert_eq!(on("2026-12-24", Value::Null), (Status::Closed, Reason::Exception));
+    }
+
+    #[test]
+    fn a_rule_for_a_few_days_names_the_holidays_among_them() {
+        let all = ["mo", "tu", "we", "th", "fr", "sa", "su"];
+        let schedule = json!({ "weekly": [
+            { "days": all, "intervals": [{ "from": "09:00", "until": "18:00" }] },
+            { "days": all, "season": { "from": "11-01", "until": "03-31" }, "intervals": [{ "from": "10:00", "until": "16:00" }] },
+            { "days": all, "season": { "from": "12-24", "until": "01-01" }, "intervals": [] },
+        ] });
+        let on = |date: &str| {
+            let day = day(schedule.clone(), date, json!(["2026-12-08", "2026-12-25", "2027-01-01", "2027-05-01"]));
+            (day.status, day.reason)
+        };
+        for date in ["2026-12-24", "2026-12-25", "2027-01-01"] {
+            assert_eq!(on(date), (Status::Closed, Reason::Weekly), "{date}");
+        }
+        for date in ["2026-12-08", "2027-05-01"] {
+            assert_eq!(on(date), (Status::Unknown, Reason::Holiday), "{date}");
+        }
     }
 
     #[test]

@@ -90,7 +90,11 @@ public sealed record FactOrigin(string? Entry, string? Record);
 
 public sealed record FactClaim(JsonElement Value, FactOrigin Origin);
 
-public sealed record HoursRequest(JsonElement Schedule, string From, string Until, IReadOnlyList<string>? Holidays, string? OperatingStatus = null);
+/// <param name="Calendar">Null when nobody knows the holidays at the place.</param>
+public sealed record HoursRequest(JsonElement Schedule, string From, string Until, HoursCalendar? Calendar, string? OperatingStatus = null);
+
+/// <param name="SpecialDays">No holidays, but many places have other hours: Christmas Eve.</param>
+public sealed record HoursCalendar(IReadOnlyList<string> Holidays, IReadOnlyList<string> SpecialDays);
 
 public sealed record HoursAnswer(bool HolidaysKnown, IReadOnlyList<HoursDay> Days);
 

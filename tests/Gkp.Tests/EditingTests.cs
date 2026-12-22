@@ -32,7 +32,30 @@ public sealed class EditingTests(Platform platform) : PlatformTests(platform)
 
         var hours = await Get<HoursAnswer>($"places/{place.Id}/hours?from=2026-12-21&until=2026-12-22");
         Assert.Equal(["unknown", "open"], hours.Days.Select(d => d.Status));
-        Assert.Equal(("17:15", true, false), (hours.Days[1].Intervals[0].LastAdmission, hours.Known, hours.HolidaysKnown));
+        Assert.Equal(("17:15", true, true), (hours.Days[1].Intervals[0].LastAdmission, hours.Known, hours.HolidaysKnown));
+    }
+
+    [Fact]
+    public async Task On_a_holiday_the_normal_week_promises_nothing()
+    {
+        var everyDay = new { weekly = new[] { new { days = new[] { "mo", "tu", "we", "th", "fr", "sa", "su" }, intervals = new[] { new { from = "10:00", until = "18:00" } } } } };
+        async Task<(bool, string[])> Christmas(double lat, double lon)
+        {
+            var place = await Create("Every day", lat: lat, lon: lon, more: Entry("opening_hours", everyDay));
+            var hours = await Get<HoursAnswer>($"places/{place.Id}/hours?from=2026-12-23&until=2026-12-28");
+            return (hours.HolidaysKnown, [.. hours.Days.Select(d => d.Status == "unknown" ? d.Reason : d.Status)]);
+        }
+
+        var (known, days) = await Christmas(48.2, 16.37);
+        Assert.True(known);
+        Assert.Equal(["open", "special_day", "holiday", "holiday", "open", "open"], days);
+        (known, days) = await Christmas(51.5, -0.12);
+        Assert.True(known);
+        Assert.Equal(["open", "special_day", "holiday", "holiday", "open", "holiday"], days);
+        // Nobody listed the holidays of Portugal.
+        (known, days) = await Christmas(38.7, -9.14);
+        Assert.False(known);
+        Assert.All(days, status => Assert.Equal("open", status));
     }
 
     [Fact]
