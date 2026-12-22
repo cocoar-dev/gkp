@@ -225,7 +225,11 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                     var metres = command.Parameter(where.Metres);
                     var ofKindNear = $"({string.Join(" or ", around.Select(p => $"st_dwithin(p.position, {p}, {metres})"))}) and {isOfKind}";
                     selects.Add(Select("p.prominence desc, p.id", MaxOfKind, ofKindNear, answers: true));
-                    selects.Add(Select($"least({string.Join(", ", around.Select(p => $"st_distance(p.position, {p})"))}), p.id", MaxOfKind, ofKindNear, answers: true));
+                    // In a whole city nobody asks for what is next to its middle.
+                    if (where.Address is not null)
+                    {
+                        selects.Add(Select($"least({string.Join(", ", around.Select(p => $"st_distance(p.position, {p})"))}), p.id", MaxOfKind, ofKindNear, answers: true));
+                    }
                 }
 
                 if (where.Address is { } address)
