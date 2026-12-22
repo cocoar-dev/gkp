@@ -71,6 +71,18 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         Assert.Equal(("Test Editor", expected, "oidc"), (me.Name, string.Join(' ', me.Permissions), me.SignIn));
     }
 
+    [Theory]
+    [InlineData("""{ "gkp": { "permissions": ["gkp:edit", "other:all"] }, "other": { "permissions": ["gkp:publish"] } }""", "read edit")]
+    [InlineData("""{ "other": { "permissions": ["gkp:edit"] } }""", "")]
+    [InlineData("""{ "gkp": { "roles": ["gkp:edit"], "permissions": "gkp:edit" } }""", "")]
+    [InlineData("""{ "gkp": ["gkp:edit"] }""", "")]
+    [InlineData("\"gkp:edit\"", "")]
+    public async Task Takes_the_permissions_for_this_service_only(string access, string expected)
+    {
+        using var client = Platform.Host.WithToken(PlatformHost.Token([], access: access));
+        Assert.Equal(expected, string.Join(' ', (await Get<MeAnswer>("me", client)).Permissions));
+    }
+
     public static TheoryData<string> WrongTokens()
     {
         string[] edit = ["edit"];

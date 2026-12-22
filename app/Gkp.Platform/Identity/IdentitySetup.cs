@@ -53,7 +53,7 @@ internal static class IdentitySetup
             .AddJwtBearer(Bearer, o => AcceptTokens(o, settings));
         if (settings.HasSignIn)
         {
-            authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings));
+            authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
         }
     }
 
@@ -151,7 +151,7 @@ internal static class IdentitySetup
         }
     }
 
-    private static void SignIn(OpenIdConnectOptions options, AuthSettings settings)
+    private static void SignIn(OpenIdConnectOptions options, AuthSettings settings, Permissions permissions)
     {
         options.Authority = settings.Authority;
         options.ClientId = settings.ClientId;
@@ -171,6 +171,7 @@ internal static class IdentitySetup
         options.ClaimActions.MapUniqueJsonKey("name", "name");
         options.ClaimActions.MapUniqueJsonKey("preferred_username", "preferred_username");
         options.ClaimActions.MapJsonKey(settings.PermissionClaim, settings.PermissionClaim);
+        options.ClaimActions.MapCustomJson(Permissions.AccessClaim, user => user.TryGetProperty(Permissions.AccessClaim, out var access) ? access.GetRawText() : null);
         options.Scope.Clear();
         foreach (var scope in settings.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -182,8 +183,11 @@ internal static class IdentitySetup
             OnTicketReceived = context =>
             {
                 // The cookie holds what this service uses and nothing else the provider said.
-                string[] used = ["sub", "name", "preferred_username", settings.PermissionClaim];
-                context.Principal = new(new ClaimsIdentity(context.Principal!.Claims.Where(c => used.Contains(c.Type)), Provider, "name", null));
+                var user = context.Principal!;
+                string[] used = ["sub", "name", "preferred_username"];
+                context.Principal = new(new ClaimsIdentity(
+                    [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
+                    Provider, "name", null));
                 return Task.CompletedTask;
             },
             OnRemoteFailure = context =>
