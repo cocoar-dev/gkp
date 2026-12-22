@@ -18,7 +18,7 @@ const known = computed(() => categoryOf(props.category));
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--group, #64748b) 16%, var(--coar-background-neutral-primary));
+  background: color-mix(in srgb, var(--group, var(--coar-text-neutral-secondary)) 16%, var(--coar-background-neutral-primary));
   font-size: 18px;
   font-weight: 600;
   line-height: 1;

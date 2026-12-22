@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "vite --mode api",
+    "theme": "vite --mode theme",
     "build": "vue-tsc --build && vite build",
     "lint": "eslint . --max-warnings 0",
     "type-check": "vue-tsc --build",
