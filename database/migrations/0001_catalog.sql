@@ -63,6 +63,8 @@ create table catalog.place (
 create index place_position on catalog.place using gist (position) where merged_into is null and not withdrawn;
 -- Boxes of a map are planar. A geography box has great circles as edges and would lose places next to them.
 create index place_position_planar on catalog.place using gist ((position::geometry)) where merged_into is null and not withdrawn;
+-- An import must recognize what a person took out of the catalog.
+create index place_withdrawn on catalog.place using gist (position) where merged_into is null and withdrawn;
 create index place_search on catalog.place using gin (search_text gin_trgm_ops) where merged_into is null and not withdrawn;
 create index place_category on catalog.place (category) where merged_into is null and not withdrawn;
 create index place_merged_into on catalog.place (merged_into) where merged_into is not null;
@@ -146,16 +148,23 @@ create table catalog.batch (
   sealed_at timestamptz not null default now(),
   sealed_by text not null,
   record_count int not null,
-  status text not null check (status in ('checked', 'blocked', 'published', 'rejected')),
+  -- While publishing, the import runs or waits for its turn, also across a restart of the service.
+  status text not null check (status in ('checked', 'blocked', 'publishing', 'published', 'rejected')),
   findings jsonb not null default '[]',
   result jsonb,
   decided_by text,
+  decision_note text,
   published_revision bigint references catalog.revision,
+  -- Why the last attempt to publish it changed nothing.
+  failure text,
   check ((status = 'published') = (published_revision is not null))
 );
 
 create index batch_region on catalog.batch (source_key, region, published_revision desc) where status = 'published';
 
+create index batch_publishing on catalog.batch (id) where status = 'publishing';
+
+-- Only kept for open batches and the last ones published.
 create table catalog.batch_record (
   batch_id bigint not null references catalog.batch,
   external_id text not null,
@@ -171,7 +180,7 @@ create table catalog.record (
   source_key text not null references catalog.source,
   external_id text not null,
   region text not null,
-  -- Null while nobody decided which place the record describes.
+  -- Null while nobody decided which place the record describes, and when it describes none of the catalog.
   place_id uuid references catalog.place deferrable initially deferred,
   claims jsonb not null,
   confidence real,
@@ -180,13 +189,22 @@ create table catalog.record (
   -- The first batch of its region without this record. Missing means neither closed nor withdrawn.
   missing_since bigint references catalog.batch,
   link_kind text check (link_kind in ('created', 'matched', 'manual')),
+  -- A person decided that it describes no place of the catalog. Holds as long as it describes the same thing.
+  dismissed boolean not null default false,
+  -- Who and when for both, the link and the dismissal. Without a name it was the import.
   link_by text,
   link_revision bigint references catalog.revision,
   link_rules text,
   link_evidence jsonb,
-  unique (source_key, external_id),
-  check ((place_id is null) = (link_kind is null))
+  -- The source uses the identifier for another place now, or describes the place under another identifier.
+  -- What it said until then stays with the place.
+  superseded_revision bigint references catalog.revision,
+  check ((place_id is null) = (link_kind is null)),
+  check (not dismissed or place_id is null),
+  check (superseded_revision is null or missing_since is not null)
 );
+
+create unique index record_current on catalog.record (source_key, external_id) where superseded_revision is null;
 
 create index record_place on catalog.record (place_id) where place_id is not null;
 create index record_region on catalog.record (source_key, region);
@@ -201,6 +219,7 @@ create table catalog.review (
   proposed jsonb,
   proposed_confidence real,
   proposed_hash bytea,
+  proposed_batch_id bigint references catalog.batch,
   opened_revision bigint not null references catalog.revision,
   decision text check (decision in ('link', 'create', 'keep', 'dismiss', 'obsolete')),
   decided_by text,

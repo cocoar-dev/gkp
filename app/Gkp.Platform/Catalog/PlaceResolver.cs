@@ -43,7 +43,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
 
     private const string Records = Members + """
 
-        select m.place, m.rank, r.id, r.source_key, r.claims, r.confidence
+        select m.place, m.rank, r.id, r.source_key, r.claims, r.confidence, r.superseded_revision is not null
         from member m cross join lateral (select * from catalog.record where place_id = m.member offset 0) r
         """;
 
@@ -78,7 +78,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             """, change.CancellationToken);
 
         // What a merged place says also counts for the place it was merged into.
-        var targets = await connection.Query(
+        var targets = await connection.QueryLong(
             "select distinct merged_into from catalog.place where id = any($1) and merged_into is not null",
             row => row.GetGuid(0), change.CancellationToken, places);
         var changed = 0;
@@ -120,7 +120,8 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
                 row.GetFieldValue<JsonElement>(4).EnumerateObject()
                     .Where(claim => Attributes.All.Contains(claim.Name)).ToDictionary(claim => claim.Name, claim => claim.Value),
                 row.IsDBNull(5) ? null : row.GetFloat(5),
-                row.GetInt32(1)));
+                row.GetInt32(1),
+                row.GetBoolean(6)));
             return true;
         }, change.CancellationToken, places);
         return [.. places.Select(id => new PlaceClaims(id.ToString(), entries[id], records[id]))];

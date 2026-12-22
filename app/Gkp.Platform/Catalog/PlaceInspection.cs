@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gkp.Engine;
 using Gkp.Platform.Api;
+using Npgsql;
 
 namespace Gkp.Platform.Catalog;
 
@@ -9,6 +10,26 @@ public sealed class PlaceInspection(CatalogReader catalog, PlaceReader places)
 {
     // Asked with the identifier of a merged place, both answers are about that place itself.
     private const string Members = "(select id from catalog.place where id = $1 or merged_into = $1)";
+
+    /// <summary>The columns of <see cref="Record"/>.</summary>
+    internal const string RecordColumns = """
+        r.id, r.place_id, s.key, s.name, r.external_id, b.release, r.region, r.confidence, r.claims,
+        r.link_kind, r.link_by, r.link_evidence, r.missing_since is not null
+        """;
+
+    internal const string RecordTables = """
+        catalog.record r join catalog.source s on s.key = r.source_key join catalog.batch b on b.id = r.batch_id
+        """;
+
+    internal static RecordInfo Record(NpgsqlDataReader row) => new(
+        row.GetInt64(0), row.IsDBNull(1) ? null : row.GetGuid(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetString(5), row.GetString(6),
+        row.IsDBNull(7) ? null : row.GetFloat(7),
+        Claims(row.GetFieldValue<JsonElement>(8)),
+        row.Optional<string>(9), row.Optional<string>(10),
+        row.IsDBNull(11) ? null : row.GetFieldValue<JsonElement>(11).Deserialize<Evidence[]>(CatalogEngine.Json),
+        row.GetBoolean(12));
+
+    internal static Dictionary<string, JsonElement> Claims(JsonElement claims) => claims.EnumerateObject().ToDictionary(c => c.Name, c => c.Value);
 
     public Task<PlaceSources> Sources(Guid id, CancellationToken cancellationToken) => catalog.Read(async snapshot =>
     {
@@ -24,19 +45,11 @@ public sealed class PlaceInspection(CatalogReader catalog, PlaceReader places)
         var origins = await PlaceReader.EntrySources(snapshot, [.. entries.Select(e => e.Id)], editor: true);
 
         var records = await snapshot.Connection.Query($"""
-            select r.id, r.place_id, s.key, s.name, r.external_id, b.release, r.region, r.confidence, r.claims,
-              r.link_kind, r.link_by, r.link_evidence, r.missing_since is not null
-            from catalog.record r join catalog.source s on s.key = r.source_key join catalog.batch b on b.id = r.batch_id
+            select {RecordColumns}
+            from {RecordTables}
             where r.place_id in {Members}
             order by s.key, r.id
-            """, row => new RecordInfo(
-                row.GetInt64(0), row.GetGuid(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetString(5), row.GetString(6),
-                row.IsDBNull(7) ? null : row.GetFloat(7),
-                row.GetFieldValue<JsonElement>(8).EnumerateObject().ToDictionary(c => c.Name, c => c.Value),
-                row.Optional<string>(9), row.Optional<string>(10),
-                row.IsDBNull(11) ? null : row.GetFieldValue<JsonElement>(11).Deserialize<Evidence[]>(CatalogEngine.Json),
-                row.GetBoolean(12)),
-            cancellationToken, id);
+            """, Record, cancellationToken, id);
 
         var merged = await snapshot.Connection.Query(
             "select id from catalog.place where merged_into = $1 order by name, id", row => row.GetGuid(0), cancellationToken, id);

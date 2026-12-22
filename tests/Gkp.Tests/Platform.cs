@@ -152,6 +152,8 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
 
     public PlatformHost Host { get; private set; } = null!;
 
+    public string ConnectionString { get; private set; } = null!;
+
     public HttpClient Editor { get; private set; } = null!;
 
     public HttpClient Reader { get; private set; } = null!;
@@ -160,8 +162,9 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
     {
         var name = DatabaseServer.NewName();
         await server.Create(name);
-        _database = NpgsqlDataSource.Create(server.Name(name));
-        Host = new(server.Name(name));
+        ConnectionString = server.Name(name);
+        _database = NpgsqlDataSource.Create(ConnectionString);
+        Host = new(ConnectionString);
         Assert.Equal(HttpStatusCode.OK, (await Host.WaitUntilReady()).StatusCode);
         Editor = Host.User("edit");
         Reader = Host.User("read");
@@ -195,7 +198,7 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
                 await change.Connection.Execute("""
                     insert into catalog.record (source_key, external_id, region, place_id, claims, confidence, content_hash, batch_id, link_kind, link_revision)
                     values ($1, $2, $3, $4, $5::jsonb, 0.8, '', $6, 'created', $7)
-                    on conflict (source_key, external_id) do update set claims = excluded.claims, batch_id = excluded.batch_id
+                    on conflict (source_key, external_id) where superseded_revision is null do update set claims = excluded.claims, batch_id = excluded.batch_id
                     """, default, source, id, region, place, JsonSerializer.Serialize(claims), batch, change.Revision);
                 change.Affect(place);
             }

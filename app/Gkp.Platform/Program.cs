@@ -1,12 +1,17 @@
-using Gkp.Engine;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
 using Gkp.Platform.Editing;
 using Gkp.Platform.Hosting;
 using Gkp.Platform.Identity;
+using Gkp.Platform.Importing;
 using Gkp.Platform.Quality;
+using Gkp.Platform.Reviews;
 using Gkp.Platform.Search;
-using Npgsql;
+
+if (args is ["publish", ..])
+{
+    return await PublishCommand.Run(args[1..], Console.Out);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(kestrel =>
@@ -20,24 +25,18 @@ var map = builder.Configuration.GetSection("Map").Get<MapSettings>()
     ?? new("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors", 19);
 
 builder.Services.AddSingleton(map)
-    .AddSingleton(TimeProvider.System)
-    .AddSingleton(Database(builder.Configuration))
-    .AddSingleton(Migration.All)
+    .AddCatalog(builder.Configuration)
     .AddSingleton<DatabaseState>()
     .AddHostedService<DatabaseStartup>()
     .AddHostedService<EntryExpiry>()
-    .AddSingleton(new CatalogEngine())
-    .AddSingleton<Reference>()
-    .AddSingleton<Attributes>()
-    .AddSingleton<PlaceResolver>()
-    .AddSingleton<CatalogWriter>()
-    .AddSingleton<CatalogReader>()
-    .AddSingleton<PlaceReader>()
+    .AddHostedService<PublishingService>()
     .AddSingleton<PlaceInspection>()
     .AddSingleton<OpeningHours>()
     .AddSingleton<PlaceSearch>()
     .AddSingleton<SimilarPlaces>()
     .AddSingleton<PlaceEditor>()
+    .AddSingleton<ReviewReader>()
+    .AddSingleton<ReviewDecisions>()
     .AddSingleton<QualityReport>();
 
 builder.Services.ConfigureHttpJsonOptions(json => ApiJson.Configure(json.SerializerOptions));
@@ -71,26 +70,11 @@ app.Use((http, next) => http.Request.Path.StartsWithSegments("/api") && !http.Re
 app.MapHealth();
 app.MapIdentity();
 app.MapCatalog();
+app.MapImports();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
 app.MapUserInterface();
 
 app.Run();
 
-static NpgsqlDataSource Database(IConfiguration configuration)
-{
-    var connection = configuration.GetConnectionString("Catalog");
-    if (string.IsNullOrWhiteSpace(connection))
-    {
-        throw new InvalidOperationException("ConnectionStrings:Catalog is missing.");
-    }
-
-    try
-    {
-        return NpgsqlDataSource.Create(connection);
-    }
-    catch (ArgumentException)
-    {
-        // The message would repeat a part of the value.
-        throw new InvalidOperationException("ConnectionStrings:Catalog is no valid connection string.");
-    }
-}
+// What ended the service has set it.
+return Environment.ExitCode;

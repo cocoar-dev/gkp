@@ -22,10 +22,38 @@ internal static class Sql
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>For statements about a whole region, which take longer than any request waits.</summary>
+    public static async Task<int> ExecuteLong(this NpgsqlConnection connection, string sql, CancellationToken cancellationToken, params object?[] values)
+    {
+        await using var command = connection.Command(sql, values);
+        command.CommandTimeout = 0;
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>As <see cref="Query{T}"/>, for statements about a whole region.</summary>
+    public static async Task<List<T>> QueryLong<T>(
+        this NpgsqlConnection connection, string sql, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken, params object?[] values)
+    {
+        await using var command = connection.Command(sql, values);
+        command.CommandTimeout = 0;
+        return await Rows(command, read, cancellationToken);
+    }
+
     public static async Task<List<T>> Query<T>(
         this NpgsqlConnection connection, string sql, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken, params object?[] values)
     {
         await using var command = connection.Command(sql, values);
+        return await Rows(command, read, cancellationToken);
+    }
+
+    public static async Task<T> Scalar<T>(this NpgsqlConnection connection, string sql, CancellationToken cancellationToken, params object?[] values)
+    {
+        await using var command = connection.Command(sql, values);
+        return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    private static async Task<List<T>> Rows<T>(NpgsqlCommand command, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken)
+    {
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<T>();
         while (await reader.ReadAsync(cancellationToken))
@@ -34,12 +62,6 @@ internal static class Sql
         }
 
         return rows;
-    }
-
-    public static async Task<T> Scalar<T>(this NpgsqlConnection connection, string sql, CancellationToken cancellationToken, params object?[] values)
-    {
-        await using var command = connection.Command(sql, values);
-        return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
     public static T? Optional<T>(this NpgsqlDataReader reader, int column) =>
