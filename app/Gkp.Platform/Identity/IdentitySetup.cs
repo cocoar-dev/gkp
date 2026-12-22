@@ -42,18 +42,17 @@ internal static class IdentitySetup
         authorization.SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, Permissions.Read)).Build());
 
-        if (settings.Authority is null or "")
+        if (!settings.HasProvider)
         {
             builder.Services.AddAuthentication(DevelopmentHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, DevelopmentHandler>(DevelopmentHandler.SchemeName, null);
             return;
         }
 
-        var interactive = !string.IsNullOrWhiteSpace(settings.ClientId);
         var authentication = builder.Services.AddAuthentication(Any)
-            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => interactive && !HasToken(http) ? Cookie : Bearer)
+            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) ? Cookie : Bearer)
             .AddJwtBearer(Bearer, o => AcceptTokens(o, settings));
-        if (interactive)
+        if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings));
         }
@@ -80,13 +79,13 @@ internal static class IdentitySetup
         app.MapGet("/auth/sign-in", async (HttpContext http, string? returnUrl) =>
         {
             var target = IsLocal(returnUrl) ? returnUrl! : "/";
-            if (string.IsNullOrWhiteSpace(settings.Authority))
+            if (!settings.HasProvider)
             {
                 http.Response.Redirect(target);
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(settings.ClientId))
+            if (!settings.HasSignIn)
             {
                 throw ProblemException.NotFound("This service has no sign-in. Use a bearer token.");
             }
@@ -103,7 +102,7 @@ internal static class IdentitySetup
 
         app.MapPost("/auth/sign-out", async (HttpContext http) =>
         {
-            if (!string.IsNullOrWhiteSpace(settings.Authority) && !string.IsNullOrWhiteSpace(settings.ClientId))
+            if (settings.HasSignIn)
             {
                 await http.SignOutAsync(Cookie);
             }
@@ -129,12 +128,6 @@ internal static class IdentitySetup
             ValidAlgorithms = Algorithms,
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "name",
-        };
-        options.Events = new()
-        {
-            OnAuthenticationFailed = context => context.Exception is SecurityTokenException or ArgumentException
-                ? Task.CompletedTask
-                : throw ProviderUnavailable(),
         };
     }
 

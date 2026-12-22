@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Gkp.Platform.Hosting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -45,6 +46,21 @@ public sealed class HostingTests(DatabaseServer server)
         {
             Assert.DoesNotContain(value, host.Log.All);
         }
+    }
+
+    [Fact]
+    public async Task Lets_nobody_in_while_the_provider_is_not_reachable()
+    {
+        const string Missing = "https://127.0.0.1:9";
+        await using var host = new PlatformHost("Host=127.0.0.1;Port=9")
+        {
+            Settings = { ["Auth:Authority"] = Missing, ["Auth:ClientId"] = "gkp-ui" },
+            Configure = services => services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = null),
+        };
+        using var client = host.User("read");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/auth/sign-in")).StatusCode);
+        Assert.DoesNotContain(Missing, host.Log.All);
     }
 
     [Fact]

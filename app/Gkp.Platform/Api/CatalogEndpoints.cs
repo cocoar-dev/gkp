@@ -23,7 +23,7 @@ internal static class CatalogEndpoints
     private static void MapReading(RouteGroupBuilder api)
     {
         api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth, MapSettings map) =>
-            new MeAnswer(user.Actor(), permissions.Of(user), string.IsNullOrWhiteSpace(auth.Authority) ? "development" : "oidc", map))
+            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map))
             .RequireAuthorization();
 
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read);

@@ -19,10 +19,15 @@ public sealed record AuthSettings
     public string PermissionClaim { get; init; } = "permission";
     public PermissionValues Permissions { get; init; } = new();
 
+    public bool HasProvider => !string.IsNullOrWhiteSpace(Authority);
+
+    /// <summary>Whether people can sign in with a browser.</summary>
+    public bool HasSignIn => HasProvider && !string.IsNullOrWhiteSpace(ClientId);
+
     /// <summary>Refuses to start rather than to run without protection.</summary>
     public void Validate(IHostEnvironment environment)
     {
-        if (string.IsNullOrWhiteSpace(Authority))
+        if (!HasProvider)
         {
             if (!environment.IsDevelopment())
             {
