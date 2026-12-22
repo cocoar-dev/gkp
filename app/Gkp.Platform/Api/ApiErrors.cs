@@ -18,6 +18,11 @@ internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErro
 
         var problem = exception as ProblemException ?? Translate(exception);
         http.Response.StatusCode = problem.Status;
+        if (problem.Status == StatusCodes.Status503ServiceUnavailable)
+        {
+            http.Response.Headers.RetryAfter = "2";
+        }
+
         return await problems.TryWriteAsync(new()
         {
             HttpContext = http,

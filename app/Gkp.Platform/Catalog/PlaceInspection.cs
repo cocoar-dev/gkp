@@ -41,7 +41,7 @@ public sealed class PlaceInspection(CatalogReader catalog, PlaceReader places)
             """, row => (
                 Id: row.GetGuid(0), Place: row.GetGuid(1), Attribute: row.GetString(2), Value: row.GetFieldValue<JsonElement>(3),
                 Recorded: row.GetInt64(4), RetractedBy: row.Optional<string>(5), Retracted: row.IsDBNull(6) ? (long?)null : row.GetInt64(6)),
-            cancellationToken, id);
+            snapshot.CancellationToken, id);
         var origins = await PlaceReader.EntrySources(snapshot, [.. entries.Select(e => e.Id)], editor: true);
 
         var records = await snapshot.Connection.Query($"""
@@ -49,10 +49,10 @@ public sealed class PlaceInspection(CatalogReader catalog, PlaceReader places)
             from {RecordTables}
             where r.place_id in {Members}
             order by s.key, r.id
-            """, Record, cancellationToken, id);
+            """, Record, snapshot.CancellationToken, id);
 
         var merged = await snapshot.Connection.Query(
-            "select id from catalog.place where merged_into = $1 order by name, id", row => row.GetGuid(0), cancellationToken, id);
+            "select id from catalog.place where merged_into = $1 order by name, id", row => row.GetGuid(0), snapshot.CancellationToken, id);
         var summaries = await places.Summaries(snapshot, merged);
         return new PlaceSources(
             [.. entries.Select(e => new EntryInfo(e.Id, e.Place, e.Attribute, e.Value, origins[e.Id.ToString()], e.Recorded, e.RetractedBy, e.Retracted))],
@@ -74,7 +74,7 @@ public sealed class PlaceInspection(CatalogReader catalog, PlaceReader places)
             """, row => (
                 Item: new HistoryItem(row.GetInt64(0), row.GetFieldValue<DateTimeOffset>(1), row.GetString(2), row.GetString(3), row.Optional<string>(4), []),
                 Values: Values(row.GetBoolean(5), row.IsDBNull(6) ? null : row.GetGuid(6), row.GetFieldValue<JsonElement>(7))),
-            cancellationToken, id);
+            snapshot.CancellationToken, id);
 
         var history = new List<HistoryItem>(states.Count);
         var before = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);

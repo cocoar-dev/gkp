@@ -88,6 +88,8 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience };
 
+    public LoadSettings Load { get; init; } = new();
+
     public Action<IServiceCollection> Configure { get; init; } = _ => { };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -108,6 +110,7 @@ public class PlatformHost(string connection, string environment = "Production") 
         [
             rule.For<ConnectionStrings>().FromStatic(_ => new ConnectionStrings { Catalog = connection }),
             rule.For<AuthSettings>().FromStatic(_ => Auth),
+            rule.For<LoadSettings>().FromStatic(_ => Load),
         ]);
         return base.CreateHost(builder);
     }
@@ -123,7 +126,7 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public static string Token(
         string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,
-        string access = "{}")
+        string access = "{}", string user = "u1")
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(5));
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -135,7 +138,7 @@ public class PlatformHost(string connection, string environment = "Production") 
             Expires = expires,
             Claims = new Dictionary<string, object>
             {
-                ["sub"] = "u1",
+                ["sub"] = user,
                 ["name"] = "Test Editor",
                 ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray(),
                 ["resource_access"] = JsonDocument.Parse(access).RootElement,

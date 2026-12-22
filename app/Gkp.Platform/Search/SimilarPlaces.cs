@@ -39,7 +39,7 @@ public sealed class SimilarPlaces(CatalogReader catalog, CatalogEngine engine, R
                 """, row => (
                     Place: PlaceReader.Summary(row) with { Metres = Math.Round(row.GetDouble(PlaceReader.Columns), 1) },
                     Description: PlaceDescriptions.Read(row, PlaceReader.Columns + 1, reference, row.GetGuid(0).ToString())),
-                cancellationToken, question.Position.Lon, question.Position.Lat, (double)AreaMatchRequest.MaxMetres, key, MaxCandidates);
+                snapshot.CancellationToken, question.Position.Lon, question.Position.Lat, (double)AreaMatchRequest.MaxMetres, key, MaxCandidates);
 
             var candidates = rows.ToDictionary(r => r.Place.Id.ToString());
             var decision = engine.Match([new(record, [.. rows.Select(r => r.Description)])])[0];

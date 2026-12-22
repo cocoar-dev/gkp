@@ -10,7 +10,7 @@ internal static class CatalogServices
 {
     public static IServiceCollection AddCatalog(this IServiceCollection services) => services
         .AddSingleton(TimeProvider.System)
-        .AddSingleton(provider => Database(provider.GetRequiredService<ConnectionStrings>().Catalog))
+        .AddSingleton(provider => Database(provider.GetRequiredService<ConnectionStrings>().Catalog, provider.GetRequiredService<LoadSettings>()))
         .AddSingleton(Migration.All)
         .AddSingleton(new CatalogEngine())
         .AddSingleton<Reference>()
@@ -25,7 +25,7 @@ internal static class CatalogServices
         .AddSingleton<RecordMatching>()
         .AddSingleton<BatchPublisher>();
 
-    private static NpgsqlDataSource Database(string? connection)
+    private static NpgsqlDataSource Database(string? connection, LoadSettings load)
     {
         if (string.IsNullOrWhiteSpace(connection))
         {
@@ -34,7 +34,8 @@ internal static class CatalogServices
 
         try
         {
-            return NpgsqlDataSource.Create(connection);
+            // The default of the driver is all that the database accepts, and then neither an import nor a backup gets one.
+            return NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(connection) { MaxPoolSize = load.Connections });
         }
         catch (ArgumentException)
         {

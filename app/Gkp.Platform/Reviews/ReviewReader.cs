@@ -31,7 +31,7 @@ public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
         return catalog.Read(async snapshot =>
         {
             const string Condition = "v.decision is null and ($1::text is null or v.kind = $1)";
-            var open = await snapshot.Connection.Scalar<int>($"select count(*)::int from catalog.review v where {Condition}", cancellationToken, kind);
+            var open = await snapshot.Connection.Scalar<int>($"select count(*)::int from catalog.review v where {Condition}", snapshot.CancellationToken, kind);
             var rows = await snapshot.Connection.Query($"""
                 select {PlaceInspection.RecordColumns}, v.id, v.kind, v.evidence, v.proposed
                 from {PlaceInspection.RecordTables} join catalog.review v on v.record_id = r.id join catalog.place p on p.id = r.place_id
@@ -41,13 +41,13 @@ public sealed class ReviewReader(CatalogReader catalog, PlaceReader places)
                     Record: PlaceInspection.Record(row), Id: row.GetInt64(13), Kind: row.GetString(14),
                     Evidence: row.GetFieldValue<JsonElement>(15).Deserialize<ReviewEvidence>(CatalogEngine.Json)!,
                     Proposed: row.IsDBNull(16) ? null : PlaceInspection.Claims(row.GetFieldValue<JsonElement>(16))),
-                cancellationToken, kind, limit ?? DefaultLimit);
+                snapshot.CancellationToken, kind, limit ?? DefaultLimit);
 
             // A place may have been merged since the review was opened. Then the decision is about the other one.
             var asked = rows.SelectMany(r => r.Evidence.Candidates.Select(c => Guid.Parse(c.Id)).Append(r.Record.PlaceId!.Value));
             var current = (await snapshot.Connection.Query(
                 "select p.id, t.id, t.withdrawn from catalog.place p join catalog.place t on t.id = coalesce(p.merged_into, p.id) where p.id = any($1)",
-                row => (Id: row.GetGuid(0), Target: row.GetGuid(1), Withdrawn: row.GetBoolean(2)), cancellationToken, asked.Distinct().ToArray()))
+                row => (Id: row.GetGuid(0), Target: row.GetGuid(1), Withdrawn: row.GetBoolean(2)), snapshot.CancellationToken, asked.Distinct().ToArray()))
                 .ToDictionary(p => p.Id);
             var summaries = await places.Summaries(snapshot, current.Values.Select(c => c.Target).Distinct());
 

@@ -42,6 +42,8 @@ internal static class Log
     {
         options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
         options.GetLevel = (http, _, exception) => http.Request.Path.StartsWithSegments("/health") ? LogEventLevel.Debug
+            // Nothing is broken here: the database is away, or there are too many requests.
+            : http.Response.StatusCode == StatusCodes.Status503ServiceUnavailable ? LogEventLevel.Warning
             : exception is not null || http.Response.StatusCode >= StatusCodes.Status500InternalServerError ? LogEventLevel.Error
             : LogEventLevel.Information;
     });
