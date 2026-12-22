@@ -25,6 +25,18 @@ test('a text finds a place outside of the visible area and leads to its details 
   await expect(page.getByRole('textbox', { name: 'Name oder Kategorie' })).toHaveValue('zoo waldrand');
 });
 
+test('Enter asks for a text wherever it is, as waiting does, and the map goes to the places', async ({ page }) => {
+  // The first visit: the map shows half of a continent, and that is the area of the first question.
+  await page.goto('/');
+  await expect(page).toHaveURL(/area=/);
+  const text = page.getByRole('textbox', { name: 'Name oder Kategorie' });
+  await text.fill('zoo waldrand');
+  await text.press('Enter');
+  await expect(page.getByRole('link', { name: /Zoo am Waldrand/ })).toBeVisible();
+  await expect(page).not.toHaveURL(/area=/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number)).toBeGreaterThan(12);
+});
+
 test('the map shows the surroundings of a place opened by its address, and stays for one chosen in the results', async ({ page }) => {
   const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number | undefined);
   await page.goto('/places/00000000-0000-4000-8000-000000000001');
