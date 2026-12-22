@@ -1,4 +1,5 @@
 //! Search keys. The same function serves indexing and queries, so both always agree on what a letter is.
+use crate::rank::NEARBY;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -197,6 +198,7 @@ pub struct Query {
     /// One for each key of the text.
     pub names: Vec<Asked>,
     pub splits: Vec<Split>,
+    pub landmarks: Landmarks,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -213,6 +215,17 @@ pub struct Split {
     pub name: Asked,
     /// As it was written, the way a place has its address.
     pub address: Asked,
+    /// The keys of a landmark, when the address is one: `Example Books Trafalgar Square`.
+    pub landmark: Vec<String>,
+}
+
+/// Which places are landmarks. A business that may move is none, however well it is known.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Landmarks {
+    /// The least prominence.
+    pub prominence: f64,
+    /// Up to here a place is at a landmark.
+    pub metres: f64,
 }
 
 /// A longer text is no name with an address, and every word more is another place to split it.
@@ -220,7 +233,11 @@ const MOST_WORDS: usize = 6;
 
 pub fn query(request: &QueryRequest) -> Query {
     let names = keys(&KeysRequest { texts: vec![request.text.clone()] }).keys;
-    Query { names: names.into_iter().map(|key| asked_name(key, request.similar)).collect(), splits: split(request) }
+    Query {
+        names: names.into_iter().map(|key| asked_name(key, request.similar)).collect(),
+        splits: split(request),
+        landmarks: Landmarks { prominence: 0.7, metres: NEARBY },
+    }
 }
 
 fn asked_name(key: String, similar: f64) -> Asked {
@@ -254,10 +271,11 @@ fn split(request: &QueryRequest) -> Vec<Split> {
         let (left, right) = (words[..i].join(" "), words[i..].join(" "));
         for (name, address) in [(&left, &right), (&right, &left)] {
             if tells(name) && tells(address) {
-                let names = keys(&KeysRequest { texts: vec![name.clone()] }).keys;
-                splits.extend(names.into_iter().map(|name| Split {
+                let keys = |text: &String| keys(&KeysRequest { texts: vec![text.clone()] }).keys;
+                splits.extend(keys(name).into_iter().map(|name| Split {
                     name: asked_name(name, request.similar),
                     address: asked(address.clone(), request.similar, tells),
+                    landmark: keys(address),
                 }));
             }
         }
@@ -410,6 +428,7 @@ mod tests {
             let split = splits.iter().find(|s| s.name.text == "muster" && s.address.text == address).unwrap();
             assert_eq!(split.address.lookup, lookup);
             assert_eq!(split.name.lookup, "muster");
+            assert_eq!(split.landmark, keys(&KeysRequest { texts: vec![address.into()] }).keys);
         }
     }
 
