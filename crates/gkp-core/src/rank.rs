@@ -10,8 +10,19 @@ pub struct Request {
     /// The landmarks that a part of the query names, see [`crate::text::Split`].
     #[serde(default)]
     pub landmarks: Vec<Landmark>,
+    /// The ways to read the query as a kind of place and where to look for it, see [`crate::text::KindSplit`].
+    #[serde(default)]
+    pub kinds: Vec<Kind>,
     pub candidates: Vec<Candidate>,
     pub limit: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Kind {
+    #[serde(default)]
+    pub address: Option<String>,
+    pub landmark: Vec<String>,
+    pub metres: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -37,6 +48,9 @@ pub struct Candidate {
     /// The query is the name of its category: every museum is an answer to `museum`.
     #[serde(default)]
     pub named: bool,
+    /// Which of the kinds of the request the place is, by their position there.
+    #[serde(default)]
+    pub kinds: Vec<usize>,
     /// How likely a traveller looks for such a place at all, from 0 to 1.
     #[serde(default)]
     pub prominence: f64,
@@ -71,6 +85,10 @@ pub const NEARBY: f64 = 1000.0;
 /// What a word of a landmark counts less at the end of that walk. The nearest branch is the one that is meant.
 const WALK: f64 = 0.15;
 
+/// What the address counts less when it says the place that is meant, but is further away. `Example Road` is in many towns,
+/// and only one of them is `Example`.
+const BEYOND: f64 = 0.2;
+
 /// What another name counts, compared with the own one: it may be a former one, or that of the district. Little enough
 /// that the palace still comes before the station of the same name.
 const OTHER_NAME: f64 = 0.985;
@@ -83,7 +101,7 @@ pub fn rank(request: &Request) -> Response {
             let text = match text_score(request, c) {
                 // One that is also called so is the better answer: the opera to `opera`, and not every theatre.
                 name if c.named => name.max(0.9 + 0.09 * name),
-                name => name,
+                name => name.max(kind_score(request, c)),
             };
             if !request.query.is_empty() && text < RELEVANT {
                 return None;
@@ -116,6 +134,40 @@ fn text_score(request: &Request, candidate: &Candidate) -> f64 {
         if candidate.name.is_empty() || own.contains(key) { score } else { OTHER_NAME * score }
     });
     scores.fold(0.0, f64::max)
+}
+
+/// How well the place is of a kind that the query asks for, and where it says.
+fn kind_score(request: &Request, candidate: &Candidate) -> f64 {
+    let kinds: Vec<&Kind> = candidate.kinds.iter().filter_map(|i| request.kinds.get(*i)).collect();
+    if kinds.is_empty() {
+        return 0.0;
+    }
+    let words = address_words(&candidate.address);
+    let scores = kinds.into_iter().map(|kind| {
+        let address = kind.address.as_ref().map_or(0.0, |asked| ADDRESS * in_address(&fold(asked), &words));
+        let landmarks = request.landmarks.iter().filter(|l| kind.landmark.contains(&l.key));
+        let metres = landmarks.map(|l| candidate.position.map_or(f64::INFINITY, |p| distance(p, l.position))).reduce(f64::min);
+        match metres {
+            None => address,
+            Some(metres) if metres <= kind.metres => address.max(ADDRESS - WALK * metres / kind.metres),
+            Some(_) => address - BEYOND,
+        }
+    });
+    scores.fold(0.0, f64::max)
+}
+
+/// How much of the asked words an address has, or 0 when one that tells it apart is missing.
+fn in_address(asked: &str, address: &[String]) -> f64 {
+    let (mut found, mut all) = (0.0, 0.0);
+    for word in asked.split(' ') {
+        let score = best(written_out(word), false, address.iter().map(String::as_str));
+        if tells_apart(word) && score < MEANT {
+            return 0.0;
+        }
+        found += word_weight(word) * score;
+        all += word_weight(word);
+    }
+    found / all
 }
 
 /// The words in both spellings, and the whole as one word: `Example Straße` is also written `Examplestraße`.
@@ -452,7 +504,8 @@ mod tests {
                 place("named like it", "Muster Tower Café", 51.6),
             ];
             let landmarks = landmarks.iter().map(|(key, lat)| Landmark { key: (*key).into(), position: at(*lat) }).collect();
-            let items = rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10 }).items;
+            let items =
+                rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10, ..Default::default() }).items;
             items.into_iter().map(|i| i.id).collect::<Vec<_>>()
         };
         for query in ["example books muster tower", "muster tower example books"] {
@@ -463,6 +516,41 @@ mod tests {
         // The question is about the landmark, and not about everything around it.
         assert_eq!(search("muster tower", &[("muster tower", 51.5)]), ["landmark", "named like it"]);
         assert_eq!(search("muster tower cafe", &[("muster tower", 51.5)])[0], "named like it");
+    }
+
+    #[test]
+    fn a_kind_is_asked_for_in_a_district() {
+        let place = |id: &str, address: &str, lat: f64, kinds: &[usize]| Candidate {
+            id: id.into(),
+            keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            name: id.into(),
+            address: address.into(),
+            position: Some(Position { lat, lon: 0.0 }),
+            kinds: kinds.to_vec(),
+            prominence: 0.5,
+            ..Default::default()
+        };
+        let search = |landmarks: &[&str], address: Option<&str>, metres: f64| {
+            let candidates = vec![
+                place("The Lion", "9 Side Lane", 51.508, &[0]),
+                place("The Swan", "", 51.501, &[0]),
+                place("The Crown", "20 Muster Road", 51.6, &[0]),
+                place("The Bell", "9 Side Lane", 51.6, &[0]),
+                place("Muster Pubs", "", 51.7, &[]),
+                place("Beispiel", "20 Muster Road", 51.501, &[]),
+            ];
+            let landmarks =
+                landmarks.iter().map(|key| Landmark { key: (*key).into(), position: Position { lat: 51.5, lon: 0.0 } }).collect();
+            let kinds = vec![Kind { address: address.map(String::from), landmark: vec!["muster".into()], metres }];
+            let items = rank(&Request { query: vec!["pubs muster".into()], landmarks, kinds, candidates, limit: 10 }).items;
+            items.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        // What is called like the question comes first, and then the nearest. A road of the same name is somewhere else.
+        assert_eq!(search(&["muster"], Some("Muster"), NEARBY), ["Muster Pubs", "The Swan", "The Lion", "The Crown"]);
+        // Nobody knows the district, so the addresses say it.
+        assert_eq!(search(&[], Some("Muster"), NEARBY), ["Muster Pubs", "The Crown"]);
+        // A whole city has everything around its middle.
+        assert_eq!(search(&["muster"], None, 20_000.0), ["Muster Pubs", "The Swan", "The Lion", "The Bell", "The Crown"]);
     }
 
     #[test]
@@ -478,7 +566,9 @@ mod tests {
         let first = |query: &str, key: &str, street: &str| {
             let candidates = vec![place("station", "9 Side Lane London", 51.5), place("street", street, 51.506)];
             let landmarks = vec![Landmark { key: key.into(), position: Position { lat: 51.5, lon: 0.0 } }];
-            rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10 }).items[0].id.clone()
+            rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10, ..Default::default() }).items[0]
+                .id
+                .clone()
         };
         assert_eq!(first("example books muster street", "muster street", "20 Muster St. London"), "street");
         // One word in common is another street, and so are two that do not belong together.

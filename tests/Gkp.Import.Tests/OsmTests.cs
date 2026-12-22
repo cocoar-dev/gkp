@@ -161,6 +161,22 @@ public sealed class OsmTests
         Assert.Contains("0 skipped without a usable name, 1 without a position", report);
     }
 
+    [Fact]
+    public void A_district_is_the_point_with_its_name()
+    {
+        var (records, _) = Read(string.Join(",\n",
+            Corner(1, 50.1, 10.1), Corner(2, 50.1, 10.5), Corner(3, 50.5, 10.5),
+            Node(4, """ "name": "Oldtown", "place": "suburb", "tourism": "attraction" """),
+            Way(1, [1, 2, 3, 1], """ "name": "Oldtown", "place": "suburb" """),
+            Way(2, [1, 2, 3, 1], """ "name": "Example Estate", "place": "neighbourhood" """),
+            Way(3, [1, 2, 3, 1], """ "name": "Lantern Quarter", "place": "quarter", "tourism": "attraction" """),
+            Way(4, [1, 2, 3, 1], """ "name": "Market Square", "place": "square" """)));
+
+        Assert.Equal(
+            ["node/4 place=suburb", "way/3 tourism=attraction", "way/4 place=square"],
+            records.Select(record => $"{record.ExternalId} {record.Claims.SourceCategory![^1]}").Order(StringComparer.Ordinal));
+    }
+
     private static string Node(long id, string tags, double lat = 50.5, double lon = 10.5) =>
         FormattableString.Invariant($$"""{"kind": "node", "id": {{id}}, "lat": {{lat}}, "lon": {{lon}}, "tags": { {{tags}} } }""");
 

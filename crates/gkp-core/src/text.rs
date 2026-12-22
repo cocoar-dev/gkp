@@ -198,6 +198,7 @@ pub struct Query {
     /// One for each key of the text.
     pub names: Vec<Asked>,
     pub splits: Vec<Split>,
+    pub kinds: Vec<KindSplit>,
     pub landmarks: Landmarks,
 }
 
@@ -219,6 +220,19 @@ pub struct Split {
     pub landmark: Vec<String>,
 }
 
+/// A text as a kind of place and where to look for it: `pubs in Example Town`, `Example Street hotels`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct KindSplit {
+    /// The keys of the kind. Only the host knows which ones there are, so most splits are none.
+    pub kind: Vec<String>,
+    /// As it was written, the way a place has its address. Missing for a whole city: every place there has it.
+    pub address: Option<Asked>,
+    /// The keys of a landmark or a district to look around.
+    pub landmark: Vec<String>,
+    /// How far around it.
+    pub metres: f64,
+}
+
 /// Which places are landmarks. A business that may move is none, however well it is known.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Landmarks {
@@ -231,11 +245,24 @@ pub struct Landmarks {
 /// A longer text is no name with an address, and every word more is another place to split it.
 const MOST_WORDS: usize = 6;
 
+/// How far the places of a city are from its middle, in metres.
+const CITY_REACH: f64 = 20_000.0;
+
+/// Folded words between a kind and where to look for it: `pubs near`, `Hotels im`.
+const BEFORE_A_PLACE: &[&str] = &[
+    "in", "im", "am", "an", "at", "near", "nearby", "around", "by", "close", "next", "bei", "beim", "nahe", "naehe", "neben",
+    "um", "rund",
+];
+
+/// Those that follow them: `in der Nähe von`, `close to the`. A `Museum of` something is one museum.
+const FURTHER_BEFORE_A_PLACE: &[&str] = &["der", "die", "das", "dem", "den", "the", "of", "to", "von", "vom", "zu", "zum", "zur"];
+
 pub fn query(request: &QueryRequest) -> Query {
     let names = keys(&KeysRequest { texts: vec![request.text.clone()] }).keys;
     Query {
         names: names.into_iter().map(|key| asked_name(key, request.similar)).collect(),
         splits: split(request),
+        kinds: split_kinds(request),
         landmarks: Landmarks { prominence: 0.7, metres: NEARBY },
     }
 }
@@ -281,6 +308,47 @@ fn split(request: &QueryRequest) -> Vec<Split> {
         }
     }
     splits
+}
+
+/// Every way to read a text as a kind of place and where to look for it, in either order.
+fn split_kinds(request: &QueryRequest) -> Vec<KindSplit> {
+    let words: Vec<&str> = request.text.split_whitespace().collect();
+    let to_keys = |texts: Vec<String>| keys(&KeysRequest { texts }).keys;
+    let mut splits = Vec::new();
+    for i in 1..words.len() {
+        let (left, right) = words.split_at(i);
+        for (kind, place) in [(left, right), (right, left)] {
+            let place = after_prepositions(place);
+            let folded = fold(&place.join(" "));
+            let is_city = |word: &str| word_weight(word) <= CITY;
+            let city = !folded.is_empty() && folded.split(' ').all(is_city);
+            if place.len() > MOST_WORDS || !city && !folded.split(' ').any(tells_apart) {
+                continue;
+            }
+            // `Example Town London` is called Example Town.
+            let own = place.iter().rposition(|word| !is_city(&fold(word))).map_or(place, |last| &place[..=last]);
+            splits.push(KindSplit {
+                kind: to_keys(vec![kind.join(" ")]),
+                address: (!city).then(|| asked(place.join(" "), request.similar, |word| fold(word).split(' ').any(tells_apart))),
+                landmark: to_keys(vec![place.join(" "), own.join(" ")]),
+                metres: if city { CITY_REACH } else { NEARBY },
+            });
+        }
+    }
+    splits
+}
+
+fn after_prepositions<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
+    let mut rest = words;
+    while let [first, others @ ..] = rest {
+        let word = fold(first);
+        let further = rest.len() < words.len() && FURTHER_BEFORE_A_PLACE.contains(&word.as_str());
+        if others.is_empty() || !further && !BEFORE_A_PLACE.contains(&word.as_str()) {
+            break;
+        }
+        rest = others;
+    }
+    rest
 }
 
 /// How much two folded texts share, from 0 to 1, by three-letter groups. Forgives typing errors.
@@ -429,6 +497,50 @@ mod tests {
             assert_eq!(split.address.lookup, lookup);
             assert_eq!(split.name.lookup, "muster");
             assert_eq!(split.landmark, keys(&KeysRequest { texts: vec![address.into()] }).keys);
+        }
+    }
+
+    #[test]
+    fn reads_a_text_as_a_kind_and_where_to_look() {
+        let has = |text: &str, kind: &str, place: &str, landmark: &str| {
+            split_kinds(&asking(text)).iter().any(|s| {
+                s.kind[0] == kind
+                    && s.address.as_ref().is_some_and(|a| a.text == place)
+                    && s.landmark.contains(&landmark.into())
+                    && s.metres == NEARBY
+            })
+        };
+        for (text, place, landmark) in [
+            ("bars Muster", "Muster", "muster"),
+            ("Muster bars", "Muster", "muster"),
+            ("bars in Muster Town", "Muster Town", "muster town"),
+            ("Bars, Muster Wien", "Muster Wien", "muster"),
+            ("bars in der Nähe vom Muster Turm", "Muster Turm", "muster turm"),
+            ("bars close to the Muster Tower", "Muster Tower", "muster tower"),
+            ("bars SE1", "SE1", "se1"),
+            // The town belongs to this name.
+            ("bars London Muster", "London Muster", "london muster"),
+        ] {
+            assert!(has(text, "bars", place, landmark), "{text}");
+        }
+        assert!(has("fast food Muster", "fast food", "Muster", "muster"));
+        for text in
+            ["", "bars", "bars in", "bars 12", "bars street", "museum of london", "bars in one two three four five six seven"]
+        {
+            assert!(split_kinds(&asking(text)).iter().all(|s| s.kind[0] != "bars" && s.kind[0] != "museum"), "{text}");
+        }
+    }
+
+    #[test]
+    fn looks_for_a_kind_in_a_whole_city() {
+        for text in ["bars Wien", "Wien bars", "bars in Wien"] {
+            let splits = split_kinds(&asking(text));
+            let city = splits.iter().find(|s| s.kind == ["bars"]).unwrap();
+            assert_eq!(
+                (&city.address, &city.landmark[..], city.metres),
+                (&None, &["wien".to_string()][..], CITY_REACH),
+                "{text}"
+            );
         }
     }
 

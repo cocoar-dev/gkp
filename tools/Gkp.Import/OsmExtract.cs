@@ -115,7 +115,7 @@ internal sealed class OsmExtract : ISource
         {
             var kind = reader.GetString(0);
             var tags = new OsmTags(JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(2))!);
-            if (tags.Category(kind == "relation") is not { } category)
+            if (tags.Category(kind) is not { } category)
             {
                 continue;
             }

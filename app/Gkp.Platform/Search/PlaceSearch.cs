@@ -29,6 +29,9 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     private const int MaxAtLandmark = 100;
     private const int MaxLandmarks = 3;
 
+    /// <summary>Candidates of a kind that the text asks for somewhere: the best known, the nearest, and those with the address.</summary>
+    private const int MaxOfKind = 100;
+
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
 
@@ -86,23 +89,30 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var features = string.IsNullOrWhiteSpace(question.Feature) ? null : reference.ExpandFeatures(question.Feature);
         return catalog.Read(async snapshot =>
         {
-            var landmarks = await Landmarks(snapshot, question, asked);
-            var (candidates, capped) = await Candidates(snapshot, question, asked, landmarks, keys, categories, features);
-            var ranked = engine.Rank(new(keys, landmarks, [.. candidates.Values.Select(c => new RankCandidate(
-                c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
+            (KindSplit Asked, Kind Kind)[] kinds = [.. asked.Kinds.Select(k => (k, Named(k.Kind))).Where(k => k.Item2.IsKnown)];
+            var landmarks = await Landmarks(snapshot, question, [.. asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
+            var (candidates, capped, incomplete) = await Candidates(snapshot, question, asked, kinds, landmarks, keys, categories, features);
+            var ranked = engine.Rank(new(
+                keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
+                [.. candidates.Values.Select(c => new RankCandidate(
+                    c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named,
+                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Place)).Select(k => k.Index)], c.Prominence, c.Place.Metres))],
+                MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
-            var truncated = ranked.Count > question.Limit || (capped && ranked.Count == candidates.Count);
+            var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
             return new SearchAnswer(
                 snapshot.Revision, await Coverage(snapshot, question), truncated,
                 [.. ranked.Take(question.Limit).Select(r => candidates[Guid.Parse(r.Id)].Place)]);
         }, cancellationToken);
     }
 
-    /// <summary>The well-known places that a part of the text names: `Example Books Trafalgar Square`.</summary>
-    private async Task<List<Landmark>> Landmarks(CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked)
+    /// <summary>What the search keys of a text are the name of.</summary>
+    private Kind Named(IEnumerable<string> keys) => new(reference.Named(keys), reference.NamedFeatures(keys));
+
+    /// <summary>The well-known places and the districts that a part of the text names: `Example Books Trafalgar Square`.</summary>
+    private async Task<List<Landmark>> Landmarks(CatalogSnapshot snapshot, SearchQuestion question, HashSet<string> names, LandmarkRule rule)
     {
-        string[] names = [.. asked.Splits.SelectMany(s => s.Landmark).Distinct()];
-        if (names.Length == 0)
+        if (names.Count == 0)
         {
             return [];
         }
@@ -111,19 +121,22 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         string[] conditions =
         [
             "p.merged_into is null", "not p.withdrawn", .. Area(command, question, byText: true),
-            "p.search_keys @> array[n.name]", $"p.prominence >= {command.Parameter(asked.Landmarks.Prominence)}", $"p.category <> all({command.Parameter(reference.Tenants.ToArray())})",
+            "p.search_keys @> array[n.name]", $"p.category <> all({command.Parameter(reference.Tenants.ToArray())})",
+            $"(p.prominence >= {command.Parameter(rule.Prominence)} or p.category = any({command.Parameter(reference.Areas.ToArray())}))",
         ];
         command.CommandText = $"""
             select n.name, st_y(l.position::geometry), st_x(l.position::geometry)
-            from unnest({command.Parameter(names)}) n(name)
+            from unnest({command.Parameter(names.ToArray())}) n(name)
             cross join lateral (
               select p.position from catalog.place p where {string.Join(" and ", conditions)} order by p.prominence desc, p.id limit {MaxLandmarks}) l
             """;
         return await command.Rows(r => new Landmark(r.GetString(0), r.GetDouble(1), r.GetDouble(2)), snapshot.CancellationToken);
     }
 
-    private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, List<Landmark> landmarks, string[] keys, string[]? categories, string[]? features)
+    /// <returns>Whether there may be more candidates, and whether there are more that are an answer for sure.</returns>
+    private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped, bool Incomplete)> Candidates(
+        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks,
+        string[] keys, string[]? categories, string[]? features)
     {
         await using var command = snapshot.Connection.Command("");
         var conditions = new List<string> { "p.merged_into is null", "not p.withdrawn" };
@@ -146,17 +159,17 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
 
         var distance = point is null ? "null::float8" : $"st_distance(p.position, {point})";
         var columns = $"{PlaceReader.SummaryColumns}, p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)";
-        var limits = new List<int>();
-        string Select(string order, int limit, string? condition = null)
+        var limits = new List<(int Rows, bool Answers)>();
+        string Select(string order, int limit, string? condition = null, bool answers = false)
         {
-            limits.Add(limit);
+            limits.Add((limit, answers));
             return $"""
                 (select {columns}, {limits.Count - 1} from catalog.place p
                  where {string.Join(" and ", condition is null ? conditions : conditions.Append(condition))} order by {order} limit {limit})
                 """;
         }
 
-        var (named, namedFeatures) = (reference.Named(keys), reference.NamedFeatures(keys));
+        var named = Named(keys);
         if (keys.Length == 0)
         {
             // Both the nearest and the most prominent places can end up in front.
@@ -171,22 +184,11 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 ? $"{command.Parameter(n.Lookup)} <% p.search_text"
                 : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
             var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({command.Parameter(n.Text)}, p.search_text)"));
-            var kinds = new List<string>();
-            if (named.Length > 0)
-            {
-                kinds.Add($"p.category = any({command.Parameter(named)})");
-            }
-
-            if (namedFeatures.Length > 0)
-            {
-                kinds.Add(HasFeature(command, namedFeatures));
-            }
-
-            var isNamed = kinds.Count > 0 ? string.Join(" or ", kinds) : "false";
+            var isNamed = named.IsKnown ? IsOfKind(command, named) : "false";
             var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
             List<string> selects = [Select($"""
                 p.search_keys && {command.Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
-                """, MaxCandidates, $"({string.Join(" or ", matches.Concat(kinds))})")];
+                """, MaxCandidates, $"({string.Join(" or ", named.IsKnown ? matches.Append(isNamed) : matches)})")];
             // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
             var splits = asked.Splits.Select(s => (Asked: s, Name: command.Parameter(s.Name.Text), Address: command.Parameter(s.Address.Text))).ToArray();
             string HasName(TextSplit split, string similar) => split.Name.Text.Length <= Prefix
@@ -213,6 +215,27 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                     $"({string.Join(" or ", atLandmark.Select(s => $"({HasName(s.Asked, "<<%")} and ({s.Near}))"))})"));
             }
 
+            // `Pubs in Example Town`, `Example Street hotels`
+            foreach (var (where, kind) in kinds)
+            {
+                var isOfKind = IsOfKind(command, kind);
+                var around = landmarks.Where(l => where.Landmark.Contains(l.Key)).Select(l => Point(command, l.Lat, l.Lon)).ToArray();
+                if (around.Length > 0)
+                {
+                    var metres = command.Parameter(where.Metres);
+                    var ofKindNear = $"({string.Join(" or ", around.Select(p => $"st_dwithin(p.position, {p}, {metres})"))}) and {isOfKind}";
+                    selects.Add(Select("p.prominence desc, p.id", MaxOfKind, ofKindNear, answers: true));
+                    selects.Add(Select($"least({string.Join(", ", around.Select(p => $"st_distance(p.position, {p})"))}), p.id", MaxOfKind, ofKindNear, answers: true));
+                }
+
+                if (where.Address is { } address)
+                {
+                    selects.Add(Select(
+                        $"word_similarity({command.Parameter(address.Text)}, catalog.address_text(p.facts)) desc, {tie}", MaxOfKind,
+                        $"{command.Parameter(address.Lookup)} <% catalog.address_text(p.facts) and {isOfKind}"));
+                }
+            }
+
             command.CommandText = string.Join(" union all ", selects);
         }
 
@@ -229,12 +252,20 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             candidates.TryAdd(place.Id, new(
                 place with { Metres = reader.IsDBNull(PlaceReader.Columns + 2) ? null : Math.Round(reader.GetDouble(PlaceReader.Columns + 2), 1) },
                 reader.GetFieldValue<string[]>(PlaceReader.Columns), reader.GetString(PlaceReader.Columns + 3),
-                named.Contains(place.Category) || place.Features.Any(f => namedFeatures.Contains(f.Key)),
+                named.Has(place),
                 reader.GetFloat(PlaceReader.Columns + 1)));
         }
 
-        return (candidates, rows.Zip(limits).Any(r => r.First >= r.Second));
+        bool[] full = [.. rows.Zip(limits, (r, limit) => r >= limit.Rows)];
+        return (candidates, full.Contains(true), full.Zip(limits).Any(f => f.First && f.Second.Answers));
     }
+
+    private static string IsOfKind(NpgsqlCommand command, Kind kind) => (kind.Categories, kind.Features) switch
+    {
+        ({ Length: > 0 }, { Length: > 0 }) => $"(p.category = any({command.Parameter(kind.Categories)}) or {HasFeature(command, kind.Features)})",
+        ({ Length: > 0 }, _) => $"p.category = any({command.Parameter(kind.Categories)})",
+        _ => HasFeature(command, kind.Features),
+    };
 
     /// <summary>Whether a place has one of the features, as the index of them compares it.</summary>
     private static string HasFeature(NpgsqlCommand command, string[] features) =>
@@ -309,6 +340,14 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         return parts is [>= -180 and var west, >= -90 and var south, <= 180 and var east, <= 90 and var north] && west < east && south < north
             ? (west, south, east, north)
             : throw ProblemException.Invalid("'bbox' must be west,south,east,north in degrees, such as 16.3,48.1,16.5,48.3.");
+    }
+
+    /// <summary>The categories and features that a text is the name of.</summary>
+    private sealed record Kind(string[] Categories, string[] Features)
+    {
+        public bool IsKnown => Categories.Length > 0 || Features.Length > 0;
+
+        public bool Has(PlaceSummary place) => Categories.Contains(place.Category) || place.Features.Any(f => Features.Contains(f.Key));
     }
 
     private sealed record Candidate(PlaceSummary Place, string[] Keys, string Address, bool Named, double Prominence);
