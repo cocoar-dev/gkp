@@ -27,7 +27,7 @@ internal static class HealthEndpoints
                 row =>
                 {
                     var retrieved = row.GetFieldValue<DateTimeOffset>(3);
-                    var age = (int)(clock.GetUtcNow() - retrieved).TotalDays;
+                    var age = clock.DaysSince(retrieved);
                     return new { source = row.GetString(0), region = row.GetString(1), release = row.GetString(2), retrievedAt = retrieved, ageDays = age, overdue = age > settings.MaxAgeDays };
                 }, s.CancellationToken), cancellationToken);
             return new { status = sets.Any(s => s.overdue) ? "overdue" : "current", sets };

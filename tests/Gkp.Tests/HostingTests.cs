@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Gkp.Platform.Hosting;
+using Gkp.Platform.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -133,6 +134,17 @@ public sealed class HostingTests(DatabaseServer server)
         await using var host = new PlatformHost("Host=localhost") { Auth = new() { Authority = authority, Audience = audience } };
         Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => host.Server).Message);
     }
+
+    [Theory]
+    [InlineData("https://catalog.example/mcp", true)]
+    [InlineData("https://example.org/catalog/mcp", true)]
+    [InlineData("http://localhost:5180/mcp", true)]
+    [InlineData("http://catalog.example/mcp", false)]
+    [InlineData("https://catalog.example/", false)]
+    [InlineData("https://catalog.example/mcp?a=b", false)]
+    [InlineData("/mcp", false)]
+    [InlineData("", false)]
+    public void The_address_for_agents_is_the_one_they_use(string address, bool valid) => Assert.Equal(valid, new AgentSettings { Address = address }.HasValidAddress);
 
     [Theory]
     [InlineData("127.0.0.1", "localhost:5180", "1", 503)]

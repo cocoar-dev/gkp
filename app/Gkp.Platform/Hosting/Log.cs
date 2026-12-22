@@ -18,6 +18,8 @@ internal static class Log
         ["Microsoft.Hosting.Lifetime"] = LogEventLevel.Information,
         // Its failures name the identity provider and quote from tokens.
         ["Microsoft.AspNetCore.Authentication"] = LevelAlias.Off,
+        // It would name what an agent sends, which says what somebody looked for.
+        ["ModelContextProtocol"] = LevelAlias.Off,
         ["System"] = LogEventLevel.Warning,
     };
 

@@ -21,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.Client;
 using Npgsql;
 using Serilog.Core;
 using Serilog.Events;
@@ -99,7 +100,7 @@ public class PlatformHost(string connection, string environment = "Production") 
         {
             services.RemoveAll<ILogEventSink>().AddSingleton<ILogEventSink>(Log);
             services.AddSingleton<TimeProvider>(Clock);
-            services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
+            services.ConfigureAll<JwtBearerOptions>(o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
             Configure(services);
         });
     }
@@ -123,6 +124,12 @@ public class PlatformHost(string connection, string environment = "Production") 
         client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         return client;
     }
+
+    /// <summary>What an agent connects with.</summary>
+    /// <param name="version">Of the protocol. The newest one if missing.</param>
+    public async Task<McpClient> Agent(HttpClient client, string? version = null) => await McpClient.CreateAsync(
+        new HttpClientTransport(new() { Endpoint = new("https://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client),
+        new() { ProtocolVersion = version });
 
     public static string Token(
         string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,
@@ -208,7 +215,7 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
         {
             var batch = await change.Connection.Scalar<long>("""
                 insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_by, record_count, status, published_revision)
-                values ((select coalesce(max(intake_id), 0) + 1 from catalog.batch), $1, 'r1', $2, st_makeenvelope($3, $4, $5, $6, 4326), now(), 'test', $7, 'published', $8)
+                values (nextval(pg_get_serial_sequence('intake.batch', 'id')), $1, 'r1', $2, st_makeenvelope($3, $4, $5, $6, 4326), now(), 'test', $7, 'published', $8)
                 returning id
                 """, default, source, region, bounds[0], bounds[1], bounds[2], bounds[3], records.Length, change.Revision);
             foreach (var (id, place, claims) in records)

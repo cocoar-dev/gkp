@@ -30,10 +30,8 @@ internal static class CatalogEndpoints
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();
 
         read.MapGet("/reference", (Reference reference, CatalogReader catalog, CancellationToken cancellationToken) =>
-            catalog.Read(async s => new ReferenceAnswer(reference.Groups, reference.Categories, reference.Features, [PlaceReader.Editorial, .. await s.Connection.Query(
-                "select key, name, license, license_url, attribution from catalog.source order by key",
-                row => new SourceInfo(row.GetString(0), row.GetString(1), row.GetString(2), row.Optional<string>(3), row.Optional<string>(4)),
-                s.CancellationToken)], Attributes.All, await s.Regions(supplements: false)), cancellationToken));
+            catalog.Read(async s => new ReferenceAnswer(
+                reference.Groups, reference.Categories, reference.Features, await s.Sources(), Attributes.All, await s.Regions(supplements: false)), cancellationToken));
 
         read.MapGet("/places", (PlaceSearch search, string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox,
             int? limit, bool? includeClosed, CancellationToken cancellationToken) =>

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Gkp.Platform.Agents;
 using Gkp.Platform.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -14,6 +15,9 @@ internal static class IdentitySetup
     public const string Bearer = JwtBearerDefaults.AuthenticationScheme;
     public const string Cookie = "cookie";
     public const string Provider = "oidc";
+
+    /// <summary>Bearer tokens at the endpoint for agents, which may have been issued for its address alone.</summary>
+    private const string Agent = "agent";
 
     /// <summary>Chooses between bearer token and session.</summary>
     private const string Any = "any";
@@ -37,6 +41,16 @@ internal static class IdentitySetup
             authorization.AddPolicy(permission, p => p.RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, permission)));
         }
 
+        authorization.AddPolicy(AgentSignIn.Policy, p =>
+        {
+            p.RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, Permissions.Read));
+            if (settings.HasProvider)
+            {
+                // Never the session: a browser sends it along with requests that other sites cause.
+                p.AddAuthenticationSchemes(Agent);
+            }
+        });
+
         // An endpoint that names no permission needs one nevertheless.
         authorization.SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser().RequireAssertion(c => permissions.Has(c.User, Permissions.Read)).Build());
@@ -50,7 +64,12 @@ internal static class IdentitySetup
 
         var authentication = builder.Services.AddAuthentication(Any)
             .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) ? Cookie : Bearer)
-            .AddJwtBearer(Bearer, o => AcceptTokens(o, settings));
+            .AddJwtBearer(Bearer, o => AcceptTokens(o, settings.Authority, settings.Audience))
+            .AddJwtBearer(Agent, o =>
+            {
+                AcceptTokens(o, settings.Authority, settings.Audience, settings.Agents.Address);
+                o.Events = AgentSignIn.Answers(settings);
+            });
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
@@ -117,13 +136,13 @@ internal static class IdentitySetup
     private static bool HasToken(HttpContext http) =>
         http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
 
-    private static void AcceptTokens(JwtBearerOptions options, AuthSettings settings)
+    private static void AcceptTokens(JwtBearerOptions options, string? authority, params string?[] audiences)
     {
-        options.Authority = settings.Authority;
+        options.Authority = authority;
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new()
         {
-            ValidAudience = settings.Audience,
+            ValidAudiences = audiences.OfType<string>(),
             ValidAlgorithms = Algorithms,
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "name",

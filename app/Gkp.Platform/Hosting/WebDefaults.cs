@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Gkp.Platform.Agents;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
 
@@ -7,6 +8,9 @@ namespace Gkp.Platform.Hosting;
 /// <summary>Headers and files of the user interface.</summary>
 internal static partial class WebDefaults
 {
+    /// <summary>What belongs to the service and not to the user interface.</summary>
+    private static readonly string[] Service = ["/api", "/auth", "/health", AgentEndpoint.Path, "/.well-known"];
+
     public static void UseSecurityHeaders(this WebApplication app, MapSettings map)
     {
         var tiles = TileSource(map.TileUrl);
@@ -41,7 +45,7 @@ internal static partial class WebDefaults
     public static void MapUserInterface(this WebApplication app)
     {
         // Paths of the service that do not exist must not answer with the page.
-        foreach (var prefix in new[] { "/api", "/auth", "/health" })
+        foreach (var prefix in Service)
         {
             app.Map(prefix + "/{**path}", IResult () => throw ProblemException.NotFound("There is no such address.")).AllowAnonymous().ExcludeFromDescription();
         }
@@ -57,8 +61,7 @@ internal static partial class WebDefaults
             context.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "no-cache",
     };
 
-    private static bool IsService(PathString path) =>
-        path.StartsWithSegments("/api") || path.StartsWithSegments("/auth") || path.StartsWithSegments("/health");
+    private static bool IsService(PathString path) => Service.Any(prefix => path.StartsWithSegments(prefix));
 
     /// <summary>The origin of the tiles for the policy. <c>{s}</c> stands for any subdomain.</summary>
     internal static string TileSource(string tileUrl)
