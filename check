@@ -23,7 +23,8 @@ ui() (
   pnpm type-check
   pnpm test
   pnpm build
-  pnpm exec playwright install chromium
+  # The cache of the browsers belongs to all projects of the computer: do not tidy it up.
+  PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
   pnpm e2e
 )
 
