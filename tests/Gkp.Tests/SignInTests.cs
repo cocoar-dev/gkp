@@ -26,7 +26,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         await server.Create(name);
         _host = new(server.Name(name))
         {
-            Settings = { ["Auth:ClientId"] = "gkp-ui", ["Auth:ClientSecret"] = "not-a-secret" },
+            Auth = new() { Authority = PlatformHost.Issuer, Audience = PlatformHost.Audience, ClientId = "gkp-ui", ClientSecret = "not-a-secret" },
             Configure = services => services.Configure<OpenIdConnectOptions>("oidc", o =>
             {
                 o.Configuration = _provider.Configuration;

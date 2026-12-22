@@ -23,12 +23,11 @@ internal static class IdentitySetup
     private static readonly string[] Algorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
     private static readonly TimeSpan Session = TimeSpan.FromHours(8);
 
-    public static void AddIdentity(this WebApplicationBuilder builder)
+    public static void AddIdentity(this WebApplicationBuilder builder, AuthSettings settings)
     {
-        var settings = builder.Configuration.GetSection("Auth").Get<AuthSettings>() ?? new();
         settings.Validate(builder.Environment);
         var permissions = new Permissions(settings);
-        builder.Services.AddSingleton(settings).AddSingleton(permissions);
+        builder.Services.AddSingleton(permissions);
         // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 

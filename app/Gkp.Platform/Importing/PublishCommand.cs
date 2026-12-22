@@ -60,7 +60,8 @@ internal static class PublishCommand
         try
         {
             var builder = Host.CreateApplicationBuilder();
-            builder.Services.AddCatalog(builder.Configuration);
+            builder.Services.AddSettings();
+            builder.Services.AddLog().AddCatalog();
             using var host = builder.Build();
             return await Publish(host.Services, source, region, force, output, stop.Token);
         }

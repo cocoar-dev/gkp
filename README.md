@@ -6,6 +6,14 @@ Geographic data management and processing platform.
 
 Needs the .NET SDK of [global.json](global.json), the Rust toolchain of [rust-toolchain.toml](rust-toolchain.toml), Node.js 22 with pnpm, and Docker for the integration tests. The commands are in [AGENTS.md](AGENTS.md).
 
+## Run
+
+The service needs PostgreSQL with PostGIS. It reads its settings from `data/configuration.json` next to it and then from the environment, for example `ConnectionStrings__Catalog`. For development, put them into `app/Gkp.Platform/data/configuration.local.json`, which Git ignores:
+
+```json
+{ "ConnectionStrings": { "Catalog": "Host=…" } }
+```
+
 ## Import
 
 An optional tool delivers places of Overture Maps and OpenStreetMap into the schema `intake`, with a role that has the rights of [importer-role.sql](database/importer-role.sql).

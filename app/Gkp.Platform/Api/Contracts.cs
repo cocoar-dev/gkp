@@ -332,4 +332,8 @@ public sealed record SourceInfo(string Key, string Name, string License, string?
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
 public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map);
 
-public sealed record MapSettings(string TileUrl, string Attribution, int MaxZoom);
+/// <summary>The section <c>Map</c> of the configuration.</summary>
+public sealed record MapSettings(
+    string TileUrl = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    string Attribution = "© OpenStreetMap contributors",
+    int MaxZoom = 19);
