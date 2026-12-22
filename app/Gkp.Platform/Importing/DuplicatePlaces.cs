@@ -66,18 +66,24 @@ internal sealed class DuplicatePlaces(CatalogChange change, CatalogEngine engine
         return _merged.Count;
     }
 
-    private Task FindPairs(long batch) =>
+    private async Task FindPairs(long batch)
+    {
         // The strips are wider than the distance. Without them each branch of a chain would be compared with all the others.
-        change.Connection.ExecuteLong("""
+        await change.Connection.ExecuteLong("""
+            create temporary table here on commit drop as
+            select p.id, p.position, p.search_keys[1] as key, floor(st_y(p.position::geometry) / 0.0005)::int as strip
+            from catalog.batch b join catalog.place p on st_intersects(p.position::geometry, b.area)
+            where b.id = $1 and p.merged_into is null and not p.withdrawn
+            """, change.CancellationToken, batch);
+        // After the first import of a region nobody has counted its places. Taken for a few, each would be compared with all.
+        await change.Connection.ExecuteLong("analyze here", change.CancellationToken);
+        await change.Connection.ExecuteLong("""
             create temporary table twin on commit drop as
-            with here as materialized (
-              select p.id, p.position, p.search_keys[1] as key, floor(st_y(p.position::geometry) / 0.0005)::int as strip
-              from catalog.batch b join catalog.place p on st_intersects(p.position::geometry, b.area)
-              where b.id = $1 and p.merged_into is null and not p.withdrawn)
             select a.id as place, b.id as other
             from here a cross join lateral (values (a.strip - 1), (a.strip), (a.strip + 1)) s (strip)
-              join here b on b.key = a.key and b.strip = s.strip and a.id < b.id and st_dwithin(a.position, b.position, $2)
-            """, change.CancellationToken, batch, DuplicateRequest.MaxMetres * Tolerance);
+              join here b on b.key = a.key and b.strip = s.strip and a.id < b.id and st_dwithin(a.position, b.position, $1)
+            """, change.CancellationToken, DuplicateRequest.MaxMetres * Tolerance);
+    }
 
     private Task<List<(Guid Place, Guid Other)>> ReadPairs() =>
         change.Connection.QueryLong(

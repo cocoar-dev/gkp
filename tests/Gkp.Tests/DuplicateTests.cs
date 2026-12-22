@@ -142,4 +142,20 @@ public sealed class DuplicateTests(Platform platform) : DeliveryTests(platform)
         Assert.Equal((0, 2), await Import(region, records, Second) is var again ? (again.Merged, again.Open) : default);
         Assert.Equal(2, (await Review(review.Record.ExternalId))!.Candidates.Count);
     }
+
+    /// <summary>Within one import nobody counts the new places. Comparing each with all of them would take minutes.</summary>
+    [Fact]
+    public async Task The_first_import_of_a_large_region_is_fast()
+    {
+        var region = NewRegion();
+        var records = Enumerable.Range(0, 20_000).Select(i => new Delivered($"{region.Name}-{i}", new
+        {
+            name = $"Example Branch {i % 200}",
+            position = region.Point((i / 100 * 50) - 5_000, (i % 100 * 70) - 3_500),
+            source_category = new[] { "arts_and_entertainment", "museum" },
+        })).ToArray();
+        var result = await Import(region, records);
+        Assert.Equal((20_000, 0), (result.Created, result.Merged));
+        Assert.True(result.Seconds < 30, $"{result.Seconds} s");
+    }
 }
