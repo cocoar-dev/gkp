@@ -13,7 +13,7 @@ export const session = reactive<Session>({
   state: 'loading',
   error: null,
   me: null,
-  reference: { groups: [], categories: [], sources: [], attributes: [] },
+  reference: { groups: [], categories: [], sources: [], attributes: [], coverage: [] },
 });
 
 export async function loadSession(): Promise<void> {

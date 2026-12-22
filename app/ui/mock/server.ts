@@ -10,6 +10,10 @@ import { type MockPlace, ambiguous, batches, editorName, enter, imported, intake
 
 let revision = 20;
 
+const regions: C.CoverageInfo[] = [
+  { source: 'overture', region: 'sample-city', release: '2026-11-19.0', records: 24, retrievedAt: '2026-12-02T06:00:00Z', bounds: [...imported] },
+];
+
 class Problem extends Error {
   constructor(
     readonly status: number,
@@ -231,7 +235,7 @@ function quality(): C.QualityAnswer {
     categories: count(profiles.map((p) => p.category)),
     operatingStatus: count(profiles.map((p) => p.operatingStatus)),
     attributes: ATTRIBUTES.map((key) => ({ key, count: profiles.filter((p) => p.facts[key]).length })),
-    coverage: [{ source: 'overture', region: 'sample-city', release: '2026-11-19.0', records: 24, retrievedAt: '2026-12-02T06:00:00Z', bounds: [...imported] }],
+    coverage: regions,
   };
 }
 
@@ -324,7 +328,7 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/me$/, (): C.MeAnswer => ({ name: editorName, permissions: ['read', 'edit', 'publish'], signIn: 'development', map: { tileUrl: '/mock-tiles/{z}/{x}/{y}.svg', attribution: 'Sample map', maxZoom: 19 } })],
-  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, sources, attributes: [...ATTRIBUTES] })],
+  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, sources, attributes: [...ATTRIBUTES], coverage: regions })],
   ['GET', /^\/places$/, ({ query }) => search(query)],
   ['POST', /^\/places$/, ({ body }) => create((body as C.CreatePlace).entries)],
   ['POST', /^\/places\/similar$/, ({ body }) => similar(body)],

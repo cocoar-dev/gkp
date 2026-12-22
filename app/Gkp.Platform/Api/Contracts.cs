@@ -314,6 +314,7 @@ public sealed record QualityAnswer(
 
 public sealed record CountItem(string Key, int Count);
 
+/// <summary>A region that was imported from a source.</summary>
 /// <param name="Bounds">West, south, east and north.</param>
 public sealed record CoverageInfo(string Source, string Region, string Release, int Records, DateTimeOffset RetrievedAt, IReadOnlyList<double> Bounds);
 
@@ -321,7 +322,8 @@ public sealed record ReferenceAnswer(
     IReadOnlyList<CategoryGroupInfo> Groups,
     IReadOnlyList<CategoryInfo> Categories,
     IReadOnlyList<SourceInfo> Sources,
-    IReadOnlyList<string> Attributes);
+    IReadOnlyList<string> Attributes,
+    IReadOnlyList<CoverageInfo> Coverage);
 
 public sealed record CategoryGroupInfo(string Key, string En, string De, string Emoji, string Color);
 
