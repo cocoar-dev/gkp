@@ -1,0 +1,424 @@
+// The HTTP contract of /api/v1, as app/Gkp.Platform/Api/Contracts.cs declares it.
+
+/** An optional value may be missing or null. */
+type Optional<T> = T | null | undefined;
+
+/** The form of a value depends on its attribute, see `attributes.ts`. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+export interface Position {
+  lat: number;
+  lon: number;
+}
+
+export interface Address {
+  street?: Optional<string>;
+  postcode?: Optional<string>;
+  locality?: Optional<string>;
+  region?: Optional<string>;
+  country?: Optional<string>;
+}
+
+export type OperatingStatus = 'unknown' | 'operational' | 'temporarily_closed' | 'permanently_closed';
+
+export interface PlaceSummary {
+  id: string;
+  name: string;
+  category: string;
+  position: Position;
+  address?: Optional<Address>;
+  operatingStatus: OperatingStatus;
+  curated: boolean;
+  conflicts: string[];
+  metres?: Optional<number>;
+}
+
+/** `unknown`: the question named no area. `none`: no source was imported there. */
+export type Coverage = 'unknown' | 'none' | 'partly' | 'covered';
+
+export interface SearchAnswer {
+  revision: number;
+  coverage: Coverage;
+  truncated: boolean;
+  items: PlaceSummary[];
+}
+
+export type Resolution = 'active' | 'redirected' | 'ambiguous' | 'withdrawn' | 'unknown_id';
+
+export interface PlaceAnswer {
+  id: string;
+  resolution: Resolution;
+  revision: number;
+  place?: Optional<PlaceProfile>;
+  candidates?: Optional<PlaceSummary[]>;
+}
+
+export interface PlaceProfile {
+  id: string;
+  revision: number;
+  name: string;
+  aliases: string[];
+  category: string;
+  position: Position;
+  timeZone?: Optional<string>;
+  address?: Optional<Address>;
+  website?: Optional<string>;
+  phone?: Optional<string>;
+  email?: Optional<string>;
+  operatingStatus: OperatingStatus;
+  openingHours?: Optional<Schedule>;
+  visitMinutes?: Optional<number>;
+  description?: Optional<string>;
+  curated: boolean;
+  conflicts: string[];
+  facts: Record<string, Fact>;
+}
+
+export type FactState = 'known' | 'conflicting';
+
+export interface Fact {
+  value: JsonValue;
+  state: FactState;
+  source: FactSource;
+  alternatives: FactAlternative[];
+}
+
+export interface FactAlternative {
+  value: JsonValue;
+  source: FactSource;
+}
+
+/** `key` is `editorial` for what a person entered. */
+export interface FactSource {
+  key: string;
+  name: string;
+  license?: Optional<string>;
+  externalId?: Optional<string>;
+  release?: Optional<string>;
+  url?: Optional<string>;
+  note?: Optional<string>;
+  observedOn?: Optional<string>;
+  pinned?: Optional<boolean>;
+  validUntil?: Optional<string>;
+  recordedBy?: Optional<string>;
+  recordedAt?: Optional<string>;
+}
+
+export interface HoursAnswer {
+  id: string;
+  revision: number;
+  known: boolean;
+  state: FactState;
+  timeZone?: Optional<string>;
+  holidaysKnown: boolean;
+  source?: Optional<FactSource>;
+  days: HoursDay[];
+}
+
+export interface HoursDay {
+  date: string;
+  status: 'open' | 'closed' | 'unknown';
+  reason: 'exception' | 'holiday' | 'weekly' | 'not_covered' | 'outside_validity';
+  intervals: HoursInterval[];
+  note?: Optional<string>;
+}
+
+export interface HoursInterval {
+  from: string;
+  until: string;
+  lastAdmission?: Optional<string>;
+  untilNextDay: boolean;
+  lastAdmissionNextDay: boolean;
+}
+
+// The value of `opening_hours`
+
+export type Weekday = 'mo' | 'tu' | 'we' | 'th' | 'fr' | 'sa' | 'su';
+
+export interface Interval {
+  from: string;
+  until: string;
+  lastAdmission?: Optional<string>;
+}
+
+/** First and last day as `MM-DD`. */
+export interface Season {
+  from: string;
+  until: string;
+}
+
+export interface WeeklyRule {
+  days: Weekday[];
+  intervals: Interval[];
+  season?: Optional<Season>;
+}
+
+export interface ScheduleException {
+  from: string;
+  until: string;
+  intervals: Interval[];
+  note?: Optional<string>;
+}
+
+export interface Schedule {
+  weekly?: WeeklyRule[];
+  exceptions?: ScheduleException[];
+  publicHolidays?: Optional<'regular' | 'closed'>;
+  validFrom?: Optional<string>;
+  validUntil?: Optional<string>;
+}
+
+// Editing
+
+export interface EntryInput {
+  attribute: string;
+  value: JsonValue;
+  pinned?: boolean;
+  validUntil?: Optional<string>;
+  origin?: Optional<EntryOrigin>;
+}
+
+export interface EntryOrigin {
+  url?: Optional<string>;
+  note?: Optional<string>;
+  observedOn?: Optional<string>;
+}
+
+export interface CreatePlace {
+  entries: EntryInput[];
+}
+
+export interface EditPlace {
+  expectedRevision: number;
+  entries?: EntryInput[];
+  retract?: string[];
+  note?: Optional<string>;
+}
+
+export interface ChangePlaceState {
+  expectedRevision: number;
+  note?: Optional<string>;
+}
+
+export interface MergePlace extends ChangePlaceState {
+  into: string;
+}
+
+export interface SimilarQuestion {
+  name: string;
+  position: Position;
+  category?: Optional<string>;
+  address?: Optional<Address>;
+  website?: Optional<string>;
+  phone?: Optional<string>;
+}
+
+export interface SimilarPlace {
+  place: PlaceSummary;
+  evidence: Evidence;
+}
+
+export interface Evidence {
+  verdict: string;
+  metres: number;
+  name: number;
+  reasons: string[];
+}
+
+// Inspection
+
+export interface PlaceSources {
+  entries: EntryInfo[];
+  records: RecordInfo[];
+  merged: PlaceSummary[];
+}
+
+export interface EntryInfo {
+  id: string;
+  placeId: string;
+  attribute: string;
+  value: JsonValue;
+  source: FactSource;
+  recordedRevision: number;
+  retractedBy?: Optional<string>;
+  retractedRevision?: Optional<number>;
+}
+
+export interface RecordInfo {
+  id: number;
+  placeId?: Optional<string>;
+  source: string;
+  sourceName: string;
+  externalId: string;
+  release: string;
+  region: string;
+  confidence?: Optional<number>;
+  claims: Record<string, JsonValue>;
+  linkKind?: Optional<'created' | 'matched' | 'manual'>;
+  linkedBy?: Optional<string>;
+  evidence?: Optional<Evidence[]>;
+  missing: boolean;
+}
+
+export interface HistoryItem {
+  revision: number;
+  at: string;
+  actor: string;
+  action: string;
+  note?: Optional<string>;
+  changes: HistoryChange[];
+}
+
+export interface HistoryChange {
+  attribute: string;
+  before?: JsonValue;
+  after?: JsonValue;
+}
+
+// Imports
+
+export interface IntakeInfo {
+  id: number;
+  source: string;
+  release: string;
+  region: string;
+  tool: string;
+  retrievedAt: string;
+  complete: boolean;
+  records?: Optional<number>;
+}
+
+export type BatchStatus = 'checked' | 'blocked' | 'publishing' | 'published' | 'rejected';
+
+export interface BatchInfo {
+  id: number;
+  source: string;
+  release: string;
+  region: string;
+  retrievedAt: string;
+  sealedAt: string;
+  sealedBy: string;
+  records: number;
+  status: BatchStatus;
+  findings: Finding[];
+  result?: Optional<BatchResult>;
+  decidedBy?: Optional<string>;
+  publishedRevision?: Optional<number>;
+  failure?: Optional<string>;
+}
+
+export interface Finding {
+  code: string;
+  severity: 'info' | 'warning' | 'blocking';
+  count: number;
+  detail?: Optional<string>;
+}
+
+export interface BatchResult {
+  created: number;
+  matched: number;
+  changed: number;
+  unchanged: number;
+  open: number;
+  missing: number;
+  placesChanged: number;
+  seconds: number;
+}
+
+export interface ReviewInfo {
+  id: number;
+  kind: 'match' | 'continuity';
+  record: RecordInfo;
+  proposed?: Optional<Record<string, JsonValue>>;
+  place?: Optional<PlaceSummary>;
+  candidates: SimilarPlace[];
+}
+
+export interface ReviewList {
+  open: number;
+  items: ReviewInfo[];
+}
+
+export interface DecideReview {
+  decision: 'link' | 'create' | 'keep' | 'dismiss';
+  placeId?: Optional<string>;
+  note?: Optional<string>;
+}
+
+// Overview
+
+export interface QualityAnswer {
+  revision: number;
+  places: number;
+  curated: number;
+  withdrawn: number;
+  merged: number;
+  withConflicts: number;
+  openReviews: number;
+  categories: CountItem[];
+  operatingStatus: CountItem[];
+  attributes: CountItem[];
+  coverage: CoverageInfo[];
+}
+
+export interface CountItem {
+  key: string;
+  count: number;
+}
+
+export interface CoverageInfo {
+  source: string;
+  region: string;
+  release: string;
+  records: number;
+  retrievedAt: string;
+  /** West, south, east and north. */
+  bounds: [number, number, number, number];
+}
+
+export interface ReferenceAnswer {
+  groups: CategoryGroupInfo[];
+  categories: CategoryInfo[];
+  sources: SourceInfo[];
+  attributes: string[];
+}
+
+export interface CategoryGroupInfo {
+  key: string;
+  en: string;
+  de: string;
+  emoji: string;
+  color: string;
+}
+
+export interface CategoryInfo {
+  key: string;
+  group: string;
+  weight: number;
+  en: string;
+  de: string;
+  emoji: string;
+}
+
+export interface SourceInfo {
+  key: string;
+  name: string;
+  license: string;
+  licenseUrl?: Optional<string>;
+  attribution?: Optional<string>;
+}
+
+export type Permission = 'read' | 'edit' | 'publish';
+
+export interface MeAnswer {
+  name: string;
+  permissions: Permission[];
+  signIn: 'development' | 'oidc';
+  map: MapSettings;
+}
+
+export interface MapSettings {
+  tileUrl: string;
+  attribution: string;
+  maxZoom: number;
+}
