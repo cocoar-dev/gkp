@@ -25,10 +25,14 @@ function change(part: Partial<SearchState>): void {
 
 const text = ref(state.value.q);
 let typing: ReturnType<typeof setTimeout> | undefined;
-watch(text, (q) => {
+/** A new text asks for a place, wherever it is. */
+function ask(): void {
   clearTimeout(typing);
-  // A new text asks for a place, wherever it is.
-  typing = setTimeout(() => q.trim() !== state.value.q && change({ q, area: null }), 250);
+  if (text.value.trim() !== state.value.q) change({ q: text.value, area: null });
+}
+watch(text, () => {
+  clearTimeout(typing);
+  typing = setTimeout(ask, 250);
 });
 watch(() => state.value.q, (q) => {
   if (q !== text.value.trim()) text.value = q;
@@ -71,7 +75,7 @@ onMounted(async () => {
 
 <template>
   <div ref="panel" class="results">
-    <form class="question" role="search" @submit.prevent="change({ q: text })">
+    <form class="question" role="search" @submit.prevent="ask">
       <CoarTextInput v-model="text" :placeholder="t('search.placeholder')" clearable />
       <CategoryFilter :selected="state.categories" :features="state.features" :include-closed="state.includeClosed" @change="change" />
       <CoarProgressBar v-if="results.loading" class="loading" indeterminate size="s" :label="t('coar.ui.button.loading')" />
