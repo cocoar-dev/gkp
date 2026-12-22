@@ -122,7 +122,6 @@ internal static class IdentitySetup
     private static void AcceptTokens(JwtBearerOptions options, AuthSettings settings)
     {
         options.Authority = settings.Authority;
-        options.RequireHttpsMetadata = !settings.AllowHttpAuthority;
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new()
         {
@@ -163,7 +162,6 @@ internal static class IdentitySetup
     private static void SignIn(OpenIdConnectOptions options, AuthSettings settings)
     {
         options.Authority = settings.Authority;
-        options.RequireHttpsMetadata = !settings.AllowHttpAuthority;
         options.ClientId = settings.ClientId;
         options.ClientSecret = settings.ClientSecret;
         options.SignInScheme = Cookie;

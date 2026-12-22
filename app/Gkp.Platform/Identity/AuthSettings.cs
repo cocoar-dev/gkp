@@ -19,9 +19,6 @@ public sealed record AuthSettings
     public string PermissionClaim { get; init; } = "permission";
     public PermissionValues Permissions { get; init; } = new();
 
-    /// <summary>Allows an authority without TLS. Only for tests in a network of their own.</summary>
-    public bool AllowHttpAuthority { get; init; }
-
     /// <summary>Refuses to start rather than to run without protection.</summary>
     public void Validate(IHostEnvironment environment)
     {
@@ -35,7 +32,7 @@ public sealed record AuthSettings
             return;
         }
 
-        if (!Uri.TryCreate(Authority, UriKind.Absolute, out var authority) || (authority.Scheme != Uri.UriSchemeHttps && !AllowHttpAuthority))
+        if (!Uri.TryCreate(Authority, UriKind.Absolute, out var authority) || authority.Scheme != Uri.UriSchemeHttps)
         {
             throw new InvalidOperationException("Auth:Authority must be an address that starts with https://.");
         }

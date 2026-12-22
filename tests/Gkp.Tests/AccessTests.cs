@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Gkp.Platform.Api;
 using Gkp.Platform.Hosting;
 using Gkp.Platform.Identity;
@@ -103,6 +104,15 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         {
             await Fails(await Reader.GetAsync(path), HttpStatusCode.NotFound, "not_found");
         }
+    }
+
+    [Fact]
+    public async Task Describes_itself()
+    {
+        var description = JsonDocument.Parse(await Reader.GetStringAsync("/api/v1/openapi.json")).RootElement;
+        Assert.True(description.GetProperty("paths").TryGetProperty("/api/v1/places/{id}/merge", out _));
+        Assert.Contains("expectedRevision",
+            description.GetProperty("components").GetProperty("schemas").GetProperty("MergePlace").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
     }
 
     [Fact]
