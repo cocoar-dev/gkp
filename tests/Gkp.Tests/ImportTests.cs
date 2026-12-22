@@ -15,6 +15,29 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         [.. Enumerable.Range(0, count).Select(i => new Delivered($"{region.Name}-{prefix}{i}", Claims(region, $"Sample {prefix} {i * 7919}", i * 40)))];
 
     [Fact]
+    public async Task A_pub_is_told_from_a_bar_and_found_by_its_kind()
+    {
+        var region = NewRegion();
+        Delivered Place(int nr, string name, params string[] kinds) =>
+            new($"{region.Name}-{nr}", new { name, position = region.Point(nr * 200), source_category = new[] { "food_and_drink" }.Concat(kinds) });
+        await Import(region,
+        [
+            Place(1, "Zum Anker", "alcoholic_beverage_venue", "bar", "pub", "irish_pub"),
+            Place(2, "Krone und Kanne", "casual_eatery", "gastropub"),
+            Place(3, "Luna", "alcoholic_beverage_venue", "bar", "cocktail_bar"),
+        ]);
+        await Import(region, [new($"{region.Name}-osm", new { name = "Alter Krug", position = region.Point(900), source_category = new[] { "amenity", "amenity=pub" } })], source: "osm");
+        async Task<IEnumerable<string>> Names(string question) =>
+            (await Get<SearchAnswer>($"places?{question}&bbox={string.Join(',', region.Area)}")).Items.Select(p => p.Name).Order();
+        foreach (var question in new[] { "q=pub", "q=kneipe", "category=pub" })
+        {
+            Assert.Equal(["Alter Krug", "Krone und Kanne", "Zum Anker"], await Names(question));
+        }
+
+        Assert.Equal(["Luna"], await Names("q=bar"));
+    }
+
+    [Fact]
     public async Task Sealing_checks_every_value_and_publishes_nothing()
     {
         var region = NewRegion();
