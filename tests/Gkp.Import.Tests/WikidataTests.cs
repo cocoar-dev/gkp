@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace Gkp.Import.Tests;
@@ -42,6 +44,43 @@ public sealed class WikidataTests
         Assert.Null(claims.Aliases);
         Assert.Null(claims.ShortDescription);
         Assert.Equal(["7 items asked for, 2 of them do not exist any more", "2 skipped without a position, 1 events, 1 without a name"], source.Report());
+    }
+
+    [Fact]
+    public async Task An_answer_that_breaks_off_is_asked_for_again()
+    {
+        const string Whole = """{ "results": { "bindings": [] } }""";
+        using var service = new Service((HttpStatusCode.OK, Whole[..20]), (HttpStatusCode.TooManyRequests, "Slow down"), (HttpStatusCode.OK, Whole));
+        using var http = new HttpClient(service);
+        Assert.Equal(Whole, await WikidataItems.AskAsync(http, "{ $items }", ["Q1", "Q2"]));
+        Assert.Equal("query={ wd:Q1 wd:Q2 }", WebUtility.UrlDecode(service.Question));
+        Assert.Equal(3, service.Asked);
+
+        using var broken = new Service((HttpStatusCode.OK, Whole[..20]));
+        using var other = new HttpClient(broken);
+        await Assert.ThrowsAsync<HttpRequestException>(() => WikidataItems.AskAsync(other, "$items", ["Q1"]));
+        Assert.Equal(4, broken.Asked);
+
+        // What is wrong with the question stays wrong.
+        using var strict = new Service((HttpStatusCode.BadRequest, ""));
+        using var last = new HttpClient(strict);
+        await Assert.ThrowsAsync<HttpRequestException>(() => WikidataItems.AskAsync(last, "$items", ["Q1"]));
+        Assert.Equal(1, strict.Asked);
+    }
+
+    /// <summary>Gives one answer after the other, and the last one from then on.</summary>
+    private sealed class Service(params (HttpStatusCode Status, string Text)[] answers) : HttpMessageHandler
+    {
+        public int Asked { get; private set; }
+
+        public string Question { get; private set; } = "";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Question = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var (status, text) = answers[Math.Min(Asked++, answers.Length - 1)];
+            return new(status) { Content = new StringContent(text), Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero) } };
+        }
     }
 
     private static IReadOnlyList<SourceRecord> Read(string language, params (string Facts, string Texts)[] items) => [.. Source(language, items).Read()];

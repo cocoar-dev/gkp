@@ -168,7 +168,7 @@ internal sealed partial class WikidataItems : ISource
         """;
 
     /// <summary>One question at a time, and as patient as the service asks for.</summary>
-    private static async Task<string> AskAsync(HttpClient http, string question, IEnumerable<string> ids)
+    internal static async Task<string> AskAsync(HttpClient http, string question, IEnumerable<string> ids)
     {
         question = question.Replace("$items", string.Join(' ', ids.Select(id => $"wd:{id}")), StringComparison.Ordinal);
         for (var attempt = 1; ; attempt++)
@@ -179,17 +179,33 @@ internal sealed partial class WikidataItems : ISource
                 Headers = { { "Accept", "application/sparql-results+json" } },
             };
             using var answer = await http.SendAsync(request);
-            if (answer.IsSuccessStatusCode)
+            var text = answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : null;
+            if (text is not null && IsComplete(text))
             {
-                return await answer.Content.ReadAsStringAsync();
+                return text;
             }
 
-            if (attempt == 4 || answer.StatusCode is not (HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError))
+            if (attempt == 4 || answer.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError))
             {
-                throw new HttpRequestException($"Wikidata answered with {(int)answer.StatusCode}.");
+                throw new HttpRequestException(
+                    text is null ? $"Wikidata answered with {(int)answer.StatusCode}." : "Wikidata broke off its answer several times.");
             }
 
             await Task.Delay(answer.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(10 * attempt));
+        }
+    }
+
+    /// <summary>Out of time the service stops in the middle of an answer that began as a success.</summary>
+    private static bool IsComplete(string json)
+    {
+        try
+        {
+            using var _ = JsonDocument.Parse(json);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
