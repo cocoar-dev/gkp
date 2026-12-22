@@ -179,7 +179,10 @@ internal sealed partial class WikidataItems : ISource
     internal static Task<string> AskAsync(HttpClient http, string question, IEnumerable<string> ids) =>
         Web.AskAsync(http, Service, new() { ["query"] = question.Replace("$items", string.Join(' ', ids.Select(id => $"wd:{id}")), StringComparison.Ordinal) });
 
-    /// <summary><c>Point(16.37 48.2)</c>, with the longitude first. Another globe stands before it.</summary>
+    /// <summary>
+    /// <c>Point(16.37 48.2)</c>, with the longitude first. Next to the prime meridian it is <c>Point(1.3E-4 51.5)</c>. Another
+    /// globe stands before it.
+    /// </summary>
     private static Position? Point(string text) =>
         WellKnownText().Match(text) is { Success: true } match
             ? new Position(
@@ -190,7 +193,7 @@ internal sealed partial class WikidataItems : ISource
     [GeneratedRegex(@"^Q\d+$")]
     private static partial Regex ItemId();
 
-    [GeneratedRegex(@"^Point\((-?[\d.]+) (-?[\d.]+)\)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Point\((-?[\d.]+(?:E-?\d+)?) (-?[\d.]+(?:E-?\d+)?)\)$", RegexOptions.IgnoreCase)]
     private static partial Regex WellKnownText();
 
     /// <param name="Articles">The number of languages in which Wikipedia has an article.</param>

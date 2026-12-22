@@ -27,6 +27,12 @@ public sealed class WikidataTests
         Assert.Equal("Muster Palace", Assert.Single(Read("en", item)).Claims.Name);
     }
 
+    [Theory]
+    [InlineData("Point(1.3E-4 51.5)", 51.5, 0.00013)]
+    [InlineData("Point(-4.0E-5 -2.5E-4)", -0.00025, -0.00004)]
+    public void Next_to_the_prime_meridian_a_position_is_written_with_an_exponent(string at, double lat, double lon) =>
+        Assert.Equal(new Position(lat, lon), Assert.Single(Read("en", Item("Q1", new { articles = 1, websites = 0, at }, ("name", "en", "Place")))).Claims.Position);
+
     [Fact]
     public void Only_what_stands_somewhere_is_a_place()
     {
