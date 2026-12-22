@@ -22,7 +22,8 @@ public sealed class OpeningHours(CatalogReader catalog, PlaceReader places, Cata
         var first = from ?? PlaceTime.Today(place.TimeZone!, clock.GetUtcNow());
         var last = until ?? (first <= DateOnly.MaxValue.AddDays(-DefaultDays) ? first.AddDays(DefaultDays - 1) : first);
         // Nobody maintains a holiday calendar yet, and the engine reports that as unknown.
-        var hours = engine.Hours(new(fact?.Value ?? NoSchedule, Iso(first), Iso(last), Holidays: null));
+        var hours = engine.Hours(new(fact?.Value ?? NoSchedule, Iso(first), Iso(last), Holidays: null,
+            place.Facts.GetValueOrDefault(Attributes.OperatingStatus)?.Value.GetString()));
         return new(place.Id, answer.Revision, fact is not null, fact?.State ?? FactState.Known, place.TimeZone, hours.HolidaysKnown, fact?.Source,
             [.. hours.Days.Select(d => new Api.HoursDay(DateOnly.ParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), d.Status, d.Reason,
                 [.. d.Intervals.Select(i => new Api.HoursInterval(i.From, i.Until, i.LastAdmission, i.UntilNextDay, i.LastAdmissionNextDay))], d.Note))]);

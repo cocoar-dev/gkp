@@ -144,7 +144,10 @@ public sealed record HoursAnswer(
     IReadOnlyList<HoursDay> Days);
 
 /// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>.</param>
-/// <param name="Reason"><c>exception</c>, <c>holiday</c>, <c>weekly</c>, <c>not_covered</c> or <c>outside_validity</c>.</param>
+/// <param name="Reason">
+/// <c>exception</c>, <c>holiday</c>, <c>weekly</c>, <c>not_covered</c>, <c>outside_validity</c>, <c>permanently_closed</c>
+/// or <c>temporarily_closed</c>, which is <c>unknown</c>: nobody knows on which day the place opens again.
+/// </param>
 public sealed record HoursDay(DateOnly Date, string Status, string Reason, IReadOnlyList<HoursInterval> Intervals, string? Note);
 
 /// <summary>Local times as <c>HH:mm</c>; <c>24:00</c> is midnight at the end of the day.</summary>

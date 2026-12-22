@@ -6,6 +6,7 @@ pub const MAX_DAYS: i64 = 400;
 const MAX_RULES: usize = 100;
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Request {
     pub schedule: Schedule,
     pub from: String,
@@ -13,6 +14,17 @@ pub struct Request {
     /// Public holidays at the place in the period. `null` when the host does not know them.
     #[serde(default)]
     pub holidays: Option<Vec<String>>,
+    /// Whether the place is in business. A closed one has no hours, whatever its schedule says.
+    #[serde(default)]
+    pub operating_status: Option<OperatingStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatingStatus {
+    Operational,
+    TemporarilyClosed,
+    PermanentlyClosed,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -123,6 +135,8 @@ pub enum Reason {
     Weekly,
     NotCovered,
     OutsideValidity,
+    TemporarilyClosed,
+    PermanentlyClosed,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -145,7 +159,18 @@ pub fn evaluate(request: &Request) -> Result<Response, String> {
         Some(days) => Some(days.iter().map(|d| parse_date(d)).collect::<Result<Vec<_>, _>>()?),
         None => None,
     };
-    let days = (from..=until).map(|day| schedule.day(day, holidays.as_deref().unwrap_or(&[]))).collect();
+    let without_hours = match request.operating_status {
+        Some(OperatingStatus::PermanentlyClosed) => Some((Status::Closed, Reason::PermanentlyClosed)),
+        // Nobody knows on which day it opens again.
+        Some(OperatingStatus::TemporarilyClosed) => Some((Status::Unknown, Reason::TemporarilyClosed)),
+        Some(OperatingStatus::Operational) | None => None,
+    };
+    let days = (from..=until)
+        .map(|day| match without_hours {
+            Some((status, reason)) => Day { date: iso(day), status, reason, intervals: vec![], note: None },
+            None => schedule.day(day, holidays.as_deref().unwrap_or(&[])),
+        })
+        .collect();
     Ok(Response { holidays_known: holidays.is_some(), days })
 }
 
@@ -186,9 +211,9 @@ impl<'a> Checked<'a> {
     }
 
     fn day(&self, day: i64, holidays: &[i64]) -> Day {
-        let (year, month, dom) = civil(day);
+        let (_, month, dom) = civil(day);
         let answer = |status, reason, intervals: &[Interval], note: Option<String>| Day {
-            date: format!("{year:04}-{month:02}-{dom:02}"),
+            date: iso(day),
             status,
             reason,
             intervals: intervals.iter().map(on_day).collect(),
@@ -316,6 +341,11 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719_468
 }
 
+fn iso(day: i64) -> String {
+    let (year, month, dom) = civil(day);
+    format!("{year:04}-{month:02}-{dom:02}")
+}
+
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -359,6 +389,21 @@ mod tests {
 
     fn day(schedule: Value, date: &str, holidays: Value) -> Day {
         evaluate_json(schedule, date, date, holidays).unwrap().days.remove(0)
+    }
+
+    #[test]
+    fn a_closed_place_has_no_hours() {
+        let on_wednesday = |operating_status: Value| {
+            let request =
+                json!({ "schedule": museum(), "from": "2026-12-23", "until": "2026-12-23", "operatingStatus": operating_status });
+            let day = evaluate(&serde_json::from_value(request).unwrap()).unwrap().days.remove(0);
+            assert_eq!(day.date, "2026-12-23");
+            (day.status, day.reason, day.intervals.len())
+        };
+        assert_eq!(on_wednesday(json!("operational")), (Status::Open, Reason::Weekly, 1));
+        assert_eq!(on_wednesday(Value::Null), (Status::Open, Reason::Weekly, 1));
+        assert_eq!(on_wednesday(json!("permanently_closed")), (Status::Closed, Reason::PermanentlyClosed, 0));
+        assert_eq!(on_wednesday(json!("temporarily_closed")), (Status::Unknown, Reason::TemporarilyClosed, 0));
     }
 
     #[test]

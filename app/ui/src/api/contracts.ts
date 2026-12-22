@@ -118,7 +118,7 @@ export interface HoursAnswer {
 export interface HoursDay {
   date: string;
   status: 'open' | 'closed' | 'unknown';
-  reason: 'exception' | 'holiday' | 'weekly' | 'not_covered' | 'outside_validity';
+  reason: 'exception' | 'holiday' | 'weekly' | 'not_covered' | 'outside_validity' | 'temporarily_closed' | 'permanently_closed';
   intervals: HoursInterval[];
   note?: Optional<string>;
 }

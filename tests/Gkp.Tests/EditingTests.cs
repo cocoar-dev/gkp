@@ -36,6 +36,24 @@ public sealed class EditingTests(Platform platform) : PlatformTests(platform)
     }
 
     [Fact]
+    public async Task A_closed_place_is_never_open()
+    {
+        var place = await Create("Closed", more:
+            Entry("opening_hours", new { weekly = new[] { new { days = new[] { "tu" }, intervals = new[] { new { from = "10:00", until = "18:00" } } } } }));
+        async Task<(string, string)> Tuesday()
+        {
+            var day = (await Get<HoursAnswer>($"places/{place.Id}/hours?from=2026-12-22&until=2026-12-22")).Days.Single();
+            return (day.Status, day.Reason);
+        }
+
+        Assert.Equal(("open", "weekly"), await Tuesday());
+        place = await Edit(place, Entry("operating_status", "temporarily_closed"));
+        Assert.Equal(("unknown", "temporarily_closed"), await Tuesday());
+        await Edit(place, Entry("operating_status", "permanently_closed"));
+        Assert.Equal(("closed", "permanently_closed"), await Tuesday());
+    }
+
+    [Fact]
     public async Task Hours_nobody_knows_are_unknown()
     {
         var place = await Create("No hours");

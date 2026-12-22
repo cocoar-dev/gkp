@@ -74,7 +74,7 @@ public sealed record FactOrigin(string? Entry, string? Record);
 
 public sealed record FactClaim(JsonElement Value, FactOrigin Origin);
 
-public sealed record HoursRequest(JsonElement Schedule, string From, string Until, IReadOnlyList<string>? Holidays);
+public sealed record HoursRequest(JsonElement Schedule, string From, string Until, IReadOnlyList<string>? Holidays, string? OperatingStatus = null);
 
 public sealed record HoursAnswer(bool HolidaysKnown, IReadOnlyList<HoursDay> Days);
 

@@ -140,6 +140,10 @@ function hours(id: string, from: string, until: string): C.HoursAnswer {
   const schedule = place.openingHours;
   const days: C.HoursDay[] = [];
   for (let date = from; date <= until; date = addDays(date, 1)) {
+    if (place.operatingStatus === 'permanently_closed' || place.operatingStatus === 'temporarily_closed') {
+      days.push({ date, status: place.operatingStatus === 'permanently_closed' ? 'closed' : 'unknown', reason: place.operatingStatus, intervals: [] });
+      continue;
+    }
     const weekday = (['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'] as const)[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
     const exception = schedule?.exceptions?.findLast((e) => e.from <= date && date <= e.until);
     const rule = exception ?? schedule?.weekly?.findLast((w) => w.days.includes(weekday));
