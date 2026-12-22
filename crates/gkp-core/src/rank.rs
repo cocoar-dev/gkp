@@ -1,16 +1,28 @@
 //! Orders the candidates of a search. The host selects them from its index, whatever that is.
+use crate::geo::{Position, distance};
 use crate::text::{fold, similarity, tells_apart, transliterate, word_weight, written_out};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Request {
     /// Every key of the query text, see [`crate::text::keys`]. Empty when only the area matters.
     pub query: Vec<String>,
+    /// The landmarks that a part of the query names, see [`crate::text::Split`].
+    #[serde(default)]
+    pub landmarks: Vec<Landmark>,
     pub candidates: Vec<Candidate>,
     pub limit: usize,
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Landmark {
+    /// The part of the query.
+    pub key: String,
+    #[serde(flatten)]
+    pub position: Position,
+}
+
+#[derive(Debug, Default, Deserialize)]
 pub struct Candidate {
     pub id: String,
     pub keys: Vec<String>,
@@ -20,6 +32,8 @@ pub struct Candidate {
     /// Street, postcode and town as the place has them. They tell apart what has the same name.
     #[serde(default)]
     pub address: String,
+    #[serde(default)]
+    pub position: Option<Position>,
     /// The query is the name of its category: every museum is an answer to `museum`.
     #[serde(default)]
     pub named: bool,
@@ -51,6 +65,12 @@ const MEANT: f64 = 0.6;
 /// What a word in the address counts, compared with one in the name.
 const ADDRESS: f64 = 0.9;
 
+/// Up to here a place is at a landmark, in metres: a walk of a quarter of an hour.
+pub const NEARBY: f64 = 1000.0;
+
+/// What a word of a landmark counts less at the end of that walk. The nearest branch is the one that is meant.
+const WALK: f64 = 0.2;
+
 /// What another name counts, compared with the own one: it may be a former one, or that of the district. Little enough
 /// that the palace still comes before the station of the same name.
 const OTHER_NAME: f64 = 0.985;
@@ -60,7 +80,7 @@ pub fn rank(request: &Request) -> Response {
         .candidates
         .iter()
         .filter_map(|c| {
-            let text = match text_score(&request.query, c) {
+            let text = match text_score(request, c) {
                 // One that is also called so is the better answer: the opera to `opera`, and not every theatre.
                 name if c.named => name.max(0.9 + 0.09 * name),
                 name => name,
@@ -86,12 +106,13 @@ pub fn rank(request: &Request) -> Response {
     Response { items: items.into_iter().map(|(ranked, _)| ranked).collect() }
 }
 
-fn text_score(queries: &[String], candidate: &Candidate) -> f64 {
+fn text_score(request: &Request, candidate: &Candidate) -> f64 {
     // Most queries are one word, and an address never answers them.
-    let address = if queries.iter().any(|q| q.contains(' ')) { address_words(&candidate.address) } else { vec![] };
+    let address = if request.query.iter().any(|q| q.contains(' ')) { address_words(&candidate.address) } else { vec![] };
+    let place = Whereabouts { address, landmarks: landmark_words(&request.landmarks, candidate.position) };
     let own = [fold(&candidate.name), transliterate(&candidate.name)];
     let scores = candidate.keys.iter().map(|key| {
-        let score = queries.iter().map(|q| compare(q, key, &address)).fold(0.0, f64::max);
+        let score = request.query.iter().map(|q| compare(q, key, &place)).fold(0.0, f64::max);
         if candidate.name.is_empty() || own.contains(key) { score } else { OTHER_NAME * score }
     });
     scores.fold(0.0, f64::max)
@@ -108,6 +129,12 @@ fn address_words(address: &str) -> Vec<String> {
     words.sort_unstable();
     words.dedup();
     words
+}
+
+/// The words of the landmarks nearby, each with what it counts.
+fn landmark_words(landmarks: &[Landmark], position: Option<Position>) -> Vec<(&str, f64)> {
+    let nearby = landmarks.iter().filter_map(|l| Some((l, distance(position?, l.position)))).filter(|(_, m)| *m <= NEARBY);
+    nearby.flat_map(|(l, metres)| l.key.split(' ').map(move |word| (word, 1.0 - WALK * metres / NEARBY))).collect()
 }
 
 /// How well one of the words is the asked one, from 0 to 1.
@@ -138,7 +165,22 @@ struct Asked {
     in_address: f64,
 }
 
-fn compare(query: &str, key: &str, address: &[String]) -> f64 {
+/// What says where a place is.
+struct Whereabouts<'a> {
+    address: Vec<String>,
+    landmarks: Vec<(&'a str, f64)>,
+}
+
+impl Whereabouts<'_> {
+    /// How well a word of the query is one of them. A landmark counts more, because the query has the whole name of it: an
+    /// address may share one word by chance, such as `Example Bridge Road`.
+    fn has(&self, word: &str, last: bool) -> f64 {
+        let landmark = self.landmarks.iter().filter(|(w, _)| *w == word).map(|(_, counts)| *counts).fold(0.0, f64::max);
+        landmark.max(ADDRESS * best(written_out(word), last, self.address.iter().map(String::as_str)))
+    }
+}
+
+fn compare(query: &str, key: &str, place: &Whereabouts) -> f64 {
     if query == key {
         return 1.0;
     }
@@ -154,11 +196,11 @@ fn compare(query: &str, key: &str, address: &[String]) -> f64 {
             tells_apart: tells_apart(word),
             weight: word_weight(word),
             in_name: best(word, i == last, key.split(' ')),
-            in_address: ADDRESS * best(written_out(word), i == last, address.iter().map(String::as_str)),
+            in_address: place.has(word, i == last),
         })
         .collect();
-    // The name of the street has to be in the address: every other one is a `Street` too. And one word of the query has to be
-    // in the name only. Otherwise the query is about the street, and not about everything in it.
+    // The name of the street or of the landmark has to be in the address: every other one is a `Street` too. And one word of the
+    // query has to be in the name only. Otherwise the query is about the street, and not about everything in it.
     let says = |found: fn(&Asked) -> bool| asked.iter().any(|a| a.tells_apart && found(a));
     if !says(|a| a.in_address >= ADDRESS * MEANT) || !says(|a| a.in_name >= MEANT && a.in_address < ADDRESS * MEANT) {
         asked.iter_mut().for_each(|a| a.in_address = 0.0);
@@ -185,14 +227,16 @@ mod tests {
             .map(|(name, prominence, metres)| Candidate {
                 id: (*name).into(),
                 keys: to_keys(name),
-                name: String::new(),
-                address: String::new(),
-                named: false,
                 prominence: *prominence,
                 metres: *metres,
+                ..Default::default()
             })
             .collect();
-        rank(&Request { query: to_keys(query), candidates, limit: 10 }).items.into_iter().map(|r| r.id).collect()
+        rank(&Request { query: to_keys(query), candidates, limit: 10, ..Default::default() })
+            .items
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
     }
 
     #[test]
@@ -233,15 +277,13 @@ mod tests {
         let place = |id: &str, prominence, named| Candidate {
             id: id.into(),
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
-            name: String::new(),
-            address: String::new(),
             named,
             prominence,
-            metres: None,
+            ..Default::default()
         };
         let candidates =
             vec![place("Theater am Ring", 0.8, true), place("Staatsoper", 0.8, true), place("Kooperation", 0.8, false)];
-        let items = rank(&Request { query: vec!["oper".into()], candidates, limit: 10 }).items;
+        let items = rank(&Request { query: vec!["oper".into()], candidates, limit: 10, ..Default::default() }).items;
         assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["Staatsoper", "Theater am Ring"]);
     }
 
@@ -260,14 +302,16 @@ mod tests {
             .map(|(name, address)| Candidate {
                 id: format!("{name}, {address}"),
                 keys: to_keys(name),
-                name: String::new(),
                 address: (*address).into(),
-                named: false,
                 prominence: 0.5,
-                metres: None,
+                ..Default::default()
             })
             .collect();
-        rank(&Request { query: to_keys(query), candidates, limit: 10 }).items.into_iter().map(|r| r.id).collect()
+        rank(&Request { query: to_keys(query), candidates, limit: 10, ..Default::default() })
+            .items
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
     }
 
     #[test]
@@ -326,14 +370,13 @@ mod tests {
         let place = |id: &str, address: &str, prominence| Candidate {
             id: id.into(),
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
-            name: String::new(),
             address: address.into(),
-            named: false,
             prominence,
-            metres: None,
+            ..Default::default()
         };
         let candidates = vec![place("Example Street-Opera", "", 0.8), place("Muster Pharmacy", "9 Example Street", 0.3)];
-        let items = rank(&Request { query: vec!["pharmacy example street".into()], candidates, limit: 10 }).items;
+        let items =
+            rank(&Request { query: vec!["pharmacy example street".into()], candidates, limit: 10, ..Default::default() }).items;
         assert_eq!(items[0].id, "Muster Pharmacy");
     }
 
@@ -344,12 +387,12 @@ mod tests {
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
             name: id.into(),
             address: address.into(),
-            named: false,
             prominence,
-            metres: None,
+            ..Default::default()
         };
         let candidates = vec![place("Garden Court Road", "", 1.0), place("Muster", "9 Garden Court Road", 0.2)];
-        let items = rank(&Request { query: vec!["muster garden court road".into()], candidates, limit: 10 }).items;
+        let items =
+            rank(&Request { query: vec!["muster garden court road".into()], candidates, limit: 10, ..Default::default() }).items;
         assert_eq!(items[0].id, "Muster");
     }
 
@@ -359,14 +402,12 @@ mod tests {
             id: names[0].into(),
             keys: keys(&KeysRequest { texts: names.iter().map(|n| (*n).into()).collect() }).keys,
             name: names[0].into(),
-            address: String::new(),
-            named: false,
             prominence,
-            metres: None,
+            ..Default::default()
         };
         let order = |palace: f64| {
             let candidates = vec![place(&["Example Palace", "Example"], palace), place(&["Example"], 0.8)];
-            let items = rank(&Request { query: vec!["example".into()], candidates, limit: 10 }).items;
+            let items = rank(&Request { query: vec!["example".into()], candidates, limit: 10, ..Default::default() }).items;
             items.into_iter().map(|i| i.id).collect::<Vec<_>>()
         };
         assert_eq!(order(0.84), ["Example", "Example Palace"]);
@@ -378,6 +419,39 @@ mod tests {
     fn the_name_counts_more_than_the_street() {
         let places = [("Example", "20 Garden Road"), ("Example Garden", "9 High Street")];
         assert_eq!(search_in_streets("example garden", &places)[0], "Example Garden, 9 High Street");
+    }
+
+    #[test]
+    fn a_landmark_tells_branches_apart() {
+        let at = |lat: f64| Position { lat, lon: 0.0 };
+        let place = |id: &str, name: &str, lat: f64| Candidate {
+            id: id.into(),
+            keys: keys(&KeysRequest { texts: vec![name.into()] }).keys,
+            prominence: 0.5,
+            position: Some(at(lat)),
+            ..Default::default()
+        };
+        let search = |query: &str, landmarks: &[(&str, f64)]| {
+            let candidates = vec![
+                place("far", "Example Books", 51.6),
+                place("in walking distance", "Example Books", 51.506),
+                place("next to it", "Example Books", 51.501),
+                place("landmark", "Muster Tower", 51.5),
+                place("another shop", "Beispiel", 51.5),
+                place("named like it", "Muster Tower Café", 51.6),
+            ];
+            let landmarks = landmarks.iter().map(|(key, lat)| Landmark { key: (*key).into(), position: at(*lat) }).collect();
+            let items = rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10 }).items;
+            items.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        for query in ["example books muster tower", "muster tower example books"] {
+            let found = search(query, &[("muster tower", 51.5)]);
+            assert_eq!(found[..2], ["next to it", "in walking distance"], "{query}");
+            assert!(!found.contains(&"another shop".into()));
+        }
+        // The question is about the landmark, and not about everything around it.
+        assert_eq!(search("muster tower", &[("muster tower", 51.5)]), ["landmark", "named like it"]);
+        assert_eq!(search("muster tower cafe", &[("muster tower", 51.5)])[0], "named like it");
     }
 
     #[test]

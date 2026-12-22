@@ -16,6 +16,14 @@ internal static class Sql
         return command;
     }
 
+    /// <summary>Adds a value to a command whose text is still being built.</summary>
+    /// <returns>What stands for it in the text.</returns>
+    public static string Parameter(this NpgsqlCommand command, object value)
+    {
+        command.Parameters.Add(new() { Value = value });
+        return $"${command.Parameters.Count}";
+    }
+
     public static async Task<int> Execute(this NpgsqlConnection connection, string sql, CancellationToken cancellationToken, params object?[] values)
     {
         await using var command = connection.Command(sql, values);
@@ -36,14 +44,14 @@ internal static class Sql
     {
         await using var command = connection.Command(sql, values);
         command.CommandTimeout = 0;
-        return await Rows(command, read, cancellationToken);
+        return await command.Rows(read, cancellationToken);
     }
 
     public static async Task<List<T>> Query<T>(
         this NpgsqlConnection connection, string sql, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken, params object?[] values)
     {
         await using var command = connection.Command(sql, values);
-        return await Rows(command, read, cancellationToken);
+        return await command.Rows(read, cancellationToken);
     }
 
     public static async Task<T> Scalar<T>(this NpgsqlConnection connection, string sql, CancellationToken cancellationToken, params object?[] values)
@@ -52,7 +60,7 @@ internal static class Sql
         return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
-    private static async Task<List<T>> Rows<T>(NpgsqlCommand command, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken)
+    public static async Task<List<T>> Rows<T>(this NpgsqlCommand command, Func<NpgsqlDataReader, T> read, CancellationToken cancellationToken)
     {
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<T>();

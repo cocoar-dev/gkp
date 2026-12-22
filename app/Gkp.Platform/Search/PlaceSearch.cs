@@ -21,11 +21,18 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     /// <summary>Candidates whose name and address share the text. The name has to match as well, so they are few.</summary>
     private const int MaxAddressed = 100;
 
+    /// <summary>Candidates at a landmark that the text names, and how many places of its name can be the one that is meant.</summary>
+    private const int MaxAtLandmark = 100;
+    private const int MaxLandmarks = 3;
+
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
 
     // Low enough for a typing error in a single word: `stefansdom` and `stephansdom` share 0.53.
     private const double Similar = 0.4;
+
+    /// <summary>The same for a name at a landmark, compared with whole words only: `starbuks` and `starbucks` share 0.58.</summary>
+    private const double SimilarWords = 0.5;
 
     /// <summary>Up to this length a text has too few letters to be similar to anything, so it has to start a word.</summary>
     private const int Prefix = 2;
@@ -74,9 +81,10 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var categories = string.IsNullOrWhiteSpace(question.Category) ? null : reference.Expand(question.Category);
         return catalog.Read(async snapshot =>
         {
-            var (candidates, capped) = await Candidates(snapshot, question, asked, keys, categories);
-            var ranked = engine.Rank(new(
-                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
+            var landmarks = await Landmarks(snapshot, question, asked);
+            var (candidates, capped) = await Candidates(snapshot, question, asked, landmarks, keys, categories);
+            var ranked = engine.Rank(new(keys, landmarks, [.. candidates.Values.Select(c => new RankCandidate(
+                c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || (capped && ranked.Count == candidates.Count);
             return new SearchAnswer(
@@ -85,51 +93,58 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         }, cancellationToken);
     }
 
-    private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, string[] keys, string[]? categories)
+    /// <summary>The well-known places that a part of the text names: `Example Books Trafalgar Square`.</summary>
+    private async Task<List<Landmark>> Landmarks(CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked)
     {
-        await using var command = snapshot.Connection.Command("");
-        string Parameter(object value)
+        string[] names = [.. asked.Splits.SelectMany(s => s.Landmark).Distinct()];
+        if (names.Length == 0)
         {
-            command.Parameters.Add(new() { Value = value });
-            return $"${command.Parameters.Count}";
+            return [];
         }
 
+        await using var command = snapshot.Connection.Command("");
+        string[] conditions =
+        [
+            "p.merged_into is null", "not p.withdrawn", .. Area(command, question, byText: true),
+            "p.search_keys @> array[n.name]", $"p.prominence >= {command.Parameter(asked.Landmarks.Prominence)}", $"p.category <> all({command.Parameter(reference.Tenants.ToArray())})",
+        ];
+        command.CommandText = $"""
+            select n.name, st_y(l.position::geometry), st_x(l.position::geometry)
+            from unnest({command.Parameter(names)}) n(name)
+            cross join lateral (
+              select p.position from catalog.place p where {string.Join(" and ", conditions)} order by p.prominence desc, p.id limit {MaxLandmarks}) l
+            """;
+        return await command.Rows(r => new Landmark(r.GetString(0), r.GetDouble(1), r.GetDouble(2)), snapshot.CancellationToken);
+    }
+
+    private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped)> Candidates(
+        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, List<Landmark> landmarks, string[] keys, string[]? categories)
+    {
+        await using var command = snapshot.Connection.Command("");
         var conditions = new List<string> { "p.merged_into is null", "not p.withdrawn" };
         if (!question.IncludeClosed)
         {
             conditions.Add("p.operating_status <> 'permanently_closed'");
         }
 
-        var point = question.Near is { } near
-            ? $"st_setsrid(st_makepoint({Parameter(near.Lon)}, {Parameter(near.Lat)}), 4326)::geography"
-            : null;
-        // The planner does not know that comparing a text takes longer than reading a row. With the index of the area it would
-        // compare the names of a whole city, so with a text long enough for its own index the area has none.
-        var byText = keys.Length > 0 && keys.All(k => k.Length > Prefix);
-        if (question.Radius is { } radius)
-        {
-            conditions.Add(byText ? $"st_distance(p.position, {point}) <= {Parameter(radius)}" : $"st_dwithin(p.position, {point}, {Parameter(radius)})");
-        }
-
-        if (question.Box is { } box)
-        {
-            conditions.Add(byText
-                ? $"st_x(p.position::geometry) between {Parameter(box.West)} and {Parameter(box.East)} and st_y(p.position::geometry) between {Parameter(box.South)} and {Parameter(box.North)}"
-                : $"p.position::geometry && {Envelope(box, Parameter)}");
-        }
-
+        var point = question.Near is { } near ? Point(command, near.Lat, near.Lon) : null;
+        conditions.AddRange(Area(command, question, byText: keys.Length > 0 && keys.All(k => k.Length > Prefix)));
         if (categories is not null || keys.Length == 0)
         {
-            conditions.Add($"p.category = any({Parameter(categories ?? [.. reference.Relevant])})");
+            conditions.Add($"p.category = any({command.Parameter(categories ?? [.. reference.Relevant])})");
         }
 
         var distance = point is null ? "null::float8" : $"st_distance(p.position, {point})";
         var columns = $"{PlaceReader.SummaryColumns}, p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)";
-        string Select(string order, int limit, string? condition = null) => $"""
-            (select {columns}, {limit} from catalog.place p
-             where {string.Join(" and ", condition is null ? conditions : conditions.Append(condition))} order by {order} limit {limit})
-            """;
+        var limits = new List<int>();
+        string Select(string order, int limit, string? condition = null)
+        {
+            limits.Add(limit);
+            return $"""
+                (select {columns}, {limits.Count - 1} from catalog.place p
+                 where {string.Join(" and ", condition is null ? conditions : conditions.Append(condition))} order by {order} limit {limit})
+                """;
+        }
 
         string[] named = [];
         if (keys.Length == 0)
@@ -144,38 +159,52 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         {
             named = reference.Named(keys);
             var matches = asked.Names.Select(n => n.Text.Length > Prefix
-                ? $"{Parameter(n.Lookup)} <% p.search_text"
-                : $"p.search_text like {Parameter(n.Text)} || '%' or p.search_text like '% ' || {Parameter(n.Text)} || '%'");
-            var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({Parameter(n.Text)}, p.search_text)"));
-            var isNamed = $"p.category = any({Parameter(named)})";
+                ? $"{command.Parameter(n.Lookup)} <% p.search_text"
+                : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
+            var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({command.Parameter(n.Text)}, p.search_text)"));
+            var isNamed = $"p.category = any({command.Parameter(named)})";
             var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
-            var byName = Select($"""
-                p.search_keys && {Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
-                """, MaxCandidates, $"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})");
+            List<string> selects = [Select($"""
+                p.search_keys && {command.Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
+                """, MaxCandidates, $"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})")];
             // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
-            var splits = asked.Splits.Select(s => (Asked: s, Name: Parameter(s.Name.Text), Address: Parameter(s.Address.Text))).ToArray();
-            var pairs = splits.Select(s =>
+            var splits = asked.Splits.Select(s => (Asked: s, Name: command.Parameter(s.Name.Text), Address: command.Parameter(s.Address.Text))).ToArray();
+            string HasName(TextSplit split, string similar) => split.Name.Text.Length <= Prefix
+                ? $"p.search_text ~ ('\\m' || {command.Parameter(split.Name.Text)} || '\\M')"
+                : $"{command.Parameter(split.Name.Lookup)} {similar} p.search_text";
+            if (splits.Length > 0)
             {
-                var name = s.Asked.Name.Text.Length <= Prefix ? $"p.search_text ~ ('\\m' || {s.Name} || '\\M')" : $"{Parameter(s.Asked.Name.Lookup)} <% p.search_text";
-                return $"({name} and {Parameter(s.Asked.Address.Lookup)} <% catalog.address_text(p.facts))";
-            });
-            command.CommandText = splits.Length == 0 ? byName : $"""
-                {byName} union all {Select(
+                selects.Add(Select(
                     $"greatest({string.Join(", ", splits.Select(s => $"word_similarity({s.Name}, p.search_text) + word_similarity({s.Address}, catalog.address_text(p.facts))"))}) desc, {tie}",
                     MaxAddressed,
-                    $"({string.Join(" or ", pairs)})")}
-                """;
+                    $"({string.Join(" or ", splits.Select(s => $"({HasName(s.Asked, "<%")} and {command.Parameter(s.Asked.Address.Lookup)} <% catalog.address_text(p.facts))"))})"));
+            }
+
+            // `Example Books Trafalgar Square`: what is next to a landmark does not have it in its address. There are so many places
+            // whose name is a little similar that comparing them takes longer than all the rest.
+            var atLandmark = splits.Select(s => (s.Asked, s.Name, Near: string.Join(" or ", landmarks.Where(l => s.Asked.Landmark.Contains(l.Key))
+                .Select(l => $"st_distance(p.position, {Point(command, l.Lat, l.Lon)}) <= {command.Parameter(asked.Landmarks.Metres)}"))))
+                .Where(s => s.Near.Length > 0).ToArray();
+            if (atLandmark.Length > 0)
+            {
+                selects.Add(Select(
+                    $"greatest({string.Join(", ", atLandmark.Select(s => $"strict_word_similarity({s.Name}, p.search_text)"))}) desc, {tie}",
+                    MaxAtLandmark,
+                    $"({string.Join(" or ", atLandmark.Select(s => $"({HasName(s.Asked, "<<%")} and ({s.Near}))"))})"));
+            }
+
+            command.CommandText = string.Join(" union all ", selects);
         }
 
         await snapshot.Connection.Execute(
-            "select set_config('pg_trgm.word_similarity_threshold', $1, true)", snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture));
+            "select set_config('pg_trgm.word_similarity_threshold', $1, true), set_config('pg_trgm.strict_word_similarity_threshold', $2, true)",
+            snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture), SimilarWords.ToString(CultureInfo.InvariantCulture));
         var candidates = new Dictionary<Guid, Candidate>();
-        var rows = new Dictionary<int, int>();
+        var rows = new int[limits.Count];
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
         while (await reader.ReadAsync(snapshot.CancellationToken))
         {
-            var limit = reader.GetInt32(PlaceReader.Columns + 4);
-            rows[limit] = rows.GetValueOrDefault(limit) + 1;
+            rows[reader.GetInt32(PlaceReader.Columns + 4)]++;
             var place = PlaceReader.Summary(reader);
             candidates.TryAdd(place.Id, new(
                 place with { Metres = reader.IsDBNull(PlaceReader.Columns + 2) ? null : Math.Round(reader.GetDouble(PlaceReader.Columns + 2), 1) },
@@ -183,27 +212,39 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 reader.GetFloat(PlaceReader.Columns + 1)));
         }
 
-        return (candidates, rows.Any(r => r.Value >= r.Key));
+        return (candidates, rows.Zip(limits).Any(r => r.First >= r.Second));
+    }
+
+    private static IEnumerable<string> Area(NpgsqlCommand command, SearchQuestion question, bool byText)
+    {
+        // The planner does not know that comparing a text takes longer than reading a row. With the index of the area it would
+        // compare the names of a whole city, so with a text long enough for its own index the area has none.
+        if (question is { Near: { } near, Radius: { } radius })
+        {
+            var (point, metres) = (Point(command, near.Lat, near.Lon), command.Parameter(radius));
+            yield return byText ? $"st_distance(p.position, {point}) <= {metres}" : $"st_dwithin(p.position, {point}, {metres})";
+        }
+
+        if (question.Box is { } box)
+        {
+            yield return byText
+                ? $"st_x(p.position::geometry) between {command.Parameter(box.West)} and {command.Parameter(box.East)} and st_y(p.position::geometry) between {command.Parameter(box.South)} and {command.Parameter(box.North)}"
+                : $"p.position::geometry && {Envelope(command, box)}";
+        }
     }
 
     private static async Task<Coverage> Coverage(CatalogSnapshot snapshot, SearchQuestion question)
     {
         await using var command = snapshot.Connection.Command("");
-        string Parameter(object value)
-        {
-            command.Parameters.Add(new() { Value = value });
-            return $"${command.Parameters.Count}";
-        }
-
         var areas = new List<string>();
         if (question.Box is { } box)
         {
-            areas.Add(Envelope(box, Parameter));
+            areas.Add(Envelope(command, box));
         }
 
         if (question is { Near: { } near, Radius: { } radius })
         {
-            areas.Add($"st_buffer(st_setsrid(st_makepoint({Parameter(near.Lon)}, {Parameter(near.Lat)}), 4326)::geography, {Parameter(radius)})::geometry");
+            areas.Add($"st_buffer({Point(command, near.Lat, near.Lon)}, {command.Parameter(radius)})::geometry");
         }
 
         if (areas.Count == 0)
@@ -225,8 +266,11 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         };
     }
 
-    private static string Envelope((double West, double South, double East, double North) box, Func<object, string> parameter) =>
-        $"st_makeenvelope({parameter(box.West)}, {parameter(box.South)}, {parameter(box.East)}, {parameter(box.North)}, 4326)";
+    private static string Point(NpgsqlCommand command, double lat, double lon) =>
+        $"st_setsrid(st_makepoint({command.Parameter(lon)}, {command.Parameter(lat)}), 4326)::geography";
+
+    private static string Envelope(NpgsqlCommand command, (double West, double South, double East, double North) box) =>
+        $"st_makeenvelope({command.Parameter(box.West)}, {command.Parameter(box.South)}, {command.Parameter(box.East)}, {command.Parameter(box.North)}, 4326)";
 
     private static (double, double, double, double)? Box(string? bbox)
     {
