@@ -25,6 +25,20 @@ test('a text finds a place outside of the visible area and leads to its details 
   await expect(page.getByRole('textbox', { name: 'Name oder Kategorie' })).toHaveValue('zoo waldrand');
 });
 
+test('the map shows the surroundings of a place opened by its address, and stays for one chosen in the results', async ({ page }) => {
+  const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number | undefined);
+  await page.goto('/places/00000000-0000-4000-8000-000000000001');
+  await expect.poll(zoom).toBe(15);
+
+  await page.goto(`/?${town}`);
+  await expect(page.getByText('24 Treffer')).toBeVisible();
+  const before = await zoom();
+  expect(before).toBeLessThan(15);
+  await page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('link').first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await zoom()).toBe(before);
+});
+
 test('the moved map offers a search in its area', async ({ page }) => {
   await page.goto(`/?${town}`);
   await expect(page.getByText('24 Treffer')).toBeVisible();

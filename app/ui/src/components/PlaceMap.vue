@@ -42,6 +42,8 @@ let resize: ResizeObserver | undefined;
 let programmatic = false;
 
 const STORED = 'gkp.map';
+/** From this zoom on the map shows a town and not half a country. */
+const TOWN = 9;
 
 function area(): Bounds {
   const bounds = map!.getBounds();
@@ -178,9 +180,9 @@ defineExpose({
     const isArea = typeof target[0] === 'number';
     move(() => map?.fitBounds(bounds, { animate: false, padding: isArea ? [0, 0] : [40, 40], maxZoom: isArea ? undefined : 16 }));
   },
-  /** Brings a position into view and changes nothing when it is there already. */
+  /** Shows a position with its surroundings, and changes nothing when the map of the town has it already. */
   reveal({ lat, lon }: Position) {
-    if (!map || map.getBounds().pad(-0.1).contains([lat, lon])) return;
+    if (!map || (map.getZoom() >= TOWN && map.getBounds().pad(-0.1).contains([lat, lon]))) return;
     move(() => map!.setView([lat, lon], Math.max(map!.getZoom(), 15), { animate: false }));
   },
 });
