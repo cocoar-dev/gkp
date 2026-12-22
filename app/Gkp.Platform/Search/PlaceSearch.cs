@@ -25,7 +25,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     private const double MaxRadius = 100_000;
 
     // Low enough for a typing error in a single word: `stefansdom` and `stephansdom` share 0.53.
-    private const string Similar = "0.4";
+    private const double Similar = 0.4;
 
     /// <summary>Up to this length a text has too few letters to be similar to anything, so it has to start a word.</summary>
     private const int Prefix = 2;
@@ -64,7 +64,8 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
 
     public Task<SearchAnswer> Search(SearchQuestion question, CancellationToken cancellationToken)
     {
-        var keys = engine.Keys(question.Text ?? "").ToArray();
+        var asked = engine.Query(question.Text ?? "", Similar);
+        string[] keys = [.. asked.Names.Select(n => n.Text)];
         if (keys.Length == 0 && question is { Radius: null, Box: null })
         {
             throw ProblemException.Invalid("A search needs a text or an area: 'q', 'bbox', or 'lat', 'lon' and 'radius'.");
@@ -73,7 +74,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var categories = string.IsNullOrWhiteSpace(question.Category) ? null : reference.Expand(question.Category);
         return catalog.Read(async snapshot =>
         {
-            var (candidates, capped) = await Candidates(snapshot, question, keys, categories);
+            var (candidates, capped) = await Candidates(snapshot, question, asked, keys, categories);
             var ranked = engine.Rank(new(
                 keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
@@ -85,7 +86,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     }
 
     private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, string[] keys, string[]? categories)
+        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, string[] keys, string[]? categories)
     {
         await using var command = snapshot.Connection.Command("");
         string Parameter(object value)
@@ -142,28 +143,32 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         else
         {
             named = reference.Named(keys);
-            var texts = keys.Select(k => (Key: k, Parameter: Parameter(k))).ToArray();
-            var matches = texts.Select(t => t.Key.Length <= Prefix
-                ? $"p.search_text like {t.Parameter} || '%' or p.search_text like '% ' || {t.Parameter} || '%'"
-                : $"{t.Parameter} <% p.search_text");
-            var similarity = string.Join(", ", texts.Select(t => $"word_similarity({t.Parameter}, p.search_text)"));
+            var matches = asked.Names.Select(n => n.Text.Length > Prefix
+                ? $"{Parameter(n.Lookup)} <% p.search_text"
+                : $"p.search_text like {Parameter(n.Text)} || '%' or p.search_text like '% ' || {Parameter(n.Text)} || '%'");
+            var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({Parameter(n.Text)}, p.search_text)"));
             var isNamed = $"p.category = any({Parameter(named)})";
             var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
             var byName = Select($"""
                 p.search_keys && {Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
                 """, MaxCandidates, $"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})");
             // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
-            var splits = engine.Split(question.Text!).Select(s => (Name: Parameter(s.Name), Address: Parameter(s.Address), Word: s.Name.Length <= Prefix)).ToArray();
+            var splits = asked.Splits.Select(s => (Asked: s, Name: Parameter(s.Name.Text), Address: Parameter(s.Address.Text))).ToArray();
+            var pairs = splits.Select(s =>
+            {
+                var name = s.Asked.Name.Text.Length <= Prefix ? $"p.search_text ~ ('\\m' || {s.Name} || '\\M')" : $"{Parameter(s.Asked.Name.Lookup)} <% p.search_text";
+                return $"({name} and {Parameter(s.Asked.Address.Lookup)} <% catalog.address_text(p.facts))";
+            });
             command.CommandText = splits.Length == 0 ? byName : $"""
                 {byName} union all {Select(
                     $"greatest({string.Join(", ", splits.Select(s => $"word_similarity({s.Name}, p.search_text) + word_similarity({s.Address}, catalog.address_text(p.facts))"))}) desc, {tie}",
                     MaxAddressed,
-                    $"({string.Join(" or ", splits.Select(s => $"({(s.Word ? $"p.search_text ~ ('\\m' || {s.Name} || '\\M')" : $"{s.Name} <% p.search_text")} and {s.Address} <% catalog.address_text(p.facts))"))})")}
+                    $"({string.Join(" or ", pairs)})")}
                 """;
         }
 
         await snapshot.Connection.Execute(
-            "select set_config('pg_trgm.word_similarity_threshold', $1, true)", snapshot.CancellationToken, Similar);
+            "select set_config('pg_trgm.word_similarity_threshold', $1, true)", snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture));
         var candidates = new Dictionary<Guid, Candidate>();
         var rows = new Dictionary<int, int>();
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);

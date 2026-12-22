@@ -37,6 +37,7 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
         }
 
         await Create("QX Drogerie", "store", 48.2340, 16.3000, Entry("address", new { street = "Gumpendorfer Straße 9", locality = "Wien", country = "AT" }));
+        await Create("Ylo", "store", 48.2360, 16.3000);
         await Platform.Import("overture", "city", Vienna);
         _filled = true;
     }
@@ -71,6 +72,11 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
     [Fact]
     public async Task Finds_a_branch_with_a_very_short_name_by_its_address() =>
         Assert.Equal("QX Drogerie", (await Names("q=" + Uri.EscapeDataString("qx gumpendorfer straße")))[0]);
+
+    /// <summary>The name of the city is most of the question, and the name of the place does not have it.</summary>
+    [Fact]
+    public async Task Finds_a_short_name_that_is_asked_for_with_its_city() =>
+        Assert.Equal("Ylo", (await Names("q=ylo%20vienna"))[0]);
 
     [Fact]
     public async Task A_street_alone_does_not_find_what_is_in_it() =>

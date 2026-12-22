@@ -185,23 +185,65 @@ pub fn tells_apart(word: &str) -> bool {
 }
 
 #[derive(Deserialize)]
-pub struct SplitRequest {
+pub struct QueryRequest {
     pub text: String,
+    /// The share of the three-letter groups of a text that the index looks for in a candidate.
+    pub similar: f64,
+}
+
+/// What to ask an index for to get the candidates of a query. Their order follows from the whole texts.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Query {
+    /// One for each key of the text.
+    pub names: Vec<Asked>,
+    pub splits: Vec<Split>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+pub struct Asked {
+    pub text: String,
+    /// What the index looks for: everything similar to this.
+    pub lookup: String,
+}
+
+/// A text as the name of a place and its address.
+#[derive(Debug, PartialEq, Serialize)]
 pub struct Split {
     /// A key, as names have them.
-    pub name: String,
+    pub name: Asked,
     /// As it was written, the way a place has its address.
-    pub address: String,
+    pub address: Asked,
 }
 
 /// A longer text is no name with an address, and every word more is another place to split it.
 const MOST_WORDS: usize = 6;
 
+pub fn query(request: &QueryRequest) -> Query {
+    let names = keys(&KeysRequest { texts: vec![request.text.clone()] }).keys;
+    Query { names: names.into_iter().map(|key| asked_name(key, request.similar)).collect(), splits: split(request) }
+}
+
+fn asked_name(key: String, similar: f64) -> Asked {
+    let most = key.split(' ').map(word_weight).fold(0.0, f64::max);
+    asked(key, similar, |word| word_weight(word) >= most)
+}
+
+/// Looks for the whole text, unless the words that do not tell are similar enough without the others: every place with London
+/// in its name is similar to `london eye`, and none of them is an answer because of that.
+fn asked(text: String, similar: f64, tells: impl Fn(&str) -> bool) -> Asked {
+    let groups = |text: &str| trigrams(text).groups.len() as f64;
+    let (telling, others) = (words(&text, &tells), words(&text, |word| !tells(word)));
+    let whole = telling.is_empty() || groups(&others) < similar * groups(&text);
+    Asked { lookup: if whole { text.clone() } else { telling }, text }
+}
+
+fn words(text: &str, keep: impl Fn(&str) -> bool) -> String {
+    text.split(' ').filter(|word| keep(word)).collect::<Vec<_>>().join(" ")
+}
+
 /// Every way to read a text as the name of a place and its address, in either order: `Example Books High Street`.
-pub fn split(request: &SplitRequest) -> Vec<Split> {
+/// Both need a word that tells the place apart, see `rank::compare`.
+fn split(request: &QueryRequest) -> Vec<Split> {
     let words: Vec<&str> = request.text.split_whitespace().collect();
     if words.len() > MOST_WORDS {
         return vec![];
@@ -213,7 +255,10 @@ pub fn split(request: &SplitRequest) -> Vec<Split> {
         for (name, address) in [(&left, &right), (&right, &left)] {
             if tells(name) && tells(address) {
                 let names = keys(&KeysRequest { texts: vec![name.clone()] }).keys;
-                splits.extend(names.into_iter().map(|name| Split { name, address: address.clone() }));
+                splits.extend(names.into_iter().map(|name| Split {
+                    name: asked_name(name, request.similar),
+                    address: asked(address.clone(), request.similar, tells),
+                }));
             }
         }
     }
@@ -315,10 +360,32 @@ mod tests {
         assert_eq!(keys(&request).keys, ["schonbrunn", "schoenbrunn", "zoo"]);
     }
 
+    fn asking(text: &str) -> QueryRequest {
+        QueryRequest { text: text.into(), similar: 0.4 }
+    }
+
+    #[test]
+    fn looks_for_what_tells_a_name_apart() {
+        for (text, lookup) in [
+            ("london inn", "inn"),
+            ("the inn", "inn"),
+            ("museum of london", "museum of"),
+            // `the` alone is not similar enough to be found.
+            ("the red muster", "the red muster"),
+            ("beispiel muster wien", "beispiel muster wien"),
+            // There is nothing else to look for.
+            ("london", "london"),
+            ("red muster", "red muster"),
+        ] {
+            assert_eq!(query(&asking(text)).names, [Asked { text: text.into(), lookup: lookup.into() }]);
+        }
+        assert_eq!(query(&asking("Café Übel")).names[1].lookup, "uebel");
+    }
+
     #[test]
     fn reads_a_text_as_name_and_address() {
         let splits = |text: &str| -> Vec<(String, String)> {
-            split(&SplitRequest { text: text.into() }).into_iter().map(|s| (s.name, s.address)).collect()
+            split(&asking(text)).into_iter().map(|s| (s.name.text, s.address.text)).collect()
         };
         let pair = |name: &str, address: &str| (name.to_string(), address.to_string());
         assert_eq!(splits("Muster 1060"), [pair("muster", "1060"), pair("1060", "Muster")]);
@@ -329,6 +396,21 @@ mod tests {
             assert_eq!(splits(text), [], "{text}");
         }
         assert_eq!(splits("one two three four five six seven"), []);
+    }
+
+    #[test]
+    fn looks_for_what_tells_an_address_apart() {
+        for (text, address, lookup) in [
+            ("Muster Weg Street 12", "Weg Street 12", "Weg"),
+            ("Muster London Übel", "London Übel", "Übel"),
+            ("Muster Beispielsweg Street", "Beispielsweg Street", "Beispielsweg Street"),
+            ("Muster Beispiel", "Beispiel", "Beispiel"),
+        ] {
+            let splits = split(&asking(text));
+            let split = splits.iter().find(|s| s.name.text == "muster" && s.address.text == address).unwrap();
+            assert_eq!(split.address.lookup, lookup);
+            assert_eq!(split.name.lookup, "muster");
+        }
     }
 
     #[test]
