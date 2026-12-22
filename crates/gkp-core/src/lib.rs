@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Changes whenever a rule can give another result for the same input. Hosts store it with their decisions.
-pub const RULES_VERSION: &str = "2026.12.6";
+pub const RULES_VERSION: &str = "2026.12.7";
 
 #[derive(Debug, PartialEq)]
 pub struct InvalidRequest(pub String);
@@ -27,6 +27,7 @@ pub fn call(operation: &str, request: &[u8]) -> Result<Vec<u8>, InvalidRequest> 
         "match_area" => run(request, |r: matching::AreaRequest| Ok(Results { items: matching::decide_area(&r) })),
         "accept" => run(request, |r: Batch<matching::Link>| Ok(Results { items: matching::accept(&r.items) })),
         "continuity" => run(request, |r: Batch<matching::ContinuityRequest>| each(r, matching::continuity)),
+        "duplicate" => run(request, |r: Batch<matching::DuplicateRequest>| each(r, matching::duplicate)),
         "resolve" => run(request, resolve::resolve_all),
         "hours" => run(request, |r: hours::Request| hours::evaluate(&r)),
         "rank" => run(request, |r: rank::Request| Ok(rank::rank(&r))),

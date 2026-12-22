@@ -256,10 +256,11 @@ public sealed record Finding(string Code, string Severity, int Count, string? De
 
 /// <param name="Created">New places, also those that may turn out to be another one.</param>
 /// <param name="Matched">New records linked to places that existed.</param>
+/// <param name="Merged">Places that the catalog had twice and that are one now.</param>
 /// <param name="Changed">Linked records with other claims than before.</param>
 /// <param name="Open">Records of the batch about which a person is asked.</param>
 /// <param name="Missing">Records the batch no longer contains.</param>
-public sealed record BatchResult(int Created, int Matched, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds);
+public sealed record BatchResult(int Created, int Matched, int Merged, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds);
 
 public sealed record PublishBatch(bool Force = false);
 

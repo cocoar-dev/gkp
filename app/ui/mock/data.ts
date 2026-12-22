@@ -260,7 +260,7 @@ export const batches: BatchInfo[] = [
   },
   {
     id: 11, source: 'overture', release: '2026-11-19.0', region: 'sample-city', retrievedAt: '2026-12-02T06:00:00Z', sealedAt: '2026-12-02T08:00:00Z', sealedBy: editorName, records: 24,
-    status: 'published', findings: [], result: { created: 24, matched: 0, changed: 0, unchanged: 0, open: 0, missing: 0, placesChanged: 24, seconds: 1.4 }, decidedBy: editorName, publishedRevision: 1,
+    status: 'published', findings: [], result: { created: 24, matched: 0, merged: 0, changed: 0, unchanged: 0, open: 0, missing: 0, placesChanged: 24, seconds: 1.4 }, decidedBy: editorName, publishedRevision: 1,
   },
   {
     id: 10, source: 'overture', release: '2026-10-22.0', region: 'sample-city', retrievedAt: '2026-11-20T06:00:00Z', sealedAt: '2026-11-20T08:00:00Z', sealedBy: editorName, records: 3,

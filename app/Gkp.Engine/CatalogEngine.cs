@@ -61,8 +61,12 @@ public sealed class CatalogEngine
     public IReadOnlyList<bool> Accept(IEnumerable<MatchEvidence> links) =>
         Call<Batch<Link>, Batch<bool>>("accept", new([.. links.Select(l => new Link(l.Id, l.Metres, l.Name, l.Reasons))])).Items;
 
-    public IReadOnlyList<ContinuityDecision> Continuity(IReadOnlyList<ContinuityRequest> requests) =>
-        Call<Batch<ContinuityRequest>, Batch<ContinuityDecision>>("continuity", new(requests)).Items;
+    public IReadOnlyList<Judgement> Continuity(IReadOnlyList<ContinuityRequest> requests) =>
+        Call<Batch<ContinuityRequest>, Batch<Judgement>>("continuity", new(requests)).Items;
+
+    /// <summary>Whether two places with the same name are one that the catalog has twice.</summary>
+    public IReadOnlyList<Judgement> Duplicate(IReadOnlyList<DuplicateRequest> requests) =>
+        Call<Batch<DuplicateRequest>, Batch<Judgement>>("duplicate", new(requests)).Items;
 
     public IReadOnlyList<ResolvedPlace> Resolve(ResolveRequest request) =>
         Call<ResolveRequest, Batch<ResolvedPlace>>("resolve", request).Items;

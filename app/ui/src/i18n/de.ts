@@ -275,7 +275,7 @@ export const de = {
     failed: 'Die Veröffentlichung ist fehlgeschlagen',
     findings: 'Prüfergebnis',
     noFindings: 'Keine Auffälligkeiten',
-    result: { created: 'Neue Orte', matched: 'Zugeordnet', changed: 'Geändert', unchanged: 'Unverändert', open: 'Offen', missing: 'Fehlend', placesChanged: 'Geänderte Orte' },
+    result: { created: 'Neue Orte', matched: 'Zugeordnet', merged: 'Zusammengeführt', changed: 'Geändert', unchanged: 'Unverändert', open: 'Offen', missing: 'Fehlend', placesChanged: 'Geänderte Orte' },
     finding: { many_missing: 'Viele Datensätze fehlen', unknown_category: 'Unbekannte Kategorie', invalid_value: 'Ungültiger Wert' },
   },
   quality: {

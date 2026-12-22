@@ -49,7 +49,13 @@ public sealed record MatchDecision(MatchOutcome Outcome, string? Id, IReadOnlyLi
 
 public sealed record ContinuityRequest(PlaceDescription Before, PlaceDescription After);
 
-public sealed record ContinuityDecision(MatchOutcome Outcome, MatchEvidence Evidence);
+public sealed record DuplicateRequest(PlaceDescription Place, PlaceDescription Other)
+{
+    /// <summary>The engine calls no two places further apart one.</summary>
+    public const double MaxMetres = 50;
+}
+
+public sealed record Judgement(MatchOutcome Outcome, MatchEvidence Evidence);
 
 /// <param name="Now">UTC to the second, see <see cref="EngineTime"/>.</param>
 public sealed record ResolveRequest(string Now, SourcePolicy Policy, IReadOnlyList<PlaceClaims> Items);

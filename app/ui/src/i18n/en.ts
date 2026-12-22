@@ -278,7 +278,7 @@ export const en: typeof de = {
     failed: 'Publishing failed',
     findings: 'Findings',
     noFindings: 'No findings',
-    result: { created: 'New places', matched: 'Matched', changed: 'Changed', unchanged: 'Unchanged', open: 'Open', missing: 'Missing', placesChanged: 'Places changed' },
+    result: { created: 'New places', matched: 'Matched', merged: 'Merged', changed: 'Changed', unchanged: 'Unchanged', open: 'Open', missing: 'Missing', placesChanged: 'Places changed' },
     finding: { many_missing: 'Many records are missing', unknown_category: 'Unknown category', invalid_value: 'Invalid value' },
   },
   quality: {

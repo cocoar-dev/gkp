@@ -299,7 +299,7 @@ function publish(id: number, force: boolean): C.BatchInfo {
     target.status = 'published';
     target.decidedBy = editorName;
     target.publishedRevision = ++revision;
-    target.result = { created: 1, matched: 2, changed: 3, unchanged: Math.max(0, target.records - 6), open: 0, missing: 1, placesChanged: 5, seconds: 2.1 };
+    target.result = { created: 1, matched: 2, merged: 1, changed: 3, unchanged: Math.max(0, target.records - 6), open: 0, missing: 1, placesChanged: 5, seconds: 2.1 };
   }, 2500);
   return target;
 }

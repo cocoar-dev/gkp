@@ -317,6 +317,7 @@ export interface Finding {
 export interface BatchResult {
   created: number;
   matched: number;
+  merged: number;
   changed: number;
   unchanged: number;
   open: number;
