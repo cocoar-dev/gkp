@@ -17,6 +17,10 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
     private const int MaxCandidates = 300;
+
+    /// <summary>Candidates whose name and address share the text. The name has to match as well, so they are few.</summary>
+    private const int MaxAddressed = 100;
+
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
 
@@ -71,7 +75,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         {
             var (candidates, capped) = await Candidates(snapshot, question, keys, categories);
             var ranked = engine.Rank(new(
-                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
+                keys, [.. candidates.Values.Select(c => new RankCandidate(c.Place.Id.ToString(), c.Keys, c.Address, c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || (capped && ranked.Count == candidates.Count);
             return new SearchAnswer(
@@ -120,23 +124,23 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         }
 
         var distance = point is null ? "null::float8" : $"st_distance(p.position, {point})";
-        var columns = $"{PlaceReader.SummaryColumns}, p.search_keys, p.prominence, {distance}";
-        string Select(string order, int limit) =>
-            $"(select {columns} from catalog.place p where {string.Join(" and ", conditions)} order by {order} limit {limit})";
+        var columns = $"{PlaceReader.SummaryColumns}, p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)";
+        string Select(string order, int limit, string? condition = null) => $"""
+            (select {columns}, {limit} from catalog.place p
+             where {string.Join(" and ", condition is null ? conditions : conditions.Append(condition))} order by {order} limit {limit})
+            """;
 
         string[] named = [];
-        int limit;
         if (keys.Length == 0)
         {
             // Both the nearest and the most prominent places can end up in front.
-            limit = point is null ? MaxCandidates : MaxCandidates / 2;
+            var limit = point is null ? MaxCandidates : MaxCandidates / 2;
             command.CommandText = point is null
                 ? Select("p.prominence desc, p.id", limit)
                 : $"{Select($"p.position <-> {point}", limit)} union all {Select("p.prominence desc, p.id", limit)}";
         }
         else
         {
-            limit = MaxCandidates;
             named = reference.Named(keys);
             var texts = keys.Select(k => (Key: k, Parameter: Parameter(k))).ToArray();
             var matches = texts.Select(t => t.Key.Length <= Prefix
@@ -144,28 +148,36 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 : $"{t.Parameter} <% p.search_text");
             var similarity = string.Join(", ", texts.Select(t => $"word_similarity({t.Parameter}, p.search_text)"));
             var isNamed = $"p.category = any({Parameter(named)})";
-            conditions.Add($"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})");
-            command.CommandText = Select($"""
-                p.search_keys && {Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc,
-                {(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id
-                """, limit);
+            var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
+            var byName = Select($"""
+                p.search_keys && {Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
+                """, MaxCandidates, $"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})");
+            // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
+            var splits = engine.Split(question.Text!).Select(s => (Name: Parameter(s.Name), Address: Parameter(s.Address), Word: s.Name.Length <= Prefix)).ToArray();
+            command.CommandText = splits.Length == 0 ? byName : $"""
+                {byName} union all {Select(
+                    $"greatest({string.Join(", ", splits.Select(s => $"word_similarity({s.Name}, p.search_text) + word_similarity({s.Address}, catalog.address_text(p.facts))"))}) desc, {tie}",
+                    MaxAddressed,
+                    $"({string.Join(" or ", splits.Select(s => $"({(s.Word ? $"p.search_text ~ ('\\m' || {s.Name} || '\\M')" : $"{s.Name} <% p.search_text")} and {s.Address} <% catalog.address_text(p.facts))"))})")}
+                """;
         }
 
         await snapshot.Connection.Execute(
             "select set_config('pg_trgm.word_similarity_threshold', $1, true)", snapshot.CancellationToken, Similar);
         var candidates = new Dictionary<Guid, Candidate>();
-        var rows = 0;
+        var rows = new Dictionary<int, int>();
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
         while (await reader.ReadAsync(snapshot.CancellationToken))
         {
-            rows++;
+            var limit = reader.GetInt32(13);
+            rows[limit] = rows.GetValueOrDefault(limit) + 1;
             var place = PlaceReader.Summary(reader);
             candidates.TryAdd(place.Id, new(
                 place with { Metres = reader.IsDBNull(11) ? null : Math.Round(reader.GetDouble(11), 1) },
-                reader.GetFieldValue<string[]>(9), named.Contains(place.Category), reader.GetFloat(10)));
+                reader.GetFieldValue<string[]>(9), reader.GetString(12), named.Contains(place.Category), reader.GetFloat(10)));
         }
 
-        return (candidates, rows >= limit);
+        return (candidates, rows.Any(r => r.Value >= r.Key));
     }
 
     private static async Task<Coverage> Coverage(CatalogSnapshot snapshot, SearchQuestion question)
@@ -223,5 +235,5 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             : throw ProblemException.Invalid("'bbox' must be west,south,east,north in degrees, such as 16.3,48.1,16.5,48.3.");
     }
 
-    private sealed record Candidate(PlaceSummary Place, string[] Keys, bool Named, double Prominence);
+    private sealed record Candidate(PlaceSummary Place, string[] Keys, string Address, bool Named, double Prominence);
 }

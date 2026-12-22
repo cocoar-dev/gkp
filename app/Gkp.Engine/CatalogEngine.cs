@@ -48,6 +48,9 @@ public sealed class CatalogEngine
     public IReadOnlyList<IReadOnlyList<string>> Keys(IReadOnlyList<IReadOnlyList<string>> texts) =>
         [.. Call<Batch<KeysRequest>, Batch<KeysAnswer>>("keys", new([.. texts.Select(t => new KeysRequest(t))])).Items.Select(k => k.Keys)];
 
+    /// <summary>The ways to read a text as the name of a place and its address that are worth asking for.</summary>
+    public IReadOnlyList<TextSplit> Split(string text) => Call<SplitRequest, Batch<TextSplit>>("split", new(text)).Items;
+
     public IReadOnlyList<MatchDecision> Match(IReadOnlyList<MatchRequest> requests) =>
         Call<Batch<MatchRequest>, Batch<MatchDecision>>("match", new(requests)).Items;
 
@@ -109,6 +112,8 @@ public sealed class CatalogEngine
     private sealed record Link(string Place, double Metres, double Name, IReadOnlyList<string> Reasons);
 
     private sealed record KeysRequest(IReadOnlyList<string> Texts);
+
+    private sealed record SplitRequest(string Text);
 
     private sealed record KeysAnswer(IReadOnlyList<string> Keys);
 }
