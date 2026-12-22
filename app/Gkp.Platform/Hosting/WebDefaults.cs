@@ -15,18 +15,23 @@ internal static partial class WebDefaults
             + "form-action 'self'; frame-ancestors 'none'";
         app.Use((http, next) =>
         {
-            var headers = http.Response.Headers;
-            headers.ContentSecurityPolicy = policy;
-            headers.XContentTypeOptions = "nosniff";
-            // Tile servers ask to see which site uses them.
-            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
-            headers["Cross-Origin-Opener-Policy"] = "same-origin";
-            if (IsService(http.Request.Path))
+            // Late, because an answer to a failure starts with empty headers.
+            http.Response.OnStarting(() =>
             {
-                headers.CacheControl = "no-store";
-            }
+                var headers = http.Response.Headers;
+                headers.ContentSecurityPolicy = policy;
+                headers.XContentTypeOptions = "nosniff";
+                // Tile servers ask to see which site uses them.
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+                headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
+                headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                if (IsService(http.Request.Path))
+                {
+                    headers.CacheControl = "no-store";
+                }
 
+                return Task.CompletedTask;
+            });
             return next(http);
         });
     }
