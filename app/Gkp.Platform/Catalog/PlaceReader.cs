@@ -9,30 +9,44 @@ namespace Gkp.Platform.Catalog;
 /// <summary>Published places as the API shows them.</summary>
 public sealed class PlaceReader
 {
+    /// <summary>What a person entered. An import can not deliver under this key, because the catalog has no such source.</summary>
+    internal static SourceInfo Editorial { get; } = new(EditorialKey, "Editorial", null, null, null);
+
+    private const string EditorialKey = "editorial";
+
     /// <summary>The columns of <see cref="Summary"/> for a place <c>p</c>.</summary>
-    internal const string SummaryColumns = """
+    internal const string SummaryColumns = $$"""
         p.id, p.name, p.category, st_y(p.position::geometry), st_x(p.position::geometry), p.facts #> '{address,value}',
         p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}', p.facts #> '{features,value}',
-        p.position_doubt is not null
+        p.position_doubt is not null, p.facts #> '{image,value}',
+        (select array_agg(distinct coalesce(r.source_key, '{{EditorialKey}}'))
+         from jsonb_each(p.facts) f left join catalog.record r on r.id = (f.value #>> '{origin,record}')::bigint)
         """;
 
     /// <summary>The number of columns that <see cref="Summary"/> takes.</summary>
-    internal const int Columns = 12;
+    internal const int Columns = 14;
 
-    internal static PlaceSummary Summary(NpgsqlDataReader row) => new()
+    internal static PlaceSummary Summary(NpgsqlDataReader row)
     {
-        Id = row.GetGuid(0),
-        Name = row.GetString(1),
-        Category = row.GetString(2),
-        Position = new(row.GetDouble(3), row.GetDouble(4)),
-        Address = row.IsDBNull(5) ? null : row.GetFieldValue<JsonElement>(5).Deserialize<Address>(CatalogEngine.Json),
-        OperatingStatus = Status(row.GetString(6)),
-        Curated = row.GetBoolean(7),
-        Conflicts = row.GetFieldValue<string[]>(8),
-        ShortDescription = row.IsDBNull(9) ? null : row.GetFieldValue<JsonElement>(9).Deserialize<LocalizedText>(CatalogEngine.Json),
-        Features = row.IsDBNull(10) ? [] : row.GetFieldValue<JsonElement>(10).Deserialize<Feature[]>(CatalogEngine.Json)!,
-        PositionDoubtful = row.GetBoolean(11) ? true : null,
-    };
+        var position = new Position(row.GetDouble(3), row.GetDouble(4));
+        return new()
+        {
+            Id = row.GetGuid(0),
+            Name = row.GetString(1),
+            Category = row.GetString(2),
+            Position = position,
+            TimeZone = PlaceTime.Zone(position),
+            Address = row.IsDBNull(5) ? null : row.GetFieldValue<JsonElement>(5).Deserialize<Address>(CatalogEngine.Json),
+            OperatingStatus = Status(row.GetString(6)),
+            Curated = row.GetBoolean(7),
+            Conflicts = row.GetFieldValue<string[]>(8),
+            ShortDescription = row.IsDBNull(9) ? null : row.GetFieldValue<JsonElement>(9).Deserialize<LocalizedText>(CatalogEngine.Json),
+            Features = row.IsDBNull(10) ? [] : row.GetFieldValue<JsonElement>(10).Deserialize<Feature[]>(CatalogEngine.Json)!,
+            PositionDoubtful = row.GetBoolean(11) ? true : null,
+            Image = row.IsDBNull(12) ? null : row.GetFieldValue<JsonElement>(12).Deserialize<Image>(CatalogEngine.Json),
+            Sources = [.. row.GetFieldValue<string[]>(13).Order(StringComparer.Ordinal)],
+        };
+    }
 
     public async Task<IReadOnlyDictionary<Guid, PlaceSummary>> Summaries(CatalogSnapshot snapshot, IEnumerable<Guid> places)
     {
@@ -96,8 +110,8 @@ public sealed class PlaceReader
 
     private static FactSource EntrySource(NpgsqlDataReader row, bool editor) => new()
     {
-        Key = "editorial",
-        Name = "Editorial",
+        Key = Editorial.Key,
+        Name = Editorial.Name,
         Url = row.Optional<string>(1),
         Note = row.Optional<string>(2),
         ObservedOn = row.IsDBNull(3) ? null : row.GetFieldValue<DateOnly>(3),

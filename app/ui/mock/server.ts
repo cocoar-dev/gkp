@@ -97,8 +97,9 @@ function profile(place: MockPlace): C.PlaceProfile {
 }
 
 function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
-  const { id, name, category, features, position, positionDoubtful, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
-  return { id, name, category, features, position, positionDoubtful, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
+  const { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, curated, conflicts, facts } = profile(place);
+  const sources = [...new Set(Object.values(facts).map((fact) => fact.source.key))].sort();
+  return { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, sources, curated, conflicts, metres: from && metresBetween(from, position) };
 }
 
 function answer(id: string): C.PlaceAnswer {
@@ -337,7 +338,7 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/me$/, (): C.MeAnswer => ({ name: editorName, permissions: ['read', 'edit', 'publish'], signIn: 'development', map: { tileUrl: '/mock-tiles/{z}/{x}/{y}.svg', attribution: 'Sample map', maxZoom: 19 } })],
-  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources, attributes: [...ATTRIBUTES], coverage: regions })],
+  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources: [{ key: 'editorial', name: 'Editorial' }, ...sources], attributes: [...ATTRIBUTES], coverage: regions })],
   ['GET', /^\/places$/, ({ query }) => search(query)],
   ['POST', /^\/places$/, ({ body }) => create((body as C.CreatePlace).entries)],
   ['POST', /^\/places\/similar$/, ({ body }) => similar(body)],

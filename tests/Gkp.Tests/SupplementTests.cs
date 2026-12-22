@@ -157,14 +157,40 @@ public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
     }
 
     [Fact]
+    public async Task A_list_needs_no_further_question_to_show_its_hits()
+    {
+        var region = NewRegion();
+        var item = NewItem(region);
+        await Import(region, [Named(region, "a", "Glasmuseum", item)], source: "osm");
+        await Supplement(region, [new(item, new { name = "Glasmuseum", position = region.Point(0), image = Picture() }, null)]);
+        var entered = await Create("Glasmuseum Archiv", "museum", region.Area[1] + 0.01, region.Area[0] + 0.01);
+        var hits = (await Get<SearchAnswer>($"places?q=glasmuseum&bbox={string.Join(',', region.Area)}")).Items;
+
+        var place = await Place($"{region.Name}-a");
+        var hit = hits.Single(h => h.Id == place.Id);
+        Assert.NotNull(hit.Image);
+        Assert.Equal((place.Image, place.TimeZone), (hit.Image, hit.TimeZone));
+        Assert.Equal(["osm", "wikidata"], hit.Sources);
+        Assert.Equal(["editorial"], hits.Single(h => h.Id == entered.Id).Sources);
+
+        // An entry replaces one fact of a source, and the others stay.
+        await Edit(place, Entry("phone", "+43 1 5550101"));
+        Assert.Equal(["editorial", "osm", "wikidata"], (await Get<SearchAnswer>($"places?q=glasmuseum&bbox={string.Join(',', region.Area)}")).Items.Single(h => h.Id == place.Id).Sources);
+        var named = (await Get<ReferenceAnswer>("reference")).Sources.ToDictionary(s => s.Key, s => s.Name);
+        Assert.All(hits.SelectMany(h => h.Sources), key => Assert.NotEmpty(named[key]));
+    }
+
+    [Fact]
     public async Task A_picture_is_only_taken_with_its_license_and_from_where_it_can_be_checked()
     {
         var region = NewRegion();
         Delivered Item(int nr, object image) => new(NewItem(region, nr), new { name = $"Museum {nr}", position = region.Point(nr * 300), image }, null);
         await Import(region, [.. Enumerable.Range(1, 2).Select(nr => Named(region, $"{nr}", $"Museum {nr}", NewItem(region, nr), nr * 300))], source: "osm");
-        await Supplement(region, [Item(1, Picture()), Item(2, Picture(url: "https://pictures.example/a.jpg"))]);
+        await Supplement(region, [Item(1, Picture(smallUrl: "https://thumb.wikimedia.org/330px-a.jpg", width: 960, height: 640)), Item(2, Picture(url: "https://pictures.example/a.jpg"))]);
         var place = await Place($"{region.Name}-1");
-        Assert.Equal(new Image("https://thumb.wikimedia.org/a.jpg", "https://commons.wikimedia.org/wiki/File:A.jpg", "Erika Muster", "CC BY 4.0", null), place.Image);
+        Assert.Equal(
+            new Image("https://thumb.wikimedia.org/a.jpg", "https://thumb.wikimedia.org/330px-a.jpg", "https://commons.wikimedia.org/wiki/File:A.jpg", "Erika Muster", "CC BY 4.0", null, 960, 640),
+            place.Image);
         Assert.Equal("wikidata", place.Facts["image"].Source.Key);
         Assert.Null((await Place($"{region.Name}-2")).Image);
 
@@ -174,6 +200,7 @@ public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
         {
             "text", new { }, new { url = "https://upload.wikimedia.org/a.jpg" }, Picture(license: null), Picture(page: null), Picture(page: "File:A.jpg"),
             Picture(url: "http://upload.wikimedia.org/a.jpg"), Picture(url: "https://upload.wikimedia.org.example/a.jpg"), Picture(url: "https://upload.wikimedia.org:81/a.jpg"),
+            Picture(smallUrl: "https://pictures.example/a.jpg"), Picture(width: 960), Picture(width: 0, height: 640), Picture(width: 960.5, height: 640), Picture(width: "960", height: 640),
             Picture(licenseUrl: "javascript:alert(1)"), Picture(license: ""), new { url = "https://upload.wikimedia.org/a.jpg", page = "https://a.example", license = "CC0", credit = "x" },
         })
         {
@@ -185,7 +212,8 @@ public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
 
     private static object Picture(
         string url = "https://thumb.wikimedia.org/a.jpg", string? page = "https://commons.wikimedia.org/wiki/File:A.jpg", string? author = "Erika Muster",
-        string? license = "CC BY 4.0", string? licenseUrl = null) => new { url, page, author, license, licenseUrl };
+        string? license = "CC BY 4.0", string? licenseUrl = null, string? smallUrl = null, object? width = null, object? height = null) =>
+        new { url, smallUrl, page, author, license, licenseUrl, width, height };
 
     private async Task<float> Prominence(string record) =>
         await Platform.Scalar<float>($"select prominence from catalog.place where id = '{await PlaceOf(record)}'");

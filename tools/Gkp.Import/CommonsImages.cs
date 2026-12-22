@@ -15,8 +15,11 @@ internal static partial class CommonsImages
     /// <summary>More the service does not take at once.</summary>
     private const int FilesPerQuestion = 50;
 
-    /// <summary>Wide enough for a phone. The service only has some widths ready.</summary>
-    private const int Width = 960;
+    /// <summary>
+    /// Wide enough for a list. The service only has some widths ready, and with each it names the one for a screen with twice as
+    /// many pixels: 960, or the original when that is not as wide.
+    /// </summary>
+    private const int SmallWidth = 330;
 
     private const int MaxAuthor = 300;
 
@@ -40,8 +43,8 @@ internal static partial class CommonsImages
                 ["formatversion"] = "2",
                 ["redirects"] = "1",
                 ["prop"] = "imageinfo",
-                ["iiprop"] = "url|extmetadata",
-                ["iiurlwidth"] = $"{Width}",
+                ["iiprop"] = "url|size|extmetadata",
+                ["iiurlwidth"] = $"{SmallWidth}",
                 ["iiextmetadatafilter"] = "Artist|Attribution|AttributionRequired|LicenseShortName|LicenseUrl",
                 ["titles"] = string.Join('|', block.Select(Title)),
             });
@@ -84,14 +87,27 @@ internal static partial class CommonsImages
             return null;
         }
 
+        var file = versions[0];
+        var small = Address(address);
+        var url = file.TryGetProperty("responsiveUrls", out var larger) && larger.TryGetProperty("2", out var twice) ? Address(twice) : small;
+        var (width, height) = Size(url, Address(file.GetProperty("url")), file.GetProperty("width").GetInt32(), file.GetProperty("height").GetInt32());
+
         string? Said(string what) => said.TryGetProperty(what, out var part) ? Plain(part.GetProperty("value").ToString()) : null;
         // Some authors say how they want to be named.
         var author = Said("Attribution") ?? Said("Artist");
         return Said("LicenseShortName") is { } license && (author is null ? Said("AttributionRequired") == "false" : author.Length <= MaxAuthor)
-            // What follows the address only tells the service who sent the reader.
-            ? new Image(address.GetString()!.Split('?')[0], versions[0].GetProperty("descriptionurl").GetString()!, author, license, Said("LicenseUrl"))
+            ? new Image(url, file.GetProperty("descriptionurl").GetString()!, author, license, Said("LicenseUrl"), small == url ? null : small, width, height)
             : null;
     }
+
+    /// <summary>What follows an address only tells the service who sent the reader.</summary>
+    private static string Address(JsonElement address) => address.GetString()!.Split('?')[0];
+
+    /// <summary>The service says how large the original is. The name of another version starts with its width.</summary>
+    private static (int? Width, int? Height) Size(string url, string original, int width, int height) =>
+        url == original ? (width, height)
+        : WidthInName().Match(url) is { Success: true } name && int.Parse(name.Groups[1].Value) is var scaled ? (scaled, (int)Math.Round((double)height * scaled / width))
+        : (null, null);
 
     /// <summary>The text of a piece of HTML, without what a reader would not see either.</summary>
     internal static string? Plain(string html)
@@ -109,4 +125,7 @@ internal static partial class CommonsImages
 
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex Tag();
+
+    [GeneratedRegex(@"\b(\d{1,5})px-[^/]*$")]
+    private static partial Regex WidthInName();
 }

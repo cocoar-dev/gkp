@@ -18,7 +18,21 @@ public sealed class CommonsImagesTests
             LicenseUrl = ByLicense,
         }))).Image;
         Assert.Equal(new Image(
-            "https://thumb.example/960px-Muster Palace.jpg", "https://commons.example/wiki/File:Muster Palace.jpg", "Erika Muster", "CC BY-SA 4.0", ByLicense), image);
+            "https://thumb.example/960px-Muster Palace.jpg", "https://commons.example/wiki/File:Muster Palace.jpg", "Erika Muster", "CC BY-SA 4.0", ByLicense,
+            "https://thumb.example/330px-Muster Palace.jpg", 960, 640), image);
+    }
+
+    [Theory]
+    [InlineData(3000, "https://thumb.example/330px-a.jpg", "https://thumb.example/960px-a.jpg", "https://thumb.example/960px-a.jpg", "https://thumb.example/330px-a.jpg", 960, 640)]
+    [InlineData(600, "https://thumb.example/330px-a.jpg", "https://files.example/a.jpg", "https://files.example/a.jpg", "https://thumb.example/330px-a.jpg", 600, 400)]
+    // Of a picture this small there is only the original. The service still says that it is 330 pixels wide.
+    [InlineData(150, "https://files.example/a.jpg", null, "https://files.example/a.jpg", null, 150, 100)]
+    [InlineData(3000, "https://thumb.example/page1-330px-a.jpg", "https://thumb.example/page1-960px-a.jpg", "https://thumb.example/page1-960px-a.jpg", "https://thumb.example/page1-330px-a.jpg", 960, 640)]
+    [InlineData(3000, "https://thumb.example/a.jpg", null, "https://thumb.example/a.jpg", null, null, null)]
+    public void The_size_is_that_of_the_version_taken(int original, string small, string? twice, string url, string? smallUrl, int? width, int? height)
+    {
+        var image = Assert.Single(Parse(["a.jpg"], Page("a.jpg", new { Artist = "Erika", LicenseShortName = "CC0" }, original, small, twice))).Image;
+        Assert.Equal((url, smallUrl, width, height), (image.Url, image.SmallUrl, image.Width, image.Height));
     }
 
     [Fact]
@@ -80,14 +94,21 @@ public sealed class CommonsImagesTests
     private static List<(string File, Image Image)> Parse(string[] files, params object[] pages) =>
         [.. CommonsImages.Parse(JsonSerializer.Serialize(new { query = new { pages } }), files)];
 
-    private static object Page(string file, object said) => new
+    private static object Page(string file, object said) => Page(file, said, 3000, $"https://thumb.example/330px-{file}", $"https://thumb.example/960px-{file}");
+
+    private static object Page(string file, object said, int width, string small, string? twice) => new
     {
         title = $"File:{file}",
         imageinfo = new[]
         {
             new
             {
-                thumburl = $"https://thumb.example/960px-{file}?utm_source=commons",
+                thumburl = $"{small}?utm_source=commons",
+                thumbwidth = 330,
+                responsiveUrls = twice is null ? [] : new Dictionary<string, string> { ["2"] = $"{twice}?utm_source=commons" },
+                url = $"https://files.example/{file}?utm_source=commons",
+                width,
+                height = width * 2 / 3,
                 descriptionurl = $"https://commons.example/wiki/File:{file}",
                 extmetadata = said is Array ? said : JsonSerializer.SerializeToElement(said).EnumerateObject().ToDictionary(p => p.Name, p => new { value = p.Value }),
             },

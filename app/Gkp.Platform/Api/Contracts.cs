@@ -38,11 +38,16 @@ public sealed record PlaceSummary
     /// people on site knows it and nothing else speaks for it. Such a position does not belong on a map or into a route.
     /// </summary>
     public bool? PositionDoubtful { get; init; }
+    public string? TimeZone { get; init; }
     public Address? Address { get; init; }
 
     /// <summary>What it is, in a few words.</summary>
     public LocalizedText? ShortDescription { get; init; }
+    public Image? Image { get; init; }
     public required OperatingStatus OperatingStatus { get; init; }
+
+    /// <summary>The keys of the sources that its facts are from, at least one. <c>/reference</c> says how to name them.</summary>
+    public required IReadOnlyList<string> Sources { get; init; }
 
     /// <summary>A person entered at least one of the facts.</summary>
     public required bool Curated { get; init; }
@@ -130,11 +135,13 @@ public sealed record PlaceProfile
 
 /// <summary>A picture of Wikimedia Commons. Whoever shows it has to name its author and its license next to it.</summary>
 /// <param name="Url">The picture itself, up to 960 pixels wide when it was imported.</param>
+/// <param name="SmallUrl">The same picture 330 pixels wide, for a list. Missing when nobody knows a smaller version.</param>
 /// <param name="Page">The page of the file, with the original and what else is known about it.</param>
 /// <param name="Author">As the author wants to be named. Missing when the license does not ask for it.</param>
 /// <param name="License">Its name, such as <c>CC BY-SA 4.0</c>.</param>
 /// <param name="LicenseUrl">Missing when there is no text to it, such as for the public domain.</param>
-public sealed record Image(string Url, string Page, string? Author, string License, string? LicenseUrl);
+/// <param name="Width">Of the picture at <paramref name="Url"/>, in pixels. Missing together with the height.</param>
+public sealed record Image(string Url, string? SmallUrl, string Page, string? Author, string License, string? LicenseUrl, int? Width, int? Height);
 
 public enum FactState
 {
@@ -371,7 +378,8 @@ public sealed record CategoryInfo(string Key, string Group, double Weight, strin
 
 public sealed record FeatureInfo(string Key, string En, string De);
 
-public sealed record SourceInfo(string Key, string Name, string License, string? LicenseUrl, string? Attribution);
+/// <param name="License">Missing for <c>editorial</c>: what a person entered here needs no license.</param>
+public sealed record SourceInfo(string Key, string Name, string? License, string? LicenseUrl, string? Attribution);
 
 /// <param name="Permissions">Some of <c>read</c>, <c>edit</c> and <c>publish</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>

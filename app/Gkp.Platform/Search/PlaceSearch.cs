@@ -16,7 +16,7 @@ public sealed record SearchQuestion(
     bool IncludeClosed);
 
 /// <summary>Selects candidates with the indexes of the database. Their order is up to the engine.</summary>
-public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Reference reference)
+public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, CatalogEngine engine, Reference reference)
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
@@ -92,21 +92,23 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var features = string.IsNullOrWhiteSpace(question.Feature) ? null : reference.ExpandFeatures(question.Feature);
         return catalog.Read(async snapshot =>
         {
+            var named = Named(keys);
             (KindSplit Asked, Kind Kind)[] kinds = [.. asked.Kinds.Select(k => (k, Named(k.Kind))).Where(k => k.Item2.IsKnown)];
             var landmarks = await Landmarks(snapshot, question, [.. asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
-            var (candidates, capped, incomplete) = await Candidates(snapshot, question, asked, kinds, landmarks, keys, categories, features);
+            var (candidates, capped, incomplete) = await Candidates(snapshot, question, asked, named, kinds, landmarks, keys, categories, features);
             var ranked = engine.Rank(new(
                 keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
-                [.. candidates.Values.Select(c => new RankCandidate(
-                    c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named,
-                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Place)).Select(k => k.Index)], c.Prominence, c.Place.Metres,
-                    c.Place.PositionDoubtful == true))],
+                [.. candidates.Select(c => new RankCandidate(
+                    c.Key.ToString(), c.Value.Keys, c.Value.Name, c.Value.Address, c.Value.Position, named.Has(c.Value),
+                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Value)).Select(k => k.Index)], c.Value.Prominence, c.Value.Metres, c.Value.Doubtful))],
                 MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
+            Guid[] found = [.. ranked.Take(question.Limit).Select(r => Guid.Parse(r.Id))];
+            var hits = await places.Summaries(snapshot, found);
             return new SearchAnswer(
                 snapshot.Revision, await Coverage(snapshot, question), truncated,
-                [.. ranked.Take(question.Limit).Select(r => candidates[Guid.Parse(r.Id)].Place)]);
+                [.. found.Select(id => hits[id] with { Metres = candidates[id].Metres })]);
         }, cancellationToken);
     }
 
@@ -139,7 +141,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
 
     /// <returns>Whether there may be more candidates, and whether there are more that are an answer for sure.</returns>
     private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped, bool Incomplete)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks,
+        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, Kind named, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks,
         string[] keys, string[]? categories, string[]? features)
     {
         await using var command = snapshot.Connection.Command("");
@@ -162,7 +164,11 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         }
 
         var distance = point is null ? "null::float8" : $"st_distance(p.position, {point})";
-        var columns = $"{PlaceReader.SummaryColumns}, p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)";
+        // Only what the order depends on. The hits that make it into the answer are read as a whole afterwards.
+        var columns = $"""
+            p.id, p.name, p.category, p.facts #> '{"{features,value}"}', st_y(p.position::geometry), st_x(p.position::geometry), p.position_doubt is not null,
+            p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)
+            """;
         var limits = new List<(int Rows, bool Answers)>();
         string Select(string order, int limit, string? condition = null, bool answers = false)
         {
@@ -173,7 +179,6 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 """;
         }
 
-        var named = Named(keys);
         if (keys.Length == 0)
         {
             // Both the nearest and the most prominent places can end up in front.
@@ -255,13 +260,12 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
         while (await reader.ReadAsync(snapshot.CancellationToken))
         {
-            rows[reader.GetInt32(PlaceReader.Columns + 4)]++;
-            var place = PlaceReader.Summary(reader);
-            candidates.TryAdd(place.Id, new(
-                place with { Metres = reader.IsDBNull(PlaceReader.Columns + 2) ? null : Math.Round(reader.GetDouble(PlaceReader.Columns + 2), 1) },
-                reader.GetFieldValue<string[]>(PlaceReader.Columns), reader.GetString(PlaceReader.Columns + 3),
-                named.Has(place),
-                reader.GetFloat(PlaceReader.Columns + 1)));
+            rows[reader.GetInt32(11)]++;
+            candidates.TryAdd(reader.GetGuid(0), new(
+                reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? [] : [.. reader.GetFieldValue<JsonElement>(3).Deserialize<Feature[]>(CatalogEngine.Json)!.Select(f => f.Key)],
+                new(reader.GetDouble(4), reader.GetDouble(5)), reader.GetBoolean(6),
+                reader.GetFieldValue<string[]>(7), reader.GetFloat(8), reader.IsDBNull(9) ? null : Math.Round(reader.GetDouble(9), 1), reader.GetString(10)));
         }
 
         bool[] full = [.. rows.Zip(limits, (r, limit) => r >= limit.Rows)];
@@ -355,8 +359,9 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     {
         public bool IsKnown => Categories.Length > 0 || Features.Length > 0;
 
-        public bool Has(PlaceSummary place) => Categories.Contains(place.Category) || place.Features.Any(f => Features.Contains(f.Key));
+        public bool Has(Candidate place) => Categories.Contains(place.Category) || place.Features.Any(Features.Contains);
     }
 
-    private sealed record Candidate(PlaceSummary Place, string[] Keys, string Address, bool Named, double Prominence);
+    private sealed record Candidate(
+        string Name, string Category, string[] Features, GeoPosition Position, bool Doubtful, string[] Keys, double Prominence, double? Metres, string Address);
 }

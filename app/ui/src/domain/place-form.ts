@@ -20,7 +20,8 @@ export interface PlaceForm {
   visit_minutes: number | null;
   short_description: Record<keyof LocalizedText, string>;
   description: string;
-  image: Record<keyof Image, string>;
+  /** Only what a person can say. The size and the small version come with an import. */
+  image: Record<Exclude<keyof Image, 'smallUrl' | 'width' | 'height'>, string>;
 }
 
 /** How the values of one save were found out. Applies to all of them. */
