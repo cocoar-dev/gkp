@@ -215,7 +215,7 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
         {
             var batch = await change.Connection.Scalar<long>("""
                 insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_by, record_count, status, published_revision)
-                values ((select coalesce(max(intake_id), 0) + 1 from catalog.batch), $1, 'r1', $2, st_makeenvelope($3, $4, $5, $6, 4326), now(), 'test', $7, 'published', $8)
+                values (nextval(pg_get_serial_sequence('intake.batch', 'id')), $1, 'r1', $2, st_makeenvelope($3, $4, $5, $6, 4326), now(), 'test', $7, 'published', $8)
                 returning id
                 """, default, source, region, bounds[0], bounds[1], bounds[2], bounds[3], records.Length, change.Revision);
             foreach (var (id, place, claims) in records)
