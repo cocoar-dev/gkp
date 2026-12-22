@@ -77,8 +77,10 @@ public sealed record EntryClaim(
 
 /// <param name="Superseded">Counts only while no other record of its source describes the place.</param>
 /// <param name="Notable">The source knows an encyclopedia that has the place.</param>
+/// <param name="Articles">In how many languages an encyclopedia has an article about the place, when the source counts them.</param>
 public sealed record RecordClaims(
-    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false);
+    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false,
+    int Articles = 0);
 
 /// <param name="Prominence">How likely a traveller looks for this very place, from 0 to 1.</param>
 public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence);

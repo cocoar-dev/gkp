@@ -12,9 +12,12 @@ try
 
     Console.WriteLine($"Reading {arguments.Source} for {arguments.Region} ...");
     var retrievedAt = DateTimeOffset.UtcNow;
-    using ISource source = arguments.Source == Arguments.Osm
-        ? await OsmExtract.DownloadAsync(arguments)
-        : OvertureRelease.Download(arguments.Release ?? await OvertureRelease.FindLatestAsync(), arguments.Bounds);
+    using ISource source = arguments.Source switch
+    {
+        Arguments.Osm => await OsmExtract.DownloadAsync(arguments),
+        Arguments.Wikidata => await WikidataItems.DownloadAsync(arguments),
+        _ => OvertureRelease.Download(arguments.Release ?? await OvertureRelease.FindLatestAsync(), arguments.Bounds),
+    };
     Console.WriteLine($"Read {source.Release} after {watch.Elapsed.TotalSeconds:F1} s. Delivering ...");
 
     var delivery = new Delivery(source.Key, source.Release, arguments.Region, arguments.Bounds, retrievedAt);

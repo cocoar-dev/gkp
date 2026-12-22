@@ -1,0 +1,145 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Gkp.Platform.Api;
+
+namespace Gkp.Tests;
+
+/// <summary>A source that only adds to places of others, which name them by its identifiers.</summary>
+public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
+{
+    private const string Later = "2026-02-01.0";
+
+    /// <summary>A place of another source that names an item.</summary>
+    private static Delivered Named(Region region, string id, string name, string? item, double north = 0) => new($"{region.Name}-{id}", new
+    {
+        name,
+        position = region.Point(north),
+        source_category = new[] { "tourism", "tourism=museum" },
+        source_wikidata = item,
+    }, null);
+
+    private static Delivered Item(Region region, string id, string name, double north = 0, int articles = 50) => new(id, new
+    {
+        name,
+        position = region.Point(north),
+        website = $"https://{id.ToLowerInvariant()}.example/",
+        short_description = new { de = $"{name} in Musterstadt" },
+        source_articles = articles,
+    }, null);
+
+    private static string NewItem(Region region, int nr = 1) => $"Q{region.Name.Split('-')[1]}{nr:000}";
+
+    private Task<BatchResult> Supplement(Region region, IReadOnlyList<Delivered> items, string release = "2026-01-01.0") => Import(region, items, release, "wikidata");
+
+    [Fact]
+    public async Task An_item_adds_to_the_place_that_names_it()
+    {
+        var region = NewRegion();
+        var item = NewItem(region);
+        Delivered[] places = [Named(region, "a", "Glasmuseum", item), Named(region, "b", "Uhrenmuseum", null, 30)];
+        await Import(region, places, source: "osm");
+        var before = await Prominence(places[0].Id);
+
+        // Another name, and closer to the other place.
+        var result = await Supplement(region, [Item(region, item, "House of Glass", 20)]);
+        Assert.Equal((0, 1, 0, 1), (result.Created, result.Matched, result.Unlinked, result.PlacesChanged));
+        var place = await Place(places[0].Id);
+        Assert.Equal(("Glasmuseum", "House of Glass in Musterstadt", null), (place.Name, place.ShortDescription!.De, place.ShortDescription.En));
+        Assert.Equal(("wikidata", "CC0-1.0"), (place.Facts["website"].Source.Key, place.Facts["website"].Source.License));
+        Assert.Equal("museum", place.Category);
+        Assert.Empty(place.Facts["category"].Alternatives);
+        Assert.True(await Prominence(places[0].Id) > before);
+        Assert.Null((await Place(places[1].Id)).ShortDescription);
+
+        var found = Assert.Single((await Get<SearchAnswer>($"places?q=house+of+glass&bbox={string.Join(',', region.Area)}")).Items);
+        Assert.Equal((place.Id, "House of Glass in Musterstadt"), (found.Id, found.ShortDescription!.De));
+
+        var again = await Supplement(region, [Item(region, item, "House of Glass", 20)], Later);
+        Assert.Equal((0, 0, 1, 0), (again.Matched, again.Changed, again.Unchanged, again.PlacesChanged));
+        var other = await Supplement(region, [Item(region, item, "House of Glass", 20, articles: 60)], Later);
+        Assert.Equal((0, 1, 0, 0), (other.Matched, other.Changed, other.Unchanged, other.PlacesChanged));
+    }
+
+    [Fact]
+    public async Task An_item_never_becomes_a_place()
+    {
+        var region = NewRegion();
+        await Import(region, [Named(region, "a", "Glasmuseum", NewItem(region))], source: "osm");
+        var places = await Platform.Scalar<long>("select count(*) from catalog.place");
+        // Nobody names the one, and the other is the district that has the name of the house.
+        var result = await Supplement(region, [Item(region, NewItem(region, 2), "Glasmuseum"), Item(region, NewItem(region), "Musterstadt", 800)]);
+        Assert.Equal((0, 0, 2, 0), (result.Created, result.Matched, result.Unlinked, result.PlacesChanged));
+        Assert.Equal(places, await Platform.Scalar<long>("select count(*) from catalog.place"));
+        Assert.Null(await PlaceOf(NewItem(region, 2)));
+
+        // It says nothing about where the catalog knows places.
+        var empty = NewRegion();
+        await Supplement(empty, [Item(empty, NewItem(empty), "Glasmuseum")]);
+        Assert.Equal(Coverage.None, (await Get<SearchAnswer>($"places?q=glasmuseum&bbox={string.Join(',', empty.Area)}")).Coverage);
+        Assert.DoesNotContain((await Get<ReferenceAnswer>("reference")).Coverage, c => c.Source == "wikidata");
+        Assert.Contains((await Get<QualityAnswer>("quality")).Coverage, c => c.Region == empty.Name);
+    }
+
+    [Fact]
+    public async Task A_corrected_identifier_takes_the_wrong_facts_away()
+    {
+        var region = NewRegion();
+        var (wrong, right) = (NewItem(region), NewItem(region, 2));
+        await Import(region, [Named(region, "a", "Glasmuseum", wrong)], source: "osm");
+        await Supplement(region, [Item(region, wrong, "Uhrenmuseum")]);
+        Assert.Equal("Uhrenmuseum in Musterstadt", (await Place($"{region.Name}-a")).ShortDescription!.De);
+
+        await Import(region, [Named(region, "a", "Glasmuseum", right)], Later, "osm");
+        var result = await Supplement(region, [Item(region, right, "Glasmuseum")], Later);
+        Assert.Equal((1, 1, 1), (result.Matched, result.Missing, result.PlacesChanged));
+        var place = await Place($"{region.Name}-a");
+        Assert.Equal("Glasmuseum in Musterstadt", place.ShortDescription!.De);
+        Assert.Empty(place.Facts["short_description"].Alternatives);
+        Assert.Null(await PlaceOf(wrong));
+
+        // An item that is only missing still counts.
+        await Import(region, [Named(region, "a", "Glasmuseum", right), Named(region, "b", "Uhrenmuseum", wrong, 60)], Later, "osm");
+        Assert.Equal((1, 1), await Supplement(region, [Item(region, wrong, "Uhrenmuseum", 60)], Later) is var r ? (r.Matched, r.Missing) : default);
+        Assert.Equal("Glasmuseum in Musterstadt", (await Place($"{region.Name}-a")).ShortDescription!.De);
+    }
+
+    [Fact]
+    public async Task An_item_goes_along_with_a_merge_and_back()
+    {
+        var region = NewRegion();
+        var item = NewItem(region);
+        await Import(region, [Named(region, "a", "Glasmuseum", item), Named(region, "b", "Haus Nord", null, 60)], source: "osm");
+        var (named, other) = (await Place($"{region.Name}-a"), await Place($"{region.Name}-b"));
+        var merged = await Editor.PostAsJsonAsync($"/api/v1/places/{named.Id}/merge", new { expectedRevision = named.Revision, into = other.Id });
+        Assert.Equal(HttpStatusCode.OK, merged.StatusCode);
+
+        await Supplement(region, [Item(region, item, "Glasmuseum")]);
+        other = (await Get(other.Id)).Place!;
+        Assert.NotNull(other.ShortDescription);
+        var parted = await Editor.PostAsJsonAsync($"/api/v1/places/{named.Id}/unmerge", new { expectedRevision = other.Revision });
+        Assert.Equal(HttpStatusCode.OK, parted.StatusCode);
+        Assert.Null((await Get(other.Id)).Place!.ShortDescription);
+        Assert.NotNull((await Get(named.Id)).Place!.ShortDescription);
+    }
+
+    [Fact]
+    public async Task A_person_knows_better_what_a_place_is()
+    {
+        var region = NewRegion();
+        var item = NewItem(region);
+        await Import(region, [Named(region, "a", "Glasmuseum", item)], source: "osm");
+        await Supplement(region, [Item(region, item, "Glasmuseum")]);
+        var place = await Edit(await Place($"{region.Name}-a"), Entry("short_description", new { de = "Museum für Glas", en = "museum of glass" }));
+        Assert.Equal(new LocalizedText("Museum für Glas", "museum of glass"), place.ShortDescription);
+        foreach (var value in new object[] { "text", new { }, new { fr = "musée" }, new { de = "" }, new { de = new string('x', 251) } })
+        {
+            var refused = await Editor.PutAsJsonAsync($"/api/v1/places/{place.Id}/entries",
+                new { expectedRevision = place.Revision, entries = new[] { new { attribute = "short_description", value } } });
+            await Fails(refused, HttpStatusCode.BadRequest, "invalid");
+        }
+    }
+
+    private async Task<float> Prominence(string record) =>
+        await Platform.Scalar<float>($"select prominence from catalog.place where id = '{await PlaceOf(record)}'");
+}

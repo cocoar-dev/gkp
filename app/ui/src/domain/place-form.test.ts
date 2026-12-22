@@ -53,6 +53,14 @@ describe('saving a place', () => {
     expect(findProblems(form, toForm(place), place)).toEqual({ website: 'only_replace' });
   });
 
+  it('sends a short description in the languages that have one', () => {
+    const form = toForm(place);
+    form.short_description.de = ' Kunstmuseum in Wien ';
+    expect(toChange(form, toForm(place), options).entries.map((e) => [e.attribute, e.value])).toEqual([['short_description', { de: 'Kunstmuseum in Wien' }]]);
+    const known = { ...place, shortDescription: { de: 'Kunstmuseum in Wien', en: null } };
+    expect(changedAttributes(toForm(known), form)).toEqual([]);
+  });
+
   it('needs name, category and position for a new place', () => {
     expect(findProblems(toForm(), toForm())).toEqual({ name: 'required', category: 'required', position: 'required' });
   });

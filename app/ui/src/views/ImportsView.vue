@@ -2,7 +2,7 @@
 import { CoarButton, CoarNotice, CoarProgressBar, CoarSpinner, useDialog } from '@cocoar/vue-ui';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api/client';
-import type { BatchInfo, BatchStatus, Finding, IntakeInfo } from '../api/contracts';
+import type { BatchInfo, BatchResult, BatchStatus, Finding, IntakeInfo } from '../api/contracts';
 import NoteDialog from '../components/NoteDialog.vue';
 import StateMessage from '../components/StateMessage.vue';
 import StatusText, { type Tone } from '../components/StatusText.vue';
@@ -33,7 +33,9 @@ const statusTone: Record<BatchStatus, Tone> = {
 };
 const findingTone: Record<Finding['severity'], Tone> = { info: 'neutral', warning: 'warning', blocking: 'error' };
 const sourceName = (key: string) => session.reference.sources.find((s) => s.key === key)?.name ?? key;
-const results = ['created', 'matched', 'merged', 'changed', 'unchanged', 'open', 'missing', 'placesChanged'] as const;
+const results = ['created', 'matched', 'merged', 'changed', 'unchanged', 'open', 'missing', 'unlinked', 'placesChanged'] as const;
+/** Only a source that adds to places of others can have records without a place. */
+const shown = (result: BatchResult) => results.filter((name) => name !== 'unlinked' || result.unlinked > 0);
 
 // Publishing goes on in the platform, also without this page.
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -148,7 +150,7 @@ async function reject(batch: BatchInfo): Promise<void> {
               </div>
             </template>
             <dl v-if="batch.result">
-              <div v-for="name in results" :key="name">
+              <div v-for="name in shown(batch.result)" :key="name">
                 <dt class="muted">{{ t(`imports.result.${name}`) }}</dt>
                 <dd class="num">{{ number(batch.result[name]) }}</dd>
               </div>

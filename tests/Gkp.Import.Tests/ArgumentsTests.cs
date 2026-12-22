@@ -9,6 +9,8 @@ public sealed class ArgumentsTests
     {
         Assert.Equal(new Arguments("overture", "vienna", Vienna), Arguments.Parse(["overture", "--region", "vienna"]));
         Assert.Equal(new Arguments("osm", "vienna", Vienna, File: Region.Known["vienna"].Osm), Arguments.Parse(["osm", "--region", "vienna"]));
+        // The extract says which items to ask for.
+        Assert.Equal(new Arguments("wikidata", "vienna", Vienna, File: Region.Known["vienna"].Osm), Arguments.Parse(["wikidata", "--region", "vienna"]));
     }
 
     [Fact]
@@ -47,5 +49,7 @@ public sealed class ArgumentsTests
     [InlineData("osm", "--region", "vienna", "--file", "http://example.org/some.osm.pbf")]
     [InlineData("osm", "--region", "vienna", "--release", "latest")]
     [InlineData("osm", "--region", "vienna", "--release", "2026-02-30")]
+    [InlineData("wikidata", "--region", "vienna", "--release", "2026-01-31")]
+    [InlineData("wikidata", "--region", "x", "--bbox", "1,2,3,4")]
     public void Anything_else_is_refused(params string[] args) => Assert.Throws<UsageException>(() => Arguments.Parse(args));
 }

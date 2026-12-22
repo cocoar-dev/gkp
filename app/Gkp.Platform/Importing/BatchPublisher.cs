@@ -100,7 +100,9 @@ public sealed class BatchPublisher(
                 // Another process may have taken it while this one waited for its turn.
                 var batch = await Find(change.Connection, id, cancellationToken) ?? throw new NotQueuedException();
                 await RequireUnopposed(change.Connection, id, batch, cancellationToken);
-                var result = await new BatchPublication(change, engine, reference, matching, id, batch.Source, batch.Region, batch.Release).Run();
+                var result = batch.Supplements
+                    ? await new SupplementPublication(change, engine, reference, id, batch.Source, batch.Region).Run()
+                    : await new BatchPublication(change, engine, reference, matching, id, batch.Source, batch.Region, batch.Release).Run();
                 await change.Connection.Execute(
                     "update catalog.batch set status = 'published', published_revision = $2, result = $3::jsonb where id = $1",
                     cancellationToken, id, change.Revision, JsonSerializer.Serialize(result, CatalogEngine.Json));
@@ -152,10 +154,11 @@ public sealed class BatchPublisher(
 
     private static async Task<Queued?> Find(NpgsqlConnection connection, long id, CancellationToken cancellationToken) =>
         (await connection.QueryLong("""
-            select source_key, release, region, decided_by, findings from catalog.batch where id = $1 and status = 'publishing' for update
+            select b.source_key, b.release, b.region, b.decided_by, b.findings, s.supplements
+            from catalog.batch b join catalog.source s on s.key = b.source_key where b.id = $1 and b.status = 'publishing' for update of b
             """, row => new Queued(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
-                row.GetFieldValue<JsonElement>(4).Deserialize<Finding[]>(CatalogEngine.Json)!), cancellationToken, id)).SingleOrDefault();
+                row.GetFieldValue<JsonElement>(4).Deserialize<Finding[]>(CatalogEngine.Json)!, row.GetBoolean(5)), cancellationToken, id)).SingleOrDefault();
 
     private static async Task Decide(
         NpgsqlConnection connection, long batch, string update, Func<string, string> refusal, CancellationToken cancellationToken, params object?[] values)
@@ -170,7 +173,7 @@ public sealed class BatchPublisher(
     // A null alone has no type the database could infer.
     private static object Typed(object? value) => value ?? new NpgsqlParameter { Value = DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text };
 
-    private sealed record Queued(string Source, string Release, string Region, string DecidedBy, IReadOnlyList<Finding> Findings);
+    private sealed record Queued(string Source, string Release, string Region, string DecidedBy, IReadOnlyList<Finding> Findings, bool Supplements);
 
     private sealed class NotQueuedException : Exception;
 }

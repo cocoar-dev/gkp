@@ -26,7 +26,7 @@ internal static class PlaceDescriptions
     /// <param name="id">Only for a candidate.</param>
     public static MatchCandidate Read(NpgsqlDataReader row, int first, Reference reference, string id = "")
     {
-        var category = row.GetString(first + 4);
+        var category = row.Optional<string>(first + 4);
         return new()
         {
             Id = id,

@@ -32,8 +32,10 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
 
     private const int MaxExternalId = 200;
     private const int MaxList = 50;
+    private const int MaxArticles = 1_000;
 
-    internal CheckedClaims Check(string source, DeliveredRecord record)
+    /// <param name="supplements">The source only adds to places of others, so it need not know what kind of place it is.</param>
+    internal CheckedClaims Check(string source, bool supplements, DeliveredRecord record)
     {
         var discarded = new List<string>();
         var claims = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -48,6 +50,7 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
                     {
                         SourceCategory => Names(claim.Value),
                         SourceDatasets => Datasets(claim.Value),
+                        PlaceResolver.SourceArticles => Articles(claim.Value),
                         _ when claim.Name.StartsWith(SourcePrefix, StringComparison.Ordinal) => JsonSerializer.SerializeToElement(Text(claim.Name, claim.Value), CatalogEngine.Json),
                         _ => attributes.Check(claim.Name, claim.Value),
                     };
@@ -65,12 +68,12 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
             unknown = category is null ? names.EnumerateArray().Last().GetString() : null;
             claims[Attributes.Category] = JsonSerializer.SerializeToElement(category ?? Reference.Unknown);
         }
-        else if (claims.TryAdd(Attributes.Category, JsonSerializer.SerializeToElement(Reference.Unknown)))
+        else if (!supplements && claims.TryAdd(Attributes.Category, JsonSerializer.SerializeToElement(Reference.Unknown)))
         {
             unknown = "";
         }
 
-        if (!Attributes.Required.All(claims.ContainsKey) || record.ExternalId.Length is 0 or > MaxExternalId)
+        if (!Attributes.Required.All(a => claims.ContainsKey(a) || (supplements && a == Attributes.Category)) || record.ExternalId.Length is 0 or > MaxExternalId)
         {
             return new(null, [], null);
         }
@@ -100,6 +103,11 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
                     d.TryGetProperty("license", out var license) && license.ValueKind != JsonValueKind.Null ? Text("license", license) : null)
                 : throw ProblemException.Invalid($"'{SourceDatasets}' must hold objects.")).ToArray(), CatalogEngine.Json)
             : throw ProblemException.Invalid($"'{SourceDatasets}' must be a list.");
+
+    private static JsonElement Articles(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var articles) && articles is >= 0 and <= MaxArticles
+            ? value
+            : throw ProblemException.Invalid($"'{PlaceResolver.SourceArticles}' must be a whole number up to {MaxArticles}.");
 
     private static string Text(string what, JsonElement value)
     {

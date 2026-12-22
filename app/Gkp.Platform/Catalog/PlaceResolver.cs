@@ -17,12 +17,15 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     /// <summary>What a source says of an encyclopedia that has the place.</summary>
     private static readonly string[] Encyclopedias = ["source_wikidata", "source_wikipedia"];
 
+    /// <summary>In how many languages an encyclopedia has an article about the place.</summary>
+    internal const string SourceArticles = "source_articles";
+
     /// <summary>
     /// Sources in the order of preference. People on site keep OpenStreetMap by hand: it knows the kind of a place, its
     /// position and its local name better. Overture has more places and says which ones closed.
     /// </summary>
     private readonly SourcePolicy _policy = new(
-        ["osm", "overture"], new Dictionary<string, IReadOnlyList<string>>(), reference.Categories.ToDictionary(c => c.Key, c => c.Weight));
+        ["osm", "overture", "wikidata"], new Dictionary<string, IReadOnlyList<string>>(), reference.Categories.ToDictionary(c => c.Key, c => c.Weight));
 
     // The place itself has rank 0, the places merged into it have rank 1. The lateral joins look up every place in an
     // index. In the middle of an import nobody has counted the new rows yet, and the planner would sort whole tables.
@@ -123,7 +126,8 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
                 row.IsDBNull(5) ? null : row.GetFloat(5),
                 row.GetInt32(1),
                 row.GetBoolean(6),
-                Encyclopedias.Any(claims.ContainsKey)));
+                Encyclopedias.Any(claims.ContainsKey),
+                claims.TryGetValue(SourceArticles, out var articles) ? articles.GetInt32() : 0));
             return true;
         }, change.CancellationToken, places);
         return [.. places.Select(id => new PlaceClaims(id.ToString(), entries[id], records[id]))];

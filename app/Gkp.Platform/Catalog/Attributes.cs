@@ -16,6 +16,7 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     public const string Website = "website";
     public const string Email = "email";
     public const string Phone = "phone";
+    public const string ShortDescription = "short_description";
     public const string Description = "description";
     public const string OperatingStatus = "operating_status";
     public const string OpeningHours = "opening_hours";
@@ -25,10 +26,12 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
 
     private static readonly string[] OperatingStatuses = ["operational", "temporarily_closed", "permanently_closed"];
 
+    private static readonly string[] Languages = ["de", "en"];
+
     private static readonly string[] AddressParts = ["street", "postcode", "locality", "region", "country"];
 
     public static IReadOnlyList<string> All { get; } =
-        [Name, Aliases, Category, Position, Address, Website, Email, Phone, Description, OperatingStatus, OpeningHours, VisitMinutes];
+        [Name, Aliases, Category, Position, Address, Website, Email, Phone, ShortDescription, Description, OperatingStatus, OpeningHours, VisitMinutes];
 
     /// <summary>Without these there is no place.</summary>
     public static IReadOnlyList<string> Required { get; } = [Name, Category, Position];
@@ -44,6 +47,7 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         Website => Json(CheckWebsite(attribute, Text(attribute, value, 2000))),
         Email => Json(CheckEmail(Text(attribute, value, 254))),
         Phone => Json(CheckPhone(Text(attribute, value, 50))),
+        ShortDescription => Json(ReadShortDescription(value)),
         Description => Json(Text(attribute, value, 5000, multiline: true)),
         OperatingStatus => Json(OneOf(attribute, value, OperatingStatuses)),
         OpeningHours => CheckSchedule(value),
@@ -151,6 +155,19 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         }
 
         return address;
+    }
+
+    private static Dictionary<string, string> ReadShortDescription(JsonElement value)
+    {
+        var texts = new Dictionary<string, string>();
+        foreach (var text in value.ValueKind == JsonValueKind.Object ? value.EnumerateObject().Where(t => t.Value.ValueKind != JsonValueKind.Null) : [])
+        {
+            texts[text.Name] = Text(ShortDescription, text.Value, 250);
+        }
+
+        return texts.Count > 0 && texts.Keys.All(Languages.Contains)
+            ? texts
+            : throw ProblemException.Invalid($$"""'{{ShortDescription}}' must have the form {"de": "Museum in Wien", "en": "museum in Vienna"} with at least one of both.""");
     }
 
     private static string CheckEmail(string email) =>

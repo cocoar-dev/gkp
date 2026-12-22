@@ -13,6 +13,11 @@ if (args is ["publish", ..])
     return await PublishCommand.Run(args[1..], Console.Out);
 }
 
+if (args is ["resolve", ..])
+{
+    return await ResolveCommand.Run(args[1..], Console.Out);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {

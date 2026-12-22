@@ -4,20 +4,24 @@ using System.Text.RegularExpressions;
 namespace Gkp.Import;
 
 /// <param name="Release">The version to read. Null for the latest, or for what the file says.</param>
-/// <param name="File">The extract of OpenStreetMap: a path or an address. Null for Overture.</param>
+/// <param name="File">The extract of OpenStreetMap: a path or an address. Null for Overture. For Wikidata it says which items the places have.</param>
 internal sealed partial record Arguments(string Source, string Region, Bounds Bounds, string? Release = null, string? File = null)
 {
     internal const string Overture = "overture";
 
     internal const string Osm = "osm";
 
+    internal const string Wikidata = "wikidata";
+
     internal const string Usage = """
         Usage: Gkp.Import overture --region <name> [--bbox west,south,east,north] [--release latest|<version>]
                Gkp.Import osm      --region <name> [--bbox west,south,east,north] [--file <path or address>] [--release <date>]
+               Gkp.Import wikidata --region <name> [--bbox west,south,east,north] [--file <path or address>]
 
-        Delivers the places of Overture Maps or OpenStreetMap in a region into the schema "intake". Nothing is published by it.
+        Delivers the places of Overture Maps or OpenStreetMap in a region into the schema "intake", or what Wikidata says about
+        those of OpenStreetMap. Nothing is published by it.
 
-          --region   A name of regions.json, or any other name together with --bbox (and --file for osm)
+          --region   A name of regions.json, or any other name together with --bbox (and --file for osm and wikidata)
           --bbox     The area of the region in degrees
           --release  overture: the release, by default the latest
                      osm: the date of the data, only needed when the file does not say it
@@ -28,16 +32,16 @@ internal sealed partial record Arguments(string Source, string Region, Bounds Bo
 
     internal static Arguments Parse(IReadOnlyList<string> args)
     {
-        if (args.Count == 0 || args[0] is not (Overture or Osm))
+        if (args.Count == 0 || args[0] is not (Overture or Osm or Wikidata))
         {
-            throw new UsageException("The first argument is the source: overture or osm.");
+            throw new UsageException("The first argument is the source: overture, osm or wikidata.");
         }
 
         var source = args[0];
         var options = new Dictionary<string, string>();
         for (var i = 1; i < args.Count; i += 2)
         {
-            if (args[i] is not ("--region" or "--bbox" or "--release") && (args[i], source) is not ("--file", Osm))
+            if ((args[i], source) is not (("--region" or "--bbox", _) or ("--release", Overture or Osm) or ("--file", Osm or Wikidata)))
             {
                 throw new UsageException($"Unknown option of {source}: {args[i]}");
             }

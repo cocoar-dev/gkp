@@ -169,12 +169,13 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
         while (await reader.ReadAsync(snapshot.CancellationToken))
         {
-            var limit = reader.GetInt32(13);
+            var limit = reader.GetInt32(PlaceReader.Columns + 4);
             rows[limit] = rows.GetValueOrDefault(limit) + 1;
             var place = PlaceReader.Summary(reader);
             candidates.TryAdd(place.Id, new(
-                place with { Metres = reader.IsDBNull(11) ? null : Math.Round(reader.GetDouble(11), 1) },
-                reader.GetFieldValue<string[]>(9), reader.GetString(12), named.Contains(place.Category), reader.GetFloat(10)));
+                place with { Metres = reader.IsDBNull(PlaceReader.Columns + 2) ? null : Math.Round(reader.GetDouble(PlaceReader.Columns + 2), 1) },
+                reader.GetFieldValue<string[]>(PlaceReader.Columns), reader.GetString(PlaceReader.Columns + 3), named.Contains(place.Category),
+                reader.GetFloat(PlaceReader.Columns + 1)));
         }
 
         return (candidates, rows.Any(r => r.Value >= r.Key));
@@ -208,7 +209,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         var area = areas.Count == 1 ? areas[0] : $"st_intersection({areas[0]}, {areas[1]})";
         command.CommandText = $"""
             select case when st_covers(st_union(c.area), a.area) then 'covered' when st_intersects(st_union(c.area), a.area) then 'partly' end
-            from (select {area} as area) a left join catalog.coverage c on st_intersects(c.area, a.area)
+            from (select {area} as area) a left join catalog.coverage c on not c.supplements and st_intersects(c.area, a.area)
             group by a.area
             """;
         return await command.ExecuteScalarAsync(snapshot.CancellationToken) switch

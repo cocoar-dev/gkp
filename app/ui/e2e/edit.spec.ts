@@ -18,6 +18,22 @@ test('a contradiction is settled by the own value or by the source', async ({ pa
   await expect(page.getByRole('link', { name: '+43 1 5550101' })).toBeVisible();
 });
 
+test('a short description is shown in the list and the details, and can be replaced', async ({ page }) => {
+  await page.goto('/?q=lindenplatz');
+  const row = page.getByRole('link', { name: /Museum am Lindenplatz/ });
+  await expect(row).toContainText('Kunstmuseum in Musterstadt');
+  await expect(row).not.toContainText('art museum');
+  await row.click();
+  await expect(page.getByRole('banner').or(page.locator('header')).filter({ hasText: 'Museum am Lindenplatz' })).toContainText('Kunstmuseum in Musterstadt');
+
+  await page.getByRole('link', { name: 'Bearbeiten' }).click();
+  await expect(field(page, 'Kurzbeschreibung auf Englisch')).toHaveValue('art museum in Musterstadt');
+  await field(page, 'Kurzbeschreibung auf Deutsch').fill('Gemälde aus fünf Jahrhunderten');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page).toHaveURL(/\/places\/[^/]+$|\/places\/[^/]+\?/);
+  await expect(page.getByText('Gemälde aus fünf Jahrhunderten').first()).toBeVisible();
+});
+
 test('a new place gets its position from the map and warns about a similar one', async ({ page }) => {
   await page.goto('/new');
   await field(page, 'Name').fill('Eissalon Polar');

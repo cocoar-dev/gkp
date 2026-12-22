@@ -8,6 +8,9 @@ public readonly record struct Position(double Lat, double Lon);
 
 public sealed record Address(string? Street, string? Postcode, string? Locality, string? Region, string? Country);
 
+/// <summary>A text in the languages somebody wrote it in, at least one.</summary>
+public sealed record LocalizedText(string? De, string? En);
+
 /// <summary>Whether a business operates. Not to be confused with <see cref="Resolution"/>, which is about the identifier.</summary>
 public enum OperatingStatus
 {
@@ -24,6 +27,9 @@ public sealed record PlaceSummary
     public required string Category { get; init; }
     public required Position Position { get; init; }
     public Address? Address { get; init; }
+
+    /// <summary>What it is, in a few words.</summary>
+    public LocalizedText? ShortDescription { get; init; }
     public required OperatingStatus OperatingStatus { get; init; }
 
     /// <summary>A person entered at least one of the facts.</summary>
@@ -94,6 +100,9 @@ public sealed record PlaceProfile
     /// <summary>The schedule as entered. Use <c>/places/{id}/hours</c> for the hours of a day.</summary>
     public JsonElement? OpeningHours { get; init; }
     public int? VisitMinutes { get; init; }
+
+    /// <summary>What it is, in a few words.</summary>
+    public LocalizedText? ShortDescription { get; init; }
     public string? Description { get; init; }
     public required bool Curated { get; init; }
     public required IReadOnlyList<string> Conflicts { get; init; }
@@ -260,7 +269,9 @@ public sealed record Finding(string Code, string Severity, int Count, string? De
 /// <param name="Changed">Linked records with other claims than before.</param>
 /// <param name="Open">Records of the batch about which a person is asked.</param>
 /// <param name="Missing">Records the batch no longer contains.</param>
-public sealed record BatchResult(int Created, int Matched, int Merged, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds);
+/// <param name="Unlinked">Records of a source that only adds to places of others, when none of these is meant.</param>
+public sealed record BatchResult(
+    int Created, int Matched, int Merged, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds, int Unlinked = 0);
 
 public sealed record PublishBatch(bool Force = false);
 
@@ -314,7 +325,10 @@ public sealed record QualityAnswer(
 
 public sealed record CountItem(string Key, int Count);
 
-/// <summary>A region that was imported from a source.</summary>
+/// <summary>
+/// A region that was imported from a source. The reference has only those that say where the catalog knows places, the
+/// quality also those of sources that add to them.
+/// </summary>
 /// <param name="Bounds">West, south, east and north.</param>
 public sealed record CoverageInfo(string Source, string Region, string Release, int Records, DateTimeOffset RetrievedAt, IReadOnlyList<double> Bounds);
 

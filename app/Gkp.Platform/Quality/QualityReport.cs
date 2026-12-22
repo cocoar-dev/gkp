@@ -29,6 +29,6 @@ public sealed class QualityReport(CatalogReader catalog)
             await Count("category"),
             await Count("operating_status"),
             await Count("attribute", "catalog.place, jsonb_object_keys(facts) attribute"),
-            await snapshot.Regions(cancellationToken));
+            await snapshot.Regions(supplements: true, cancellationToken));
     }, cancellationToken);
 }

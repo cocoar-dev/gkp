@@ -80,6 +80,9 @@ pub struct Record {
     /// The source knows an encyclopedia that has the place.
     #[serde(default)]
     pub notable: bool,
+    /// In how many languages an encyclopedia has an article about the place, when the source counts them.
+    #[serde(default)]
+    pub articles: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -149,6 +152,9 @@ fn resolve(place: &Place, policy: &Policy, now: &str) -> Resolved {
     Resolved { id: place.id.clone(), prominence: prominence(&records, &facts, &policy.weights), facts }
 }
 
+/// With articles in so many languages nothing can be better known.
+const WORLD_FAMOUS: f64 = 100.0;
+
 fn prominence(records: &[&Record], facts: &BTreeMap<String, Fact>, weights: &BTreeMap<String, f64>) -> f64 {
     let text = |attribute: &str| facts.get(attribute).and_then(|f| f.value.as_str());
     let weight = text("category").and_then(|c| weights.get(c)).copied().unwrap_or(0.0);
@@ -156,7 +162,11 @@ fn prominence(records: &[&Record], facts: &BTreeMap<String, Fact>, weights: &BTr
     let curated = facts.values().any(|f| matches!(f.origin, Origin::Entry(_)));
     let certain = records.iter().map(|r| r.confidence.unwrap_or(0.8)).fold(if curated { 1.0 } else { 0.0 }, f64::max);
     // A shop that has an article of its own is one that people travel to.
-    let weight = if records.iter().any(|r| r.notable) { 0.5 + 0.5 * weight } else { 0.7 * weight };
+    let weight = if records.iter().any(|r| r.notable) { 0.45 + 0.3 * weight } else { 0.7 * weight };
+    // Every small museum has an article in one language. What the world knows has one in many, whatever its category.
+    let articles = records.iter().map(|r| r.articles).max().unwrap_or(0);
+    let fame = (f64::from(articles).ln_1p() / WORLD_FAMOUS.ln_1p()).min(1.0);
+    let weight = weight + (1.0 - weight) * fame;
     let closed = if text("operating_status") == Some("permanently_closed") { 0.1 } else { 1.0 };
     weight * (0.5 + 0.5 * certain) * closed
 }
@@ -261,6 +271,20 @@ mod tests {
         assert_eq!(prominence(json!({ "claims": { "category": "warehouse" } })), 0.0);
         let shop = json!({ "notable": true, "claims": { "category": "shop" } });
         assert!(prominence(shop) > prominence(json!({ "confidence": 0.2 })));
+    }
+
+    #[test]
+    fn fame_counts_more_than_the_category() {
+        let prominence = |category: &str, articles: u32| {
+            let record = json!({ "id": "1", "source": "alpha", "claims": { "category": category }, "notable": true, "articles": articles });
+            let policy = json!({ "weights": { "museum": 1.0, "castle": 0.6 } });
+            let request = json!({ "now": NOW, "policy": policy, "items": [{ "id": "p", "records": [record] }] });
+            resolve_all(serde_json::from_value(request).unwrap()).unwrap().items[0].prominence
+        };
+        assert!(prominence("castle", 60) > prominence("museum", 3));
+        assert!(prominence("museum", 3) > prominence("museum", 0));
+        assert!(prominence("museum", 60) > prominence("castle", 60));
+        assert!(prominence("museum", 500) <= 1.0);
     }
 
     fn record(id: &str, source: &str, claims: Value) -> Value {
