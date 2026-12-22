@@ -85,7 +85,7 @@ pub const NEARBY: f64 = 1000.0;
 /// What a word of a landmark counts less at the end of that walk. The nearest branch is the one that is meant.
 const WALK: f64 = 0.15;
 
-/// What the address counts less when it says the place that is meant, but is further away. `Example Road` is in many towns,
+/// What an address or a name counts less when it says the place that is meant, but is further away. `Example Road` is in many towns,
 /// and only one of them is `Example`.
 const BEYOND: f64 = 0.2;
 
@@ -136,31 +136,35 @@ fn text_score(request: &Request, candidate: &Candidate) -> f64 {
     scores.fold(0.0, f64::max)
 }
 
-/// How well the place is of a kind that the query asks for, and where it says.
+/// How well the place is of a kind that the query asks for, and where it says. Its name says that as well as its address:
+/// `Example Park` is one of the parks in `Example`.
 fn kind_score(request: &Request, candidate: &Candidate) -> f64 {
     let kinds: Vec<&Kind> = candidate.kinds.iter().filter_map(|i| request.kinds.get(*i)).collect();
     if kinds.is_empty() {
         return 0.0;
     }
-    let words = address_words(&candidate.address);
+    let texts = [&candidate.address, &candidate.name].map(|text| address_words(text));
     let scores = kinds.into_iter().map(|kind| {
-        let address = kind.address.as_ref().map_or(0.0, |asked| ADDRESS * in_address(&fold(asked), &words));
+        let said = kind.address.as_ref().map_or(0.0, |asked| {
+            let asked = fold(asked);
+            ADDRESS * texts.iter().map(|words| said_by(&asked, words)).fold(0.0, f64::max)
+        });
         let landmarks = request.landmarks.iter().filter(|l| kind.landmark.contains(&l.key));
         let metres = landmarks.map(|l| candidate.position.map_or(f64::INFINITY, |p| distance(p, l.position))).reduce(f64::min);
         match metres {
-            None => address,
-            Some(metres) if metres <= kind.metres => address.max(ADDRESS - WALK * metres / kind.metres),
-            Some(_) => address - BEYOND,
+            None => said,
+            Some(metres) if metres <= kind.metres => said.max(ADDRESS - WALK * metres / kind.metres),
+            Some(_) => said - BEYOND,
         }
     });
     scores.fold(0.0, f64::max)
 }
 
-/// How much of the asked words an address has, or 0 when one that tells it apart is missing.
-fn in_address(asked: &str, address: &[String]) -> f64 {
+/// How many of the asked words are among these, or 0 when one that tells the place apart is missing.
+fn said_by(asked: &str, words: &[String]) -> f64 {
     let (mut found, mut all) = (0.0, 0.0);
     for word in asked.split(' ') {
-        let score = best(written_out(word), false, address.iter().map(String::as_str));
+        let score = best(written_out(word), false, words.iter().map(String::as_str));
         if tells_apart(word) && score < MEANT {
             return 0.0;
         }
@@ -534,6 +538,7 @@ mod tests {
             let candidates = vec![
                 place("The Lion", "9 Side Lane", 51.508, &[0]),
                 place("The Swan", "", 51.501, &[0]),
+                place("Old Muster", "", 51.507, &[0]),
                 place("The Crown", "20 Muster Road", 51.6, &[0]),
                 place("The Bell", "9 Side Lane", 51.6, &[0]),
                 place("Muster Pubs", "", 51.7, &[]),
@@ -545,12 +550,19 @@ mod tests {
             let items = rank(&Request { query: vec!["pubs muster".into()], landmarks, kinds, candidates, limit: 10 }).items;
             items.into_iter().map(|i| i.id).collect::<Vec<_>>()
         };
-        // What is called like the question comes first, and then the nearest. A road of the same name is somewhere else.
-        assert_eq!(search(&["muster"], Some("Muster"), NEARBY), ["Muster Pubs", "The Swan", "The Lion", "The Crown"]);
+        // What is called like the question comes first, then what says the district, and then the nearest. A road of the same
+        // name is somewhere else.
+        assert_eq!(
+            search(&["muster"], Some("Muster"), NEARBY),
+            ["Muster Pubs", "Old Muster", "The Swan", "The Lion", "The Crown"]
+        );
         // Nobody knows the district, so the addresses say it.
-        assert_eq!(search(&[], Some("Muster"), NEARBY), ["Muster Pubs", "The Crown"]);
+        assert_eq!(search(&[], Some("Muster"), NEARBY), ["Muster Pubs", "Old Muster", "The Crown"]);
         // A whole city has everything around its middle.
-        assert_eq!(search(&["muster"], None, 20_000.0), ["Muster Pubs", "The Swan", "The Lion", "The Bell", "The Crown"]);
+        assert_eq!(
+            search(&["muster"], None, 20_000.0),
+            ["Muster Pubs", "The Swan", "Old Muster", "The Lion", "The Bell", "The Crown"]
+        );
     }
 
     #[test]

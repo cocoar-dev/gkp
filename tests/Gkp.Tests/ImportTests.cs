@@ -333,6 +333,20 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         Assert.Equal(await PlaceOf($"{region.Name}-a"), await PlaceOf($"{region.Name}-c"));
     }
 
+    /// <summary>Its middle is next to shops with its name, and nobody should have to say that these are something else.</summary>
+    [Fact]
+    public async Task A_district_is_none_of_the_places_in_it()
+    {
+        var region = NewRegion();
+        Delivered Record(string id, string name, double north, params string[] category) =>
+            new($"{region.Name}-{id}", new { name, position = region.Point(north), source_category = category });
+        await Import(region, [Record("a", "Musterviertel", 5, "services_and_business"), Record("b", "Musterviertel Immobilien", 10), Record("c", "Musterviertel", 20, "arts_and_entertainment")]);
+        var result = await Import(region, [Record("d", "Musterviertel", 0, "place", "place=suburb")], source: "osm");
+
+        Assert.Equal((1, 0, 0), (result.Created, result.Matched, result.Open));
+        Assert.Equal("district", (await Place($"{region.Name}-d")).Category);
+    }
+
     [Fact]
     public async Task A_withdrawn_place_does_not_come_back()
     {

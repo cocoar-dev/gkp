@@ -36,6 +36,7 @@ internal static class PlaceDescriptions
             Category = category,
             CategoryGroup = reference.Kind(category),
             Spacious = reference.IsSpacious(category),
+            Area = reference.IsArea(category),
             Tenant = reference.IsTenant(category),
             Street = row.Optional<string>(first + 5),
             Locality = row.Optional<string>(first + 6),

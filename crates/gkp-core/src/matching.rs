@@ -22,6 +22,9 @@ pub struct Description {
     /// Places of the category cover hectares: one source puts a park in its middle, another one at its gate.
     #[serde(default)]
     pub spacious: bool,
+    /// Whether places of the category have others in them, such as a district. Missing without a category.
+    #[serde(default)]
+    pub area: Option<bool>,
     /// Businesses of the category come and go in rooms that stay: another name there is another place.
     #[serde(default)]
     pub tenant: bool,
@@ -428,10 +431,15 @@ impl Common {
     }
 }
 
+/// Many a shop is called like its district, and is never the district.
+fn is_inside(a: &Prepared, b: &Prepared) -> bool {
+    both(&a.of.area, &b.of.area, |a, b| a == b) == Some(false)
+}
+
 /// The evidence for a place that is or may be the described one. Its verdict depends on the other places.
 fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Found> {
     let metres = distance(record.of.position, place.of.position);
-    if metres > MAX_METRES {
+    if metres > MAX_METRES || is_inside(record, place) {
         return None;
     }
     let common = Common::new(metres, record, place);
@@ -489,7 +497,9 @@ pub fn duplicate(request: &DuplicateRequest) -> Judgement {
     let name = name_similarity(&place, &other);
     let outcome = match () {
         // The museum and its shop share the name, the address and the phone.
-        _ if common.metres > DUPLICATE || name < SAME_NAME || common.group == Some(false) => Outcome::New,
+        _ if common.metres > DUPLICATE || name < SAME_NAME || common.group == Some(false) || is_inside(&place, &other) => {
+            Outcome::New
+        }
         _ if common.phone == Some(true) && common.street == Some(true) => Outcome::Same,
         _ => Outcome::Uncertain,
     };
@@ -708,6 +718,7 @@ mod tests {
             category: None,
             category_group: None,
             spacious: false,
+            area: None,
             tenant: false,
             street: None,
             locality: None,
@@ -1023,6 +1034,19 @@ mod tests {
         for (record, place) in open {
             assert_eq!(decide_between(sketch(record), vec![sketch(place)]).outcome, Outcome::Uncertain, "{record:?}, {place:?}");
         }
+    }
+
+    #[test]
+    fn what_is_called_like_the_district_is_not_the_district() {
+        let of = |area| Description { area, ..at("Musterviertel", 0.0) };
+        let district = of(Some(true));
+        assert_eq!(decide_between(district.clone(), vec![of(Some(false))]).outcome, Outcome::New);
+        assert_eq!(decide_between(of(Some(false)), vec![district.clone()]).outcome, Outcome::New);
+        assert_eq!(decide_between(district.clone(), vec![of(Some(false)), district.clone()]).id.as_deref(), Some("place-1"));
+        // Nobody said yet what it is.
+        assert_eq!(decide_between(of(None), vec![district.clone()]).outcome, Outcome::Same);
+        let twice = |other| duplicate(&DuplicateRequest { place: district.clone(), other }).outcome;
+        assert_eq!((twice(of(Some(false))), twice(district.clone())), (Outcome::New, Outcome::Uncertain));
     }
 
     #[test]
