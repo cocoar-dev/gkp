@@ -11,6 +11,7 @@ import MergeDialog from '../components/MergeDialog.vue';
 import NoteDialog from '../components/NoteDialog.vue';
 import PlaceFacts from '../components/PlaceFacts.vue';
 import PlaceHistory from '../components/PlaceHistory.vue';
+import PlaceImage from '../components/PlaceImage.vue';
 import PlaceRow from '../components/PlaceRow.vue';
 import PlaceSources from '../components/PlaceSources.vue';
 import StateMessage from '../components/StateMessage.vue';
@@ -164,6 +165,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
           <p class="muted">{{ categoryName(place.category) }}</p>
         </div>
       </header>
+      <PlaceImage v-if="place.image" :image="place.image" :name="place.name" />
       <div class="row states">
         <StatusText :tone="place.operatingStatus === 'operational' ? 'success' : 'neutral'">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>
         <StatusText v-if="place.curated">{{ t('place.curated') }}</StatusText>

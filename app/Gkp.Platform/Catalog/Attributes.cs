@@ -18,9 +18,13 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     public const string Phone = "phone";
     public const string ShortDescription = "short_description";
     public const string Description = "description";
+    public const string Image = "image";
     public const string OperatingStatus = "operating_status";
     public const string OpeningHours = "opening_hours";
     public const string VisitMinutes = "visit_minutes";
+
+    /// <summary>Pictures are only taken from Wikimedia Commons, where everybody can check the license.</summary>
+    public static IReadOnlyList<string> ImageHosts { get; } = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 
     private const int MaxAliases = 50;
 
@@ -30,8 +34,10 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
 
     private static readonly string[] AddressParts = ["street", "postcode", "locality", "region", "country"];
 
+    private static readonly string[] ImageParts = ["url", "page", "author", "license", "licenseUrl"];
+
     public static IReadOnlyList<string> All { get; } =
-        [Name, Aliases, Category, Position, Address, Website, Email, Phone, ShortDescription, Description, OperatingStatus, OpeningHours, VisitMinutes];
+        [Name, Aliases, Category, Position, Address, Website, Email, Phone, ShortDescription, Description, Image, OperatingStatus, OpeningHours, VisitMinutes];
 
     /// <summary>Without these there is no place.</summary>
     public static IReadOnlyList<string> Required { get; } = [Name, Category, Position];
@@ -47,8 +53,9 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         Website => Json(CheckWebsite(attribute, Text(attribute, value, 2000))),
         Email => Json(CheckEmail(Text(attribute, value, 254))),
         Phone => Json(CheckPhone(Text(attribute, value, 50))),
-        ShortDescription => Json(ReadShortDescription(value)),
+        ShortDescription => Json(Parts(attribute, value, Languages, 250)),
         Description => Json(Text(attribute, value, 5000, multiline: true)),
+        Image => Json(ReadImage(value)),
         OperatingStatus => Json(OneOf(attribute, value, OperatingStatuses)),
         OpeningHours => CheckSchedule(value),
         VisitMinutes => Json(Minutes(value)),
@@ -121,32 +128,23 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         return position;
     }
 
+    /// <summary>An object of texts, of which at least one is known.</summary>
+    private static Dictionary<string, string> Parts(string attribute, JsonElement value, string[] names, int maxLength)
+    {
+        var parts = new Dictionary<string, string>();
+        foreach (var part in value.ValueKind == JsonValueKind.Object ? value.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null) : [])
+        {
+            parts[part.Name] = Text(part.Name, part.Value, maxLength);
+        }
+
+        return parts.Count > 0 && parts.Keys.All(names.Contains)
+            ? parts
+            : throw ProblemException.Invalid($"'{attribute}' must be an object with at least one of these texts and no others: {string.Join(", ", names)}.");
+    }
+
     private static Dictionary<string, string> ReadAddress(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.Object)
-        {
-            throw ProblemException.Invalid("'address' must be an object.");
-        }
-
-        var address = new Dictionary<string, string>();
-        foreach (var part in value.EnumerateObject())
-        {
-            if (!AddressParts.Contains(part.Name))
-            {
-                throw ProblemException.Invalid($"An address has no '{part.Name}'.");
-            }
-
-            if (part.Value.ValueKind != JsonValueKind.Null)
-            {
-                address[part.Name] = Text(part.Name, part.Value, 200);
-            }
-        }
-
-        if (address.Count == 0)
-        {
-            throw ProblemException.Invalid("An address needs at least one part.");
-        }
-
+        var address = Parts(Address, value, AddressParts, 200);
         if (address.TryGetValue("country", out var country))
         {
             address["country"] = country.Length == 2 && country.All(char.IsAsciiLetter)
@@ -157,17 +155,26 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         return address;
     }
 
-    private static Dictionary<string, string> ReadShortDescription(JsonElement value)
+    private static Dictionary<string, string> ReadImage(JsonElement value)
     {
-        var texts = new Dictionary<string, string>();
-        foreach (var text in value.ValueKind == JsonValueKind.Object ? value.EnumerateObject().Where(t => t.Value.ValueKind != JsonValueKind.Null) : [])
+        var image = Parts(Image, value, ImageParts, 2000);
+        if (!image.TryGetValue("url", out var url) || !image.TryGetValue("page", out var page) || !image.ContainsKey("license"))
         {
-            texts[text.Name] = Text(ShortDescription, text.Value, 250);
+            throw ProblemException.Invalid($"'{Image}' needs 'url', 'page' and 'license'.");
         }
 
-        return texts.Count > 0 && texts.Keys.All(Languages.Contains)
-            ? texts
-            : throw ProblemException.Invalid($$"""'{{ShortDescription}}' must have the form {"de": "Museum in Wien", "en": "museum in Vienna"} with at least one of both.""");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !ImageHosts.Contains(uri.Authority))
+        {
+            throw ProblemException.Invalid($"'url' must be a file of Wikimedia Commons, at https:// and one of these hosts: {string.Join(", ", ImageHosts)}.");
+        }
+
+        CheckWebsite("page", page);
+        if (image.TryGetValue("licenseUrl", out var license))
+        {
+            CheckWebsite("licenseUrl", license);
+        }
+
+        return image;
     }
 
     private static string CheckEmail(string email) =>

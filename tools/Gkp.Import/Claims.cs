@@ -39,6 +39,9 @@ internal sealed record Claims
     [JsonPropertyName("short_description")]
     public ShortDescription? ShortDescription { get; init; }
 
+    [JsonPropertyName("image")]
+    public Image? Image { get; init; }
+
     /// <summary>The item of Wikidata and the article of Wikipedia about the place, as the source writes them.</summary>
     [JsonPropertyName("source_wikidata")]
     public string? SourceWikidata { get; init; }
@@ -70,6 +73,14 @@ internal sealed record Address(
 internal sealed record ShortDescription(
     [property: JsonPropertyName("de")] string? De,
     [property: JsonPropertyName("en")] string? En);
+
+/// <summary>A picture with what its license asks for. The author is only missing when the license does not ask for one.</summary>
+internal sealed record Image(
+    [property: JsonPropertyName("url")] string Url,
+    [property: JsonPropertyName("page")] string Page,
+    [property: JsonPropertyName("author")] string? Author,
+    [property: JsonPropertyName("license")] string License,
+    [property: JsonPropertyName("licenseUrl")] string? LicenseUrl);
 
 internal sealed record SourceDataset(
     [property: JsonPropertyName("dataset")] string Dataset,

@@ -1,4 +1,4 @@
-import type { Address, EntryInput, EntryOrigin, JsonValue, LocalizedText, OperatingStatus, PlaceProfile } from '../api/contracts';
+import type { Address, EntryInput, EntryOrigin, Image, JsonValue, LocalizedText, OperatingStatus, PlaceProfile } from '../api/contracts';
 import { ATTRIBUTES, REQUIRED, type Attribute, canonical, webLink } from './attributes';
 import { type SchedulePlan, isComplete, toPlan, toSchedule } from './schedule';
 
@@ -18,6 +18,7 @@ export interface PlaceForm {
   visit_minutes: number | null;
   short_description: Record<keyof LocalizedText, string>;
   description: string;
+  image: Record<keyof Image, string>;
 }
 
 /** How the values of one save were found out. Applies to all of them. */
@@ -50,6 +51,13 @@ export function toForm(place?: PlaceProfile | null): PlaceForm {
     visit_minutes: place?.visitMinutes ?? null,
     short_description: { de: place?.shortDescription?.de ?? '', en: place?.shortDescription?.en ?? '' },
     description: place?.description ?? '',
+    image: {
+      url: place?.image?.url ?? '',
+      page: place?.image?.page ?? '',
+      author: place?.image?.author ?? '',
+      license: place?.image?.license ?? '',
+      licenseUrl: place?.image?.licenseUrl ?? '',
+    },
   };
 }
 
@@ -73,7 +81,8 @@ export function valueOf(form: PlaceForm, attribute: Attribute): JsonValue {
     case 'address':
       return filled({ ...form.address, country: form.address.country.toUpperCase() });
     case 'short_description':
-      return filled(form.short_description);
+    case 'image':
+      return filled(form[attribute]);
     case 'opening_hours':
       return toSchedule(form.opening_hours) as JsonValue;
     case 'operating_status':
@@ -102,6 +111,9 @@ export function findProblems(form: PlaceForm, base: PlaceForm, place?: PlaceProf
   for (const attribute of REQUIRED) if (valueOf(form, attribute) === null) problems[attribute] = 'required';
   if (form.website.trim() && !webLink(form.website.trim())) problems.website = 'invalid';
   if (!/^([a-z]{2})?$/i.test(form.address.country.trim())) problems.address = 'invalid';
+  const { url, page, license, licenseUrl } = form.image;
+  const links = [url, page, ...(licenseUrl.trim() ? [licenseUrl] : [])];
+  if (valueOf(form, 'image') !== null && !(license.trim() && links.every((link) => webLink(link.trim())))) problems.image = 'invalid';
   if (!isComplete(form.opening_hours)) problems.opening_hours = 'invalid';
   return problems;
 }

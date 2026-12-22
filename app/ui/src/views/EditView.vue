@@ -53,7 +53,7 @@ function problem(attribute: Attribute): string | undefined {
   // A form nobody filled in yet has no mistakes.
   if (!found || (found === 'required' && !submitted.value)) return undefined;
   if (found !== 'invalid') return t(`form.problem.${found}`);
-  if (attribute === 'website') return t('form.problem.website');
+  if (attribute === 'website' || attribute === 'image') return t(`form.problem.${attribute}`);
   return t(attribute === 'address' ? 'form.problem.country' : 'form.problem.opening_hours');
 }
 
@@ -309,6 +309,22 @@ onBeforeUnmount(() => {
             <CoarFormField :label="t('form.shortDescription.en')" :error="problem('short_description')" status-trigger="click"><CoarTextInput v-model="form.short_description.en" :maxlength="250" /></CoarFormField>
           </div>
           <CoarFormField :label="t('attribute.description')" :error="problem('description')" status-trigger="click"><CoarTextInput v-model="form.description" :rows="3" /></CoarFormField>
+        </div>
+      </section>
+
+      <section class="group">
+        <div>
+          <h2>{{ t('attribute.image') }}</h2>
+          <p class="muted">{{ t('form.image.text') }}</p>
+        </div>
+        <div class="stack">
+          <CoarFormField :label="t('form.image.url')" :error="problem('image')" status-trigger="click"><CoarTextInput v-model="form.image.url" placeholder="https://" /></CoarFormField>
+          <CoarFormField :label="t('form.image.page')"><CoarTextInput v-model="form.image.page" placeholder="https://" /></CoarFormField>
+          <div class="fields">
+            <CoarFormField :label="t('form.image.author')"><CoarTextInput v-model="form.image.author" /></CoarFormField>
+            <CoarFormField :label="t('form.image.license')"><CoarTextInput v-model="form.image.license" placeholder="CC BY-SA 4.0" /></CoarFormField>
+          </div>
+          <CoarFormField :label="t('form.image.licenseUrl')"><CoarTextInput v-model="form.image.licenseUrl" placeholder="https://" /></CoarFormField>
         </div>
       </section>
 

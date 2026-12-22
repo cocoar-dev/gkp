@@ -61,6 +61,17 @@ describe('saving a place', () => {
     expect(changedAttributes(toForm(known), form)).toEqual([]);
   });
 
+  it('sends a picture only with its page and its license', () => {
+    const form = toForm(place);
+    form.image.url = 'https://upload.example/a.jpg';
+    expect(findProblems(form, toForm(place), place)).toEqual({ image: 'invalid' });
+    Object.assign(form.image, { page: 'https://commons.example/a', license: ' CC0 ' });
+    expect(findProblems(form, toForm(place), place)).toEqual({});
+    expect(toChange(form, toForm(place), options).entries.map((e) => e.value)).toEqual([{ url: 'https://upload.example/a.jpg', page: 'https://commons.example/a', license: 'CC0' }]);
+    form.image.licenseUrl = 'creativecommons.org';
+    expect(findProblems(form, toForm(place), place)).toEqual({ image: 'invalid' });
+  });
+
   it('needs name, category and position for a new place', () => {
     expect(findProblems(toForm(), toForm())).toEqual({ name: 'required', category: 'required', position: 'required' });
   });

@@ -86,6 +86,7 @@ function profile(place: MockPlace): C.PlaceProfile {
     visitMinutes: value('visit_minutes'),
     shortDescription: value('short_description'),
     description: value('description'),
+    image: value('image'),
     curated: [place, ...mergedInto(place)].some((p) => p.entries.some((e) => !e.retractedRevision)),
     conflicts: Object.keys(all).filter((a) => all[a]!.state === 'conflicting'),
     facts: all,

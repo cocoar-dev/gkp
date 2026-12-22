@@ -15,6 +15,7 @@ export const ATTRIBUTES = [
   'visit_minutes',
   'short_description',
   'description',
+  'image',
 ] as const;
 
 export type Attribute = (typeof ATTRIBUTES)[number];
