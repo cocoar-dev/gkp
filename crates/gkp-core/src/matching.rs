@@ -1,7 +1,7 @@
 //! Proposes which catalog place a source record describes. A wrong link mixes two businesses, a missed one only
 //! leaves a duplicate, so every doubt ends in `uncertain` and is left to the host.
 use crate::geo::{Position, distance};
-use crate::text::{Trigrams, fold, similarity, transliterate, trigrams};
+use crate::text::{Trigrams, fold, transliterate, trigrams};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -74,6 +74,12 @@ pub struct Evidence {
     pub reasons: Vec<&'static str>,
 }
 
+/// Closer than this a place counts even with another address.
+const NEXT_DOOR: f64 = 100.0;
+
+/// Further away only an address or a phone number in common makes a place worth a look.
+const NEIGHBOURS: f64 = 250.0;
+
 /// Further away nothing is proposed. Whoever selects candidates needs none beyond.
 pub const MAX_METRES: f64 = 1000.0;
 
@@ -96,15 +102,61 @@ pub fn decide_area(request: &AreaRequest) -> Vec<Decision> {
     let mut places: Vec<(&str, Prepared)> =
         request.places.iter().map(|c| (c.id.as_str(), Prepared::new(&c.description))).collect();
     places.sort_by(|(_, a), (_, b)| a.of.position.lat.total_cmp(&b.of.position.lat));
-    let reach = MAX_METRES / 111_000.0; // a degree of latitude is a little longer than that
+    let glances: Vec<Glance> = places.iter().map(|(_, p)| Glance::new(p)).collect();
     let decide = |record: &Description| {
         let record = Prepared::new(record);
-        let lat = record.of.position.lat;
-        let from = places.partition_point(|(_, p)| p.of.position.lat < lat - reach);
-        let near = places[from..].iter().take_while(|(_, p)| p.of.position.lat <= lat + reach);
-        conclude(near.filter_map(|(id, place)| propose(id, &record, place)).collect(), false)
+        let glance = Glance::new(&record);
+        let reach = MAX_METRES / DEGREE;
+        let from = glances.partition_point(|p| p.lat < glance.lat - reach);
+        let until = glances.partition_point(|p| p.lat <= glance.lat + reach);
+        let near = (from..until).filter(|i| glance.may_fit(&glances[*i]));
+        conclude(near.filter_map(|i| propose(places[i].0, &record, &places[i].1)).collect(), false)
     };
     request.records.iter().map(decide).collect()
+}
+
+/// Metres of a degree of latitude, a little less than they are.
+const DEGREE: f64 = 111_000.0;
+
+/// What rules out most pairs, close together in memory: in a city a record has ten thousands of places around it.
+struct Glance {
+    lat: f64,
+    lon: f64,
+    /// Metres of a degree of longitude, a little less than they are.
+    width: f64,
+    /// The last six digits. Phones that agree share them.
+    phone: Option<u32>,
+    street: bool,
+    /// Streets that agree have the same one, as far as both have any.
+    number: Option<u32>,
+}
+
+impl Glance {
+    fn new(of: &Prepared) -> Self {
+        let Position { lat, lon } = of.of.position;
+        let number = of.street.as_ref().and_then(|s| s.number.as_deref());
+        Self {
+            lat,
+            lon,
+            width: DEGREE * (lat.abs() + 0.01).min(90.0).to_radians().cos(),
+            phone: of.phone.as_deref().and_then(|p| p[p.len() - 6..].parse().ok()),
+            street: of.street.is_some(),
+            number: number.map(|n| n.bytes().fold(0, |sum: u32, b| sum.wrapping_mul(10).wrapping_add(u32::from(b)))),
+        }
+    }
+
+    /// Whether [`Common::is_worth_a_look`] can be true. Cheaper, and wrong only in saying yes.
+    fn may_fit(&self, other: &Glance) -> bool {
+        let apart = (self.lon - other.lon).abs();
+        let (north, east) = ((self.lat - other.lat).abs() * DEGREE, apart.min(360.0 - apart) * self.width);
+        let square = north * north + east * east;
+        let within = |metres: f64| square <= metres * metres;
+        let other_number = both(&self.number, &other.number, |a, b| a != b) == Some(true);
+        within(NEXT_DOOR)
+            || within(NEIGHBOURS) && !other_number
+            || within(MAX_METRES)
+                && (self.phone.is_some() && self.phone == other.phone || self.street && other.street && !other_number)
+    }
 }
 
 /// A record that fits one place.
@@ -172,9 +224,9 @@ struct Common {
 }
 
 impl Common {
-    fn new(a: &Prepared, b: &Prepared) -> Self {
+    fn new(metres: f64, a: &Prepared, b: &Prepared) -> Self {
         Self {
-            metres: distance(a.of.position, b.of.position),
+            metres,
             phone: both(&a.phone, &b.phone, |a, b| phones_agree(a, b)),
             website: both(&a.website, &b.website, |a, b| a == b),
             street: both(&a.street, &b.street, Street::agrees),
@@ -184,7 +236,10 @@ impl Common {
 
     /// Whether any name could make this more than two neighbours. Comparing names takes the most time.
     fn is_worth_a_look(&self) -> bool {
-        self.metres <= 250.0 || self.metres <= MAX_METRES && (self.street == Some(true) || self.phone == Some(true))
+        let &Self { metres, phone, street, .. } = self;
+        metres <= NEXT_DOOR
+            || metres <= NEIGHBOURS && street != Some(false)
+            || metres <= MAX_METRES && (street == Some(true) || phone == Some(true))
     }
 
     fn verdict(&self, name: f64) -> Outcome {
@@ -197,11 +252,11 @@ impl Common {
 
         if metres <= 40.0 && name >= 0.85 && !contradicted
             || metres <= 150.0 && name >= 0.85 && supported && !contradicted
-            || metres <= 100.0 && name >= 0.6 && contact && street != Some(false) && group != Some(false)
+            || metres <= NEXT_DOOR && name >= 0.6 && contact && street != Some(false) && group != Some(false)
         {
             Outcome::Same
-        } else if metres <= 100.0 && name >= 0.6
-            || metres <= 250.0 && name >= 0.85 && street != Some(false)
+        } else if metres <= NEXT_DOOR && name >= 0.6
+            || metres <= NEIGHBOURS && name >= 0.85 && street != Some(false)
             || metres <= MAX_METRES && name >= 0.85 && (street == Some(true) || phone == Some(true))
             || metres <= 60.0 && contact && phone == Some(true)
         {
@@ -230,7 +285,11 @@ impl Common {
 
 /// The evidence for a place that is or may be the described one.
 fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Evidence> {
-    let common = Common::new(record, place);
+    let metres = distance(record.of.position, place.of.position);
+    if metres > MAX_METRES {
+        return None;
+    }
+    let common = Common::new(metres, record, place);
     if !common.is_worth_a_look() {
         return None;
     }
@@ -255,7 +314,7 @@ pub struct Continuity {
 /// A provider may reuse an identifier after a move or for the next business at an address.
 pub fn continuity(request: &ContinuityRequest) -> Continuity {
     let (before, after) = (Prepared::new(&request.before), Prepared::new(&request.after));
-    let common = Common::new(&after, &before);
+    let common = Common::new(distance(before.of.position, after.of.position), &after, &before);
     let name = name_similarity(&after, &before);
     let contact = common.phone == Some(true) || common.website == Some(true);
     let outcome = match () {
@@ -279,6 +338,8 @@ struct Name<'a> {
     joined: String,
     words: Vec<Word>,
     weight: f64,
+    /// Those of all words, see [`Trigrams::mask`].
+    mask: u64,
 }
 
 struct Word {
@@ -346,7 +407,13 @@ impl<'a> Name<'a> {
             trigrams: trigrams(w),
         };
         let words: Vec<Word> = key.split(' ').filter(|w| !w.is_empty()).map(word).collect();
-        Self { text, joined: key.replace(' ', ""), weight: words.iter().map(|w| w.weight).sum(), words }
+        Self {
+            text,
+            joined: key.replace(' ', ""),
+            weight: words.iter().map(|w| w.weight).sum(),
+            mask: words.iter().fold(0, |mask, w| mask | w.trigrams.mask()),
+            words,
+        }
     }
 
     fn similarity(&self, other: &Name) -> f64 {
@@ -359,14 +426,15 @@ impl<'a> Name<'a> {
         if self.joined == other.joined {
             return 1.0; // also `Stephans Dom` and `Stephansdom`
         }
+        if self.mask & other.mask == 0 {
+            return 0.0;
+        }
         (self.covered_by(other) + other.covered_by(self)) / (self.weight + other.weight)
     }
 
     fn covered_by(&self, other: &Name) -> f64 {
-        let covered = |w: &Word| {
-            let best = other.words.iter().map(|o| w.trigrams.similarity(&o.trigrams)).fold(0.0, f64::max);
-            w.weight * if best >= 0.5 { best } else { 0.0 }
-        };
+        let covered =
+            |w: &Word| w.weight * other.words.iter().map(|o| w.trigrams.similarity(&o.trigrams, 0.5)).fold(0.0, f64::max);
         self.words.iter().map(covered).sum()
     }
 }
@@ -403,6 +471,7 @@ pub fn website_key(website: &str) -> Option<String> {
 /// A street without its gaps and its house number, both as far as they are known.
 struct Street {
     name: String,
+    trigrams: Trigrams,
     number: Option<String>,
 }
 
@@ -429,12 +498,13 @@ impl Street {
                 w => name.push_str(w),
             }
         }
-        (!name.is_empty() || number.is_some()).then_some(Self { name, number })
+        (!name.is_empty() || number.is_some()).then(|| Self { trigrams: trigrams(&name), name, number })
     }
 
     fn agrees(&self, other: &Self) -> bool {
         let number = both(&self.number, &other.number, |a, b| a == b).unwrap_or(true);
-        number && similarity(&self.name, &other.name) >= 0.7
+        let same = || !self.name.is_empty() && self.name == other.name;
+        number && (same() || self.trigrams.similarity(&other.trigrams, 0.7) > 0.0)
     }
 }
 
@@ -557,38 +627,43 @@ mod tests {
 
     #[test]
     fn an_area_decides_as_each_record_alone() {
-        let street = |name: &str, metres, street: &str| {
-            let mut d = at(name, metres);
-            d.street = Some(street.into());
-            d
-        };
-        let places: Vec<Candidate> = [
-            at("Café Central", 0.0),
-            street("Bakery Example", 240.0, "Ringstraße 4"),
-            street("Bakery Example", 900.0, "Ringstraße 90"),
-            at("Example Inn", 995.0),
-            at("Example Inn", 1004.0),
-            at("Far away", 5000.0),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, description)| Candidate { id: format!("place-{i}"), description })
-        .collect();
-        let mut records: Vec<Description> = (-12..60).map(|i| at("Example Inn", f64::from(i) * 100.0)).collect();
-        records.extend((0..12).map(|i| street("Bakery Example", f64::from(i) * 90.0, "Ringstr. 90")));
-        records.extend([at("Cafe Central", 20.0), at("Far away", 5010.0), at("Nobody", 0.0)]);
-
-        let decisions = decide_area(&AreaRequest { records: records.clone(), places: places.clone() });
-        assert_eq!(decisions.len(), records.len());
-        for (record, decision) in records.into_iter().zip(decisions) {
-            assert_eq!(decision, decide(&Request { record, candidates: places.clone(), incomplete: false }));
+        let names = ["Café Central", "Bakery Example", "Example Inn", "Inn Example"];
+        let streets = [None, Some("Ringstraße 4"), Some("Ringstr. 90"), Some("Ringstraße"), Some("Am Hof 4")];
+        let phones = [None, Some("+43 1 2345678"), Some("01 234 5678"), Some("+43 1 9945678")];
+        for (lat, lon) in [(48.2, 16.37), (-33.9, 180.0), (71.0, -8.0), (0.0, 0.0)] {
+            let spread = |count: usize, step: f64| {
+                (0..count).map(move |i| {
+                    let (angle, metres) = (i as f64 * 2.4, i as f64 * step);
+                    let east = lon + metres * angle.sin() / (111_195.0 * f64::to_radians(lat).cos());
+                    Description {
+                        position: Position {
+                            lat: lat + metres * angle.cos() / 111_195.0,
+                            lon: if east > 180.0 { east - 360.0 } else { east },
+                        },
+                        street: streets[i % 5].map(Into::into),
+                        phone: phones[i / 3 % 4].map(Into::into),
+                        ..at(names[i % 4], 0.0)
+                    }
+                })
+            };
+            let places: Vec<Candidate> = spread(160, 7.0)
+                .enumerate()
+                .map(|(i, description)| Candidate { id: format!("place-{i}"), description })
+                .collect();
+            let records: Vec<Description> = spread(80, 15.0).collect();
+            let decisions = decide_area(&AreaRequest { records: records.clone(), places: places.clone() });
+            assert!(decisions.iter().any(|d| d.evidence.iter().any(|e| e.metres > NEIGHBOURS)));
+            assert_eq!(decisions.len(), records.len());
+            for (record, decision) in records.into_iter().zip(decisions) {
+                assert_eq!(decision, decide(&Request { record, candidates: places.clone(), incomplete: false }));
+            }
         }
     }
 
     #[test]
     fn what_is_not_worth_a_look_is_new() {
         let facts = [None, Some(true), Some(false)];
-        for metres in [0.0, 60.0, 250.0, 251.0, 1000.0, 1001.0] {
+        for metres in [0.0, 60.0, 100.0, 101.0, 150.0, 250.0, 251.0, 1000.0, 1001.0] {
             for (phone, website, street, group) in facts
                 .iter()
                 .flat_map(|p| facts.map(|w| (p, w)))

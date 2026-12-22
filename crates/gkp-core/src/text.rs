@@ -92,18 +92,28 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     if a == b && !a.is_empty() {
         return 1.0;
     }
-    trigrams(a).similarity(&trigrams(b))
+    trigrams(a).similarity(&trigrams(b), 0.0)
 }
 
 /// The three-letter groups of a folded text, for a text that is compared more than once.
 #[derive(Debug)]
-pub struct Trigrams(Vec<u64>);
+pub struct Trigrams {
+    /// Sorted.
+    groups: Vec<u64>,
+    /// One bit for each group, several groups share one. Without a common bit there is no common group.
+    mask: u64,
+}
 
 impl Trigrams {
-    /// As [`similarity`] of both texts.
-    pub fn similarity(&self, other: &Trigrams) -> f64 {
-        let (left, right) = (&self.0, &other.0);
-        if left.is_empty() || right.is_empty() {
+    pub fn mask(&self) -> u64 {
+        self.mask
+    }
+
+    /// As [`similarity`] of both texts, or 0 below `least`. Most texts have too little in common to count at all.
+    pub fn similarity(&self, other: &Trigrams, least: f64) -> f64 {
+        let (left, right) = (&self.groups, &other.groups);
+        let most = 2.0 * left.len().min(right.len()) as f64 / (left.len() + right.len()) as f64;
+        if self.mask & other.mask == 0 || most < least {
             return 0.0;
         }
         let (mut i, mut k, mut shared) = (0, 0, 0);
@@ -114,23 +124,26 @@ impl Trigrams {
                 std::cmp::Ordering::Equal => (i, k, shared) = (i + 1, k + 1, shared + 1),
             }
         }
-        2.0 * f64::from(shared) / (left.len() + right.len()) as f64
+        let share = 2.0 * f64::from(shared) / (left.len() + right.len()) as f64;
+        if share < least { 0.0 } else { share }
     }
 }
 
 pub fn trigrams(text: &str) -> Trigrams {
-    let mut all = Vec::with_capacity(text.len() + 2);
+    let mut groups = Vec::with_capacity(text.len() + 2);
     for word in text.split(' ').filter(|w| !w.is_empty()) {
         // A character has at most 21 bits, so three of them fit into one number.
         let mut group = u64::from(' ') << 21 | u64::from(' ');
         for c in word.chars().chain([' ']) {
             group = (group << 21 | u64::from(c)) & ((1 << 63) - 1);
-            all.push(group);
+            groups.push(group);
         }
     }
-    all.sort_unstable();
-    all.dedup();
-    Trigrams(all)
+    groups.sort_unstable();
+    groups.dedup();
+    // The multiplication spreads the bits, and the highest six choose one of 64.
+    let mask = groups.iter().fold(0, |mask, g| mask | 1 << (g.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58));
+    Trigrams { groups, mask }
 }
 
 #[cfg(test)]
