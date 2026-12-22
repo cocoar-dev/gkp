@@ -1,0 +1,120 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--coar-background-neutral-secondary);
+  color: var(--coar-text-neutral-primary);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1 {
+  font: 600 20px/1.3 var(--coar-font-family-title);
+  text-wrap: balance;
+}
+
+h2 {
+  font: 600 15px/1.4 var(--coar-font-family-title);
+}
+
+h3 {
+  font: 600 13px/1.4 var(--coar-font-family-title);
+}
+
+a {
+  color: var(--coar-text-accent-primary);
+}
+
+.muted {
+  color: var(--coar-text-neutral-tertiary);
+  font-size: 12px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+}
+
+.panel {
+  background: var(--coar-background-neutral-primary);
+  border: 1px solid var(--coar-border-neutral-tertiary);
+  border-radius: var(--coar-panel-radius);
+  padding: 16px;
+}
+
+/* A page without a map. */
+.page {
+  height: 100%;
+  overflow: auto;
+  padding: 24px max(24px, calc((100% - 1160px) / 2));
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding: 16px;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The street map has no dark version. */
+.dark-mode .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.85) saturate(0.6);
+}
+
+/* The library sets both a tone below what lies around them here: secondary buttons vanish on the page,
+   and tags shout in capitals. */
+.coar-button.coar-button--secondary {
+  box-shadow: inset 0 0 0 1px var(--coar-border-input);
+}
+
+.coar-button.coar-button--secondary:not(:hover, :active) {
+  background: var(--coar-background-neutral-primary);
+  color: var(--coar-text-neutral-primary);
+}
+
+.coar-tag.coar-tag {
+  letter-spacing: normal;
+  text-transform: none;
+}

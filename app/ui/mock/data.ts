@@ -1,0 +1,269 @@
+import type { BatchInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, RecordInfo, ReviewInfo, Schedule } from '../src/api/contracts';
+
+// Invented places for developing without a platform. None of them exists.
+
+export interface MockPlace {
+  id: string;
+  revision: number;
+  withdrawn: boolean;
+  mergedInto: string | null;
+  entries: EntryInfo[];
+  /** What the sources said when a person entered a value, by the entry. */
+  known: Map<string, string[]>;
+  records: RecordInfo[];
+  history: HistoryItem[];
+}
+
+export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+export const sources = [
+  { key: 'overture', name: 'Overture Maps Places', license: 'CDLA-Permissive-2.0', licenseUrl: 'https://docs.overturemaps.org/attribution/', attribution: 'Overture Maps Foundation, overturemaps.org' },
+  { key: 'osm', name: 'OpenStreetMap', license: 'ODbL-1.0', licenseUrl: 'https://www.openstreetmap.org/copyright', attribution: '© OpenStreetMap contributors' },
+];
+
+/** West, south, east and north of the only imported region. */
+export const imported = [16.18, 48.12, 16.55, 48.32] as const;
+
+const releases: Record<string, string> = { overture: '2026-11-19.0', osm: '2026-12-01' };
+let nextRecord = 1;
+
+export function record(source: string, claims: Record<string, JsonValue>, placeId: string | null, extra: Partial<RecordInfo> = {}): RecordInfo {
+  const id = nextRecord++;
+  return {
+    id,
+    placeId,
+    source,
+    sourceName: sources.find((s) => s.key === source)!.name,
+    externalId: `${source}-${String(id).padStart(6, '0')}`,
+    release: releases[source]!,
+    region: 'sample-city',
+    confidence: 0.92,
+    claims,
+    linkKind: placeId ? 'created' : null,
+    linkedBy: null,
+    evidence: null,
+    missing: false,
+    ...extra,
+  };
+}
+
+const daily = (from: string, until: string, lastAdmission?: string): Schedule => ({
+  weekly: [{ days: ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'], intervals: [{ from, until, ...(lastAdmission ? { lastAdmission } : {}) }] }],
+});
+
+const museumHours: Schedule = {
+  weekly: [
+    { days: ['tu', 'we', 'fr', 'sa', 'su'], intervals: [{ from: '10:00', until: '18:00', lastAdmission: '17:15' }] },
+    { days: ['th'], intervals: [{ from: '10:00', until: '21:00', lastAdmission: '20:15' }] },
+    { days: ['mo'], intervals: [] },
+  ],
+  exceptions: [{ from: '2026-12-24', until: '2026-12-25', intervals: [], note: 'Closed for the holidays' }],
+  publicHolidays: 'regular',
+};
+
+const winterHours: Schedule = {
+  ...museumHours,
+  weekly: [
+    { days: ['mo'], intervals: [] },
+    { days: ['tu', 'we', 'th', 'fr', 'sa', 'su'], intervals: [{ from: '10:00', until: '17:00', lastAdmission: '16:15' }] },
+  ],
+};
+
+const cafeHours: Schedule = {
+  weekly: [
+    { days: ['mo', 'tu', 'we', 'th', 'fr'], intervals: [{ from: '07:30', until: '12:00' }, { from: '13:00', until: '19:00' }] },
+    { days: ['sa'], intervals: [{ from: '08:00', until: '14:00' }] },
+  ],
+};
+
+const barHours: Schedule = {
+  weekly: [
+    { days: ['we', 'th'], intervals: [{ from: '18:00', until: '24:00' }] },
+    { days: ['fr', 'sa'], intervals: [{ from: '18:00', until: '02:00', lastAdmission: '01:30' }] },
+    { days: ['mo', 'tu', 'su'], intervals: [] },
+  ],
+};
+
+type Row = [name: string, category: string, lat: number, lon: number, street: string, extra?: Record<string, JsonValue>];
+
+const rows: Row[] = [
+  ['Museum am Lindenplatz', 'museum', 48.2052, 16.3601, 'Lindenplatz 1', { opening_hours: museumHours as JsonValue, website: 'https://museum-lindenplatz.example/', phone: '+43 1 5550101', visit_minutes: 120, description: 'Paintings and drawings from five centuries in a former granary.' }],
+  ['Galerie Blaues Tor', 'gallery', 48.2087, 16.3554, 'Torgasse 12', { opening_hours: daily('11:00', '19:00') as JsonValue }],
+  ['Café Morgenrot', 'cafe', 48.2101, 16.3652, 'Bäckersteig 4', { opening_hours: cafeHours as JsonValue, website: 'https://cafe-morgenrot.example/', phone: '+43 1 5550102' }],
+  ['Rosenpark', 'park', 48.2149, 16.3588, 'Rosenallee', {}],
+  ['Gasthaus Zur Alten Mühle', 'restaurant', 48.2023, 16.3689, 'Mühlgasse 7', { phone: '+43 1 5550103' }],
+  ['Theater im Hof', 'theatre', 48.2074, 16.3712, 'Hofzeile 3', { website: 'https://theater-im-hof.example/' }],
+  ['Turm der Winde', 'monument', 48.2115, 16.3735, 'Windplatz', {}],
+  ['Hotel Silberlinde', 'hotel', 48.2005, 16.3632, 'Silbergasse 20', { opening_hours: daily('00:00', '24:00') as JsonValue, email: 'desk@silberlinde.example' }],
+  ['Markt an der Brücke', 'market', 48.1989, 16.3571, 'Brückenstraße 1', { opening_hours: { weekly: [{ days: ['fr', 'sa'], intervals: [{ from: '06:00', until: '14:00' }] }] } }],
+  ['Bar Nachtfalter', 'bar', 48.2062, 16.3768, 'Faltergasse 9', { opening_hours: barHours as JsonValue }],
+  ['Kirche St. Aurelia', 'place_of_worship', 48.2129, 16.3681, 'Aureliaplatz 2', {}],
+  ['Hallenbad Nordwind', 'swimming', 48.2203, 16.3622, 'Badgasse 5', { opening_hours: daily('08:00', '21:00', '20:00') as JsonValue }],
+  ['Kino Lichtspiel', 'cinema', 48.2036, 16.3527, 'Lichtgasse 14', {}],
+  ['Stadtbibliothek Süd', 'library', 48.1957, 16.3664, 'Leseweg 3', {}],
+  ['Bahnhof Weststern', 'station', 48.1972, 16.3398, 'Westplatz 1', {}],
+  ['Zoo am Waldrand', 'zoo', 48.1836, 16.3057, 'Waldrandweg 1', { opening_hours: daily('09:00', '16:30', '16:00') as JsonValue, visit_minutes: 240 }],
+  ['Bistro Kleeblatt', 'restaurant', 48.2141, 16.3507, 'Kleegasse 8', {}],
+  ['Eissalon Polar', 'cafe', 48.2091, 16.3809, 'Polarweg 2', {}],
+  ['Kaufhaus Merkurhof', 'shopping_mall', 48.2013, 16.3491, 'Merkurhof 1', {}],
+  ['Apotheke Zum Kranich', 'pharmacy', 48.2068, 16.3485, 'Kranichgasse 6', {}],
+  ['Schlossgarten Belaria', 'park', 48.1908, 16.3786, 'Belariastraße 30', { opening_hours: daily('07:00', '17:30') as JsonValue }],
+  ['Imbiss Zwiebelring', 'fast_food', 48.2172, 16.3757, 'Ringweg 11', {}],
+  ['Konzerthaus Harmonie', 'music_venue', 48.1999, 16.3758, 'Harmonieplatz 1', {}],
+  ['Spielplatz Drachennest', 'playground', 48.2186, 16.3489, 'Drachenweg', {}],
+];
+
+function place(n: number, records: RecordInfo[]): MockPlace {
+  const claims = records[0]!.claims;
+  return {
+    id: uuid(n),
+    revision: 1,
+    withdrawn: false,
+    mergedInto: null,
+    entries: [],
+    known: new Map(),
+    records,
+    history: [
+      {
+        revision: 1,
+        at: '2026-12-02T08:15:00Z',
+        actor: 'import',
+        action: 'import',
+        note: null,
+        changes: Object.entries(claims).map(([attribute, after]) => ({ attribute, after })),
+      },
+    ],
+  };
+}
+
+export const places: MockPlace[] = rows.map(([name, category, lat, lon, street, extra], i) =>
+  place(i + 1, [
+    record('overture', { name, category, position: { lat, lon }, address: { street, postcode: '1000', locality: 'Musterstadt', country: 'AT' }, operating_status: 'operational', ...extra }, uuid(i + 1)),
+  ]),
+);
+
+export const editorName = 'Alex Example';
+
+export function enter(target: MockPlace, attribute: string, value: JsonValue, revision: number, source: Partial<EntryInfo['source']> = {}, seen?: JsonValue[]): void {
+  const entry: EntryInfo = {
+    id: crypto.randomUUID(),
+    placeId: target.id,
+    attribute,
+    value,
+    source: { key: 'editorial', name: 'Editorial', recordedBy: editorName, recordedAt: '2026-12-10T14:20:00Z', ...source },
+    recordedRevision: revision,
+    retractedBy: null,
+    retractedRevision: null,
+  };
+  target.entries.push(entry);
+  const current = target.records.flatMap((r) => (attribute in r.claims ? [r.claims[attribute]!] : []));
+  target.known.set(entry.id, (seen ?? current).map((v) => JSON.stringify(v)));
+}
+
+// Museum: a person entered hours and a phone number, and a source contradicts both later. A second source knows it, too.
+const museum = places[0]!;
+museum.records.push(
+  record('osm', { name: 'Lindenmuseum', category: 'museum', position: { lat: 48.20524, lon: 16.36018 }, website: 'https://museum-lindenplatz.example/', aliases: ['Lindenmuseum', 'Linden Museum'] }, museum.id, {
+    linkKind: 'matched',
+    confidence: null,
+    evidence: [{ verdict: 'same', metres: 7, name: 0.91, reasons: ['same_website', 'same_kind'] }],
+  }),
+);
+enter(museum, 'phone', '+43 1 5550199', 5, { url: 'https://museum-lindenplatz.example/contact', observedOn: '2026-12-09' }, []);
+enter(museum, 'opening_hours', winterHours as JsonValue, 5, { url: 'https://museum-lindenplatz.example/visit', note: 'Winter hours on the notice at the entrance', observedOn: '2026-12-09' }, []);
+museum.revision = 5;
+museum.history.unshift({
+  revision: 5,
+  at: '2026-12-10T14:20:00Z',
+  actor: editorName,
+  action: 'edit',
+  note: 'Checked on site',
+  changes: [{ attribute: 'phone', before: '+43 1 5550101', after: '+43 1 5550199' }],
+});
+
+// Restaurant: temporarily closed, entered to stay until it is retracted.
+enter(places[4]!, 'operating_status', 'temporarily_closed', 6, { note: 'Renovation until spring', pinned: true });
+places[4]!.revision = 6;
+places[12]!.records[0]!.claims.operating_status = 'permanently_closed';
+places[16]!.records[0]!.missing = true;
+
+// The former name of the café was a place of its own.
+const former = place(90, [record('osm', { name: 'Kaffeehaus Morgenrot', category: 'cafe', position: { lat: 48.21012, lon: 16.36531 } }, uuid(90))]);
+former.mergedInto = places[2]!.id;
+places.push(former);
+
+const withdrawn = place(91, [record('overture', { name: 'Testeintrag Musterfirma', category: 'other', position: { lat: 48.2044, lon: 16.3661 } }, uuid(91))]);
+withdrawn.withdrawn = true;
+places.push(withdrawn);
+
+/** Was chosen while two places were merged that are separate again. */
+export const ambiguous = { id: uuid(92), candidates: [places[6]!.id, places[10]!.id] };
+
+const evidence = (metres: number, name: number, ...reasons: string[]): Evidence => ({ verdict: 'uncertain', metres, name, reasons });
+
+export interface MockReview extends Omit<ReviewInfo, 'candidates' | 'place'> {
+  placeId: string;
+  candidateIds: { id: string; evidence: Evidence }[];
+}
+
+/** What a source knows and nobody has compared yet is a place of its own. */
+const doubles = [
+  record('osm', { name: 'Mühlenwirt', category: 'restaurant', position: { lat: 48.20238, lon: 16.36912 }, address: { street: 'Mühlgasse 9', locality: 'Musterstadt' }, phone: '+43 1 5550144' }, uuid(93)),
+  record('osm', { name: 'Hof-Theater', category: 'theatre', position: { lat: 48.20731, lon: 16.37135 }, website: 'https://theater-im-hof.example/programm' }, uuid(94)),
+] as const;
+places.push(place(93, [doubles[0]]), place(94, [doubles[1]]));
+
+export const reviews: MockReview[] = [
+  {
+    id: 1,
+    kind: 'match',
+    record: doubles[0],
+    placeId: uuid(93),
+    candidateIds: [
+      { id: uuid(5), evidence: evidence(19, 0.58, 'other_phone', 'other_address', 'same_kind') },
+      { id: uuid(17), evidence: evidence(1890, 0.31, 'same_kind') },
+    ],
+  },
+  {
+    id: 2,
+    kind: 'match',
+    record: doubles[1],
+    placeId: uuid(94),
+    candidateIds: [{ id: uuid(6), evidence: evidence(17, 0.74, 'same_kind') }],
+  },
+  {
+    id: 3,
+    kind: 'continuity',
+    record: record('overture', { name: 'Bistro Kleeblatt', category: 'restaurant', position: { lat: 48.2141, lon: 16.3507 }, address: { street: 'Kleegasse 8', locality: 'Musterstadt' } }, uuid(17), { linkKind: 'matched' }),
+    proposed: { name: 'Ramen Kohaku', category: 'restaurant', position: { lat: 48.2141, lon: 16.3507 }, address: { street: 'Kleegasse 8', locality: 'Musterstadt' }, website: 'https://ramen-kohaku.example/' },
+    placeId: uuid(17),
+    candidateIds: [],
+  },
+];
+
+export const intake: IntakeInfo[] = [
+  { id: 41, source: 'overture', release: '2026-12-17.0', region: 'sample-city', tool: 'gkp-import 1.0', retrievedAt: '2026-12-21T06:30:00Z', complete: true, records: 26 },
+  { id: 42, source: 'osm', release: '2026-12-20', region: 'sample-city', tool: 'gkp-import 1.0', retrievedAt: '2026-12-22T05:10:00Z', complete: false, records: null },
+];
+
+export const batches: BatchInfo[] = [
+  {
+    id: 13, source: 'osm', release: '2026-12-15', region: 'sample-city', retrievedAt: '2026-12-15T05:00:00Z', sealedAt: '2026-12-15T07:40:00Z', sealedBy: editorName, records: 9,
+    status: 'blocked', findings: [
+      { code: 'many_missing', severity: 'blocking', count: 17, detail: '65 % of the records of the region are missing' },
+      { code: 'unknown_category', severity: 'info', count: 2, detail: null },
+    ], result: null,
+  },
+  {
+    id: 12, source: 'overture', release: '2026-12-10.0', region: 'sample-city', retrievedAt: '2026-12-11T06:00:00Z', sealedAt: '2026-12-11T08:05:00Z', sealedBy: editorName, records: 25,
+    status: 'checked', findings: [{ code: 'invalid_value', severity: 'warning', count: 3, detail: 'website' }], result: null,
+  },
+  {
+    id: 11, source: 'overture', release: '2026-11-19.0', region: 'sample-city', retrievedAt: '2026-12-02T06:00:00Z', sealedAt: '2026-12-02T08:00:00Z', sealedBy: editorName, records: 24,
+    status: 'published', findings: [], result: { created: 24, matched: 0, changed: 0, unchanged: 0, open: 0, missing: 0, placesChanged: 24, seconds: 1.4 }, decidedBy: editorName, publishedRevision: 1,
+  },
+  {
+    id: 10, source: 'overture', release: '2026-10-22.0', region: 'sample-city', retrievedAt: '2026-11-20T06:00:00Z', sealedAt: '2026-11-20T08:00:00Z', sealedBy: editorName, records: 3,
+    status: 'rejected', findings: [], result: null, decidedBy: editorName,
+  },
+];

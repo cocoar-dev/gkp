@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DuckDB.NET.Data.Full" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="regions.json" LogicalName="regions.json" />
+    <EmbeddedResource Include="$(RepositoryRoot)database/reference/source-categories.json" LogicalName="source-categories.json" />
+    <InternalsVisibleTo Include="Gkp.Import.Tests" />
+  </ItemGroup>
+</Project>

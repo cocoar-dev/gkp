@@ -1,0 +1,335 @@
+using System.Text.Json;
+
+namespace Gkp.Platform.Api;
+
+// The HTTP contract of /api/v1. Property names are camelCase and enum values snake_case on the wire.
+
+public readonly record struct Position(double Lat, double Lon);
+
+public sealed record Address(string? Street, string? Postcode, string? Locality, string? Region, string? Country);
+
+/// <summary>Whether a business operates. Not to be confused with <see cref="Resolution"/>, which is about the identifier.</summary>
+public enum OperatingStatus
+{
+    Unknown,
+    Operational,
+    TemporarilyClosed,
+    PermanentlyClosed,
+}
+
+public sealed record PlaceSummary
+{
+    public required Guid Id { get; init; }
+    public required string Name { get; init; }
+    public required string Category { get; init; }
+    public required Position Position { get; init; }
+    public Address? Address { get; init; }
+    public required OperatingStatus OperatingStatus { get; init; }
+
+    /// <summary>A person entered at least one of the facts.</summary>
+    public required bool Curated { get; init; }
+
+    /// <summary>The attributes with a contradiction nobody decided yet.</summary>
+    public required IReadOnlyList<string> Conflicts { get; init; }
+
+    /// <summary>Distance to the point asked for.</summary>
+    public double? Metres { get; init; }
+}
+
+public enum Coverage
+{
+    /// <summary>The question named no area.</summary>
+    Unknown,
+
+    /// <summary>No source was imported here: an empty answer says nothing about the area.</summary>
+    None,
+    Partly,
+    Covered,
+}
+
+/// <param name="Truncated">More places match than the limit allows.</param>
+public sealed record SearchAnswer(long Revision, Coverage Coverage, bool Truncated, IReadOnlyList<PlaceSummary> Items);
+
+/// <summary>What became of an identifier, independent of whether the business still exists.</summary>
+public enum Resolution
+{
+    Active,
+
+    /// <summary>The place was merged into another one, which <see cref="PlaceAnswer.Place"/> holds.</summary>
+    Redirected,
+
+    /// <summary>The identifier was picked while two places were merged that are separate today. See the candidates.</summary>
+    Ambiguous,
+    Withdrawn,
+    UnknownId,
+}
+
+/// <param name="Id">The identifier as it was asked for. A consumer keeps it, also after a redirect.</param>
+public sealed record PlaceAnswer(Guid Id, Resolution Resolution, long Revision, PlaceProfile? Place, IReadOnlyList<PlaceSummary>? Candidates);
+
+public sealed record ResolveQuestion(IReadOnlyList<PlaceReference> Items);
+
+/// <param name="Revision">The catalog revision at which the consumer picked the place.</param>
+public sealed record PlaceReference(Guid Id, long? Revision);
+
+public sealed record ResolveAnswer(long Revision, IReadOnlyList<PlaceAnswer> Items);
+
+public sealed record PlaceProfile
+{
+    public required Guid Id { get; init; }
+
+    /// <summary>The last revision that changed the place. Expected by every change of it.</summary>
+    public required long Revision { get; init; }
+    public required string Name { get; init; }
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+    public required string Category { get; init; }
+    public required Position Position { get; init; }
+    public string? TimeZone { get; init; }
+    public Address? Address { get; init; }
+    public string? Website { get; init; }
+    public string? Phone { get; init; }
+    public string? Email { get; init; }
+    public required OperatingStatus OperatingStatus { get; init; }
+
+    /// <summary>The schedule as entered. Use <c>/places/{id}/hours</c> for the hours of a day.</summary>
+    public JsonElement? OpeningHours { get; init; }
+    public int? VisitMinutes { get; init; }
+    public string? Description { get; init; }
+    public required bool Curated { get; init; }
+    public required IReadOnlyList<string> Conflicts { get; init; }
+
+    /// <summary>Every published attribute with its origin.</summary>
+    public required IReadOnlyDictionary<string, Fact> Facts { get; init; }
+}
+
+public enum FactState
+{
+    Known,
+    Conflicting,
+}
+
+public sealed record Fact(JsonElement Value, FactState State, FactSource Source, IReadOnlyList<FactAlternative> Alternatives);
+
+public sealed record FactAlternative(JsonElement Value, FactSource Source);
+
+/// <summary>Where a value is from. <see cref="Key"/> is <c>editorial</c> for what a person entered.</summary>
+public sealed record FactSource
+{
+    public required string Key { get; init; }
+    public required string Name { get; init; }
+    public string? License { get; init; }
+    public string? ExternalId { get; init; }
+    public string? Release { get; init; }
+    public string? Url { get; init; }
+    public string? Note { get; init; }
+    public DateOnly? ObservedOn { get; init; }
+    public bool? Pinned { get; init; }
+    public DateTimeOffset? ValidUntil { get; init; }
+
+    /// <summary>Who entered it, only for editors.</summary>
+    public string? RecordedBy { get; init; }
+    public DateTimeOffset? RecordedAt { get; init; }
+}
+
+/// <param name="Known">Whether the catalog has opening hours for the place at all.</param>
+/// <param name="State">Conflicting hours are no basis for a promise that a place is open.</param>
+/// <param name="HolidaysKnown">Otherwise a public holiday looks like any other day.</param>
+public sealed record HoursAnswer(
+    Guid Id,
+    long Revision,
+    bool Known,
+    FactState State,
+    string? TimeZone,
+    bool HolidaysKnown,
+    FactSource? Source,
+    IReadOnlyList<HoursDay> Days);
+
+/// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>.</param>
+/// <param name="Reason">
+/// <c>exception</c>, <c>holiday</c>, <c>special_day</c> such as Christmas Eve, <c>weekly</c>, <c>not_covered</c>, <c>outside_validity</c>, <c>permanently_closed</c>
+/// or <c>temporarily_closed</c>, which is <c>unknown</c>: nobody knows on which day the place opens again.
+/// </param>
+public sealed record HoursDay(DateOnly Date, string Status, string Reason, IReadOnlyList<HoursInterval> Intervals, string? Note);
+
+/// <summary>Local times as <c>HH:mm</c>; <c>24:00</c> is midnight at the end of the day.</summary>
+public sealed record HoursInterval(string From, string Until, string? LastAdmission, bool UntilNextDay, bool LastAdmissionNextDay);
+
+// Editing
+
+/// <param name="Value">See the attributes of <c>/reference</c> for the form of each value.</param>
+/// <param name="Pinned">Imported values never raise a conflict against it.</param>
+public sealed record EntryInput(string Attribute, JsonElement Value, bool Pinned = false, DateTimeOffset? ValidUntil = null, EntryOrigin? Origin = null);
+
+public sealed record EntryOrigin(string? Url, string? Note, DateOnly? ObservedOn);
+
+/// <summary>Needs at least <c>name</c>, <c>category</c> and <c>position</c>.</summary>
+public sealed record CreatePlace(IReadOnlyList<EntryInput> Entries);
+
+/// <summary>Applied together or not at all. An entry replaces the current one of its attribute.</summary>
+/// <param name="Retract">Attributes whose entry no longer counts, so that the sources decide again.</param>
+public sealed record EditPlace(long ExpectedRevision, IReadOnlyList<EntryInput>? Entries, IReadOnlyList<string>? Retract, string? Note);
+
+/// <param name="ExpectedRevision">For <c>unmerge</c> the revision of the place it was merged into, which is the one a client gets.</param>
+public sealed record ChangePlaceState(long ExpectedRevision, string? Note);
+
+/// <param name="Into">Keeps its identifier. The other one redirects to it.</param>
+public sealed record MergePlace(long ExpectedRevision, Guid Into, string? Note);
+
+public sealed record SimilarQuestion(string Name, Position Position, string? Category, Address? Address, string? Website, string? Phone);
+
+public sealed record SimilarPlace(PlaceSummary Place, Evidence Evidence);
+
+/// <param name="Verdict"><c>same</c> or <c>uncertain</c>.</param>
+/// <param name="Name">Agreement of the names from 0 to 1.</param>
+public sealed record Evidence(string Verdict, double Metres, double Name, IReadOnlyList<string> Reasons);
+
+// Inspection
+
+public sealed record PlaceSources(IReadOnlyList<EntryInfo> Entries, IReadOnlyList<RecordInfo> Records, IReadOnlyList<PlaceSummary> Merged);
+
+public sealed record EntryInfo(
+    Guid Id,
+    Guid PlaceId,
+    string Attribute,
+    JsonElement Value,
+    FactSource Source,
+    long RecordedRevision,
+    string? RetractedBy,
+    long? RetractedRevision);
+
+/// <param name="LinkKind"><c>created</c>, <c>matched</c> or <c>manual</c>.</param>
+/// <param name="Missing">The latest import of the region no longer contains the record. That closes nothing.</param>
+public sealed record RecordInfo(
+    long Id,
+    Guid? PlaceId,
+    string Source,
+    string SourceName,
+    string ExternalId,
+    string Release,
+    string Region,
+    double? Confidence,
+    IReadOnlyDictionary<string, JsonElement> Claims,
+    string? LinkKind,
+    string? LinkedBy,
+    IReadOnlyList<Evidence>? Evidence,
+    bool Missing);
+
+public sealed record HistoryItem(long Revision, DateTimeOffset At, string Actor, string Action, string? Note, IReadOnlyList<HistoryChange> Changes);
+
+public sealed record HistoryChange(string Attribute, JsonElement? Before, JsonElement? After);
+
+// Imports
+
+/// <summary>A delivery of an import tool that nobody has checked yet.</summary>
+public sealed record IntakeInfo(long Id, string Source, string Release, string Region, string Tool, DateTimeOffset RetrievedAt, bool Complete, int? Records);
+
+public enum BatchStatus
+{
+    Checked,
+
+    /// <summary>A finding forbids publishing without <see cref="PublishBatch.Force"/>.</summary>
+    Blocked,
+    Publishing,
+    Published,
+    Rejected,
+}
+
+public sealed record BatchInfo(
+    long Id,
+    string Source,
+    string Release,
+    string Region,
+    DateTimeOffset RetrievedAt,
+    DateTimeOffset SealedAt,
+    string SealedBy,
+    int Records,
+    BatchStatus Status,
+    IReadOnlyList<Finding> Findings,
+    BatchResult? Result,
+    string? DecidedBy,
+    long? PublishedRevision,
+    string? Failure);
+
+/// <param name="Code">Stable name, such as <c>many_missing</c>.</param>
+/// <param name="Severity"><c>info</c>, <c>warning</c> or <c>blocking</c>.</param>
+public sealed record Finding(string Code, string Severity, int Count, string? Detail);
+
+/// <param name="Created">New places, also those that may turn out to be another one.</param>
+/// <param name="Matched">New records linked to places that existed.</param>
+/// <param name="Changed">Linked records with other claims than before.</param>
+/// <param name="Open">Records of the batch about which a person is asked.</param>
+/// <param name="Missing">Records the batch no longer contains.</param>
+public sealed record BatchResult(int Created, int Matched, int Changed, int Unchanged, int Open, int Missing, int PlacesChanged, double Seconds);
+
+public sealed record PublishBatch(bool Force = false);
+
+public sealed record RejectBatch(string? Note);
+
+/// <param name="Kind"><c>match</c>: is it a place the catalog has already? <c>continuity</c>: is it still the same place?</param>
+/// <param name="Place">The place of the record until the decision. For <c>match</c> the import created it.</param>
+public sealed record ReviewInfo(
+    long Id,
+    string Kind,
+    RecordInfo Record,
+    IReadOnlyDictionary<string, JsonElement>? Proposed,
+    PlaceSummary Place,
+    IReadOnlyList<SimilarPlace> Candidates);
+
+public sealed record ReviewList(int Open, IReadOnlyList<ReviewInfo> Items);
+
+public enum ReviewDecision
+{
+    /// <summary>
+    /// The record describes <see cref="DecideReview.PlaceId"/>. For <c>match</c> its own place is merged into that one.
+    /// </summary>
+    Link,
+
+    /// <summary>The record describes a new place. For <c>match</c> it keeps its own.</summary>
+    Create,
+
+    /// <summary>For <c>continuity</c>: it is still the same place, take the new claims.</summary>
+    Keep,
+
+    /// <summary>The record describes no place that belongs into the catalog. For <c>match</c> its own place is withdrawn.</summary>
+    Dismiss,
+}
+
+public sealed record DecideReview(ReviewDecision Decision, Guid? PlaceId, string? Note);
+
+// Overview
+
+public sealed record QualityAnswer(
+    long Revision,
+    int Places,
+    int Curated,
+    int Withdrawn,
+    int Merged,
+    int WithConflicts,
+    int OpenReviews,
+    IReadOnlyList<CountItem> Categories,
+    IReadOnlyList<CountItem> OperatingStatus,
+    IReadOnlyList<CountItem> Attributes,
+    IReadOnlyList<CoverageInfo> Coverage);
+
+public sealed record CountItem(string Key, int Count);
+
+/// <param name="Bounds">West, south, east and north.</param>
+public sealed record CoverageInfo(string Source, string Region, string Release, int Records, DateTimeOffset RetrievedAt, IReadOnlyList<double> Bounds);
+
+public sealed record ReferenceAnswer(
+    IReadOnlyList<CategoryGroupInfo> Groups,
+    IReadOnlyList<CategoryInfo> Categories,
+    IReadOnlyList<SourceInfo> Sources,
+    IReadOnlyList<string> Attributes);
+
+public sealed record CategoryGroupInfo(string Key, string En, string De, string Emoji, string Color);
+
+public sealed record CategoryInfo(string Key, string Group, double Weight, string En, string De, string Emoji);
+
+public sealed record SourceInfo(string Key, string Name, string License, string? LicenseUrl, string? Attribution);
+
+/// <param name="Permissions">Some of <c>read</c>, <c>edit</c> and <c>publish</c>.</param>
+/// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
+public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map);
+
+public sealed record MapSettings(string TileUrl, string Attribution, int MaxZoom);

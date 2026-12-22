@@ -1,0 +1,29 @@
+/* The look of the app on top of the compact presentation of the library: a calm tool for daily work.
+   Stone-coloured surfaces keep out of the way of the map and of the colours of the categories. */
+html.coar-compact {
+  --coar-theme-accent: light-dark(#17707a, #55b3bd);
+  --coar-theme-success: #2f7d4f;
+  --coar-theme-warning: #b7791f;
+  --coar-theme-error: #b8433a;
+
+  --coar-background-neutral-primary: light-dark(#ffffff, #20262a);
+  --coar-background-neutral-secondary: light-dark(#f6f5f1, #171c1f);
+  --coar-background-neutral-tertiary: light-dark(#edebe4, #2b3338);
+  --coar-background-neutral-quaternary: light-dark(#e2dfd6, #38424a);
+  --coar-background-neutral-active: light-dark(#e2dfd6, #38424a);
+  --coar-background-neutral-disabled: light-dark(#edebe4, #2b3338);
+  --coar-text-neutral-primary: light-dark(#23292c, #edf0f0);
+  --coar-text-neutral-secondary: light-dark(#4a5357, #c3cbcd);
+  --coar-text-neutral-tertiary: light-dark(#616a6d, #a5b0b3);
+  --coar-border-neutral-tertiary: light-dark(#dfdcd2, #3a444a);
+  --coar-border-neutral-quaternary: light-dark(#edebe4, #2b3338);
+  --coar-border-input: light-dark(#8d9190, #67747a);
+  --coar-focus-color: light-dark(#17707a, #8fd3da);
+
+  --coar-control-radius: 8px;
+  --coar-panel-radius: 12px;
+  --coar-tag-radius: 999px;
+  --coar-toast-width: min(380px, calc(100vw - 48px));
+  /* The list of categories is long and scrolls by itself. */
+  --coar-popover-max-height: min(520px, 60dvh);
+}

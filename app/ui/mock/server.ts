@@ -1,0 +1,396 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import reference from '../../../database/reference/categories.json' with { type: 'json' };
+import type * as C from '../src/api/contracts';
+import { ATTRIBUTES, canonical } from '../src/domain/attributes';
+import { addDays } from '../src/domain/days';
+import { type MockPlace, ambiguous, batches, editorName, enter, imported, intake, places, record, reviews, sources } from './data';
+
+// Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
+// search, matching and hours are only as good as a screen needs them. A restart of the dev server resets it.
+
+let revision = 20;
+
+class Problem extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    detail: string,
+  ) {
+    super(detail);
+  }
+}
+
+const groups = reference.groups;
+const categories = reference.categories.map((c) => ({ ...c, emoji: 'emoji' in c && c.emoji ? c.emoji : groups.find((g) => g.key === c.group)!.emoji }));
+
+const fold = (text: string) =>
+  text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ß', 'ss');
+
+function metresBetween(a: C.Position, b: C.Position): number {
+  const x = (b.lon - a.lon) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  return Math.hypot(x, b.lat - a.lat) * 111_195;
+}
+
+const find = (id: string): MockPlace => {
+  const place = places.find((p) => p.id === id);
+  if (!place) throw new Problem(404, 'not_found', 'No place has this identifier.');
+  return place;
+};
+const mergedInto = (place: MockPlace) => places.filter((p) => p.mergedInto === place.id);
+
+function facts(place: MockPlace): Record<string, C.Fact> {
+  const family = [place, ...mergedInto(place)];
+  const result: Record<string, C.Fact> = {};
+  for (const attribute of ATTRIBUTES) {
+    const entry = family.flatMap((p) => p.entries).find((e) => e.attribute === attribute && !e.retractedRevision);
+    const claims = family
+      .flatMap((p) => p.records)
+      .filter((r) => attribute in r.claims)
+      .map((r) => ({
+        value: r.claims[attribute]!,
+        source: { key: r.source, name: r.sourceName, license: sources.find((s) => s.key === r.source)!.license, externalId: r.externalId, release: r.release },
+      }));
+    const all: C.FactAlternative[] = [...(entry ? [{ value: entry.value, source: entry.source }] : []), ...claims];
+    const [published, ...others] = all;
+    if (!published) continue;
+    const alternatives = others.filter((o, i) => canonical(o.value) !== canonical(published.value) && others.findIndex((x) => canonical(x.value) === canonical(o.value)) === i);
+    const known = entry && family.map((p) => p.known.get(entry.id)).find(Boolean);
+    const surprising = claims.some((c) => canonical(c.value) !== canonical(published.value) && !known?.includes(JSON.stringify(c.value)));
+    // Two sources measure the position a few metres apart, and another spelling is no contradiction.
+    result[attribute] = { ...published, state: entry && !entry.source.pinned && surprising ? 'conflicting' : 'known', alternatives };
+  }
+  return result;
+}
+
+function profile(place: MockPlace): C.PlaceProfile {
+  const all = facts(place);
+  const value = <T>(attribute: string) => all[attribute]?.value as T;
+  return {
+    id: place.id,
+    revision: place.revision,
+    name: value('name'),
+    aliases: value('aliases') ?? [],
+    category: value('category'),
+    position: value('position'),
+    timeZone: 'Europe/Vienna',
+    address: value('address'),
+    website: value('website'),
+    phone: value('phone'),
+    email: value('email'),
+    operatingStatus: value('operating_status') ?? 'unknown',
+    openingHours: value('opening_hours'),
+    visitMinutes: value('visit_minutes'),
+    description: value('description'),
+    curated: [place, ...mergedInto(place)].some((p) => p.entries.some((e) => !e.retractedRevision)),
+    conflicts: Object.keys(all).filter((a) => all[a]!.state === 'conflicting'),
+    facts: all,
+  };
+}
+
+function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
+  const { id, name, category, position, address, operatingStatus, curated, conflicts } = profile(place);
+  return { id, name, category, position, address, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
+}
+
+function answer(id: string): C.PlaceAnswer {
+  if (id === ambiguous.id) return { id, resolution: 'ambiguous', revision, candidates: ambiguous.candidates.map((c) => summary(find(c))) };
+  const place = places.find((p) => p.id === id);
+  if (!place) return { id, resolution: 'unknown_id', revision };
+  if (place.mergedInto) return { id, resolution: 'redirected', revision, place: profile(find(place.mergedInto)) };
+  return { id, resolution: place.withdrawn ? 'withdrawn' : 'active', revision, place: profile(place) };
+}
+
+const active = () => places.filter((p) => !p.withdrawn && !p.mergedInto);
+
+function search(query: URLSearchParams): C.SearchAnswer {
+  const words = fold(query.get('q') ?? '').split(/\s+/).filter(Boolean);
+  const wanted = (query.get('category') ?? '').split(',').filter(Boolean);
+  const box = query.get('bbox')?.split(',').map(Number) as [number, number, number, number] | undefined;
+  const from = query.has('lat') ? { lat: Number(query.get('lat')), lon: Number(query.get('lon')) } : undefined;
+  if (!words.length && !box && !from) throw new Problem(400, 'invalid', 'A search needs a text or an area.');
+  const limit = Number(query.get('limit') ?? 50);
+  const items = active()
+    .map((p) => summary(p, from))
+    .filter((p) => {
+      const category = categories.find((c) => c.key === p.category)!;
+      const group = groups.find((g) => g.key === category.group)!;
+      const text = fold([p.name, category.de, category.en, group.de, group.en, p.address?.street].join(' '));
+      const { lat, lon } = p.position;
+      return (
+        words.every((w) => text.includes(w)) &&
+        (!wanted.length || wanted.includes(category.key) || wanted.includes(group.key)) &&
+        (!box || (lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3])) &&
+        (query.get('includeClosed') === 'true' || p.operatingStatus !== 'permanently_closed')
+      );
+    });
+  const [west, south, east, north] = imported;
+  const coverage: C.Coverage = !box
+    ? 'unknown'
+    : box[0] >= west && box[1] >= south && box[2] <= east && box[3] <= north
+      ? 'covered'
+      : box[0] > east || box[2] < west || box[1] > north || box[3] < south
+        ? 'none'
+        : 'partly';
+  return { revision, coverage, truncated: items.length > limit, items: items.slice(0, limit) };
+}
+
+function hours(id: string, from: string, until: string): C.HoursAnswer {
+  const { place } = answer(id);
+  if (!place) throw new Problem(404, 'not_found', 'No place has this identifier.');
+  const schedule = place.openingHours;
+  const days: C.HoursDay[] = [];
+  for (let date = from; date <= until; date = addDays(date, 1)) {
+    if (place.operatingStatus === 'permanently_closed' || place.operatingStatus === 'temporarily_closed') {
+      days.push({ date, status: place.operatingStatus === 'permanently_closed' ? 'closed' : 'unknown', reason: place.operatingStatus, intervals: [] });
+      continue;
+    }
+    const weekday = (['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'] as const)[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+    const exception = schedule?.exceptions?.findLast((e) => e.from <= date && date <= e.until);
+    const rule = exception ?? schedule?.weekly?.findLast((w) => w.days.includes(weekday));
+    days.push({
+      date,
+      status: !rule ? 'unknown' : rule.intervals.length ? 'open' : 'closed',
+      reason: exception ? 'exception' : rule ? 'weekly' : 'not_covered',
+      note: exception?.note,
+      intervals: (rule?.intervals ?? []).map((i) => ({ ...i, untilNextDay: i.until <= i.from, lastAdmissionNextDay: i.until <= i.from && !!i.lastAdmission && i.lastAdmission < i.from })),
+    });
+  }
+  const fact = place.facts.opening_hours;
+  return { id, revision, known: !!schedule, state: fact?.state ?? 'known', timeZone: place.timeZone, holidaysKnown: false, source: fact?.source, days };
+}
+
+function similar(question: C.SimilarQuestion): C.SimilarPlace[] {
+  const words = new Set(fold(question.name).split(/\s+/).filter((w) => w.length > 2));
+  return active()
+    .map((p) => {
+      const place = summary(p, question.position);
+      const shared = fold(place.name).split(/\s+/).filter((w) => words.has(w)).length;
+      const name = Math.round((shared / Math.max(1, words.size)) * 100) / 100;
+      const reasons = place.category === question.category ? ['same_kind'] : [];
+      return { place, evidence: { verdict: name > 0.9 ? 'same' : 'uncertain', metres: Math.round(place.metres!), name, reasons } };
+    })
+    .filter(({ evidence }) => evidence.metres < 250 && evidence.name >= 0.5);
+}
+
+/** Every change of a place: checks the revision, writes the history and answers with the result. */
+function change(id: string, expected: number, action: string, note: string | null | undefined, apply: (place: MockPlace) => void): C.PlaceAnswer {
+  const place = find(id);
+  const holder = place.mergedInto ? find(place.mergedInto) : place;
+  if (holder.revision !== expected) throw new Problem(409, 'revision_changed', `The place is at revision ${holder.revision}.`);
+  const before = facts(holder);
+  revision++;
+  apply(place);
+  const after = facts(holder);
+  if (!after.name || !after.category || !after.position) throw new Problem(409, 'conflict', 'A place needs a name, a category and a position.');
+  holder.revision = place.revision = revision;
+  const changes = ATTRIBUTES.filter((a) => canonical(before[a]?.value) !== canonical(after[a]?.value)).map((attribute) => ({
+    attribute,
+    before: before[attribute]?.value ?? null,
+    after: after[attribute]?.value ?? null,
+  }));
+  holder.history.unshift({ revision, at: new Date().toISOString(), actor: editorName, action, note: note ?? null, changes });
+  return answer(id);
+}
+
+function write(place: MockPlace, entries: C.EntryInput[], retract: string[] = []): void {
+  for (const entry of place.entries) {
+    if (!entry.retractedRevision && (retract.includes(entry.attribute) || entries.some((e) => e.attribute === entry.attribute))) {
+      entry.retractedBy = editorName;
+      entry.retractedRevision = revision;
+    }
+  }
+  for (const { attribute, value, pinned, validUntil, origin } of entries) {
+    enter(place, attribute, value, revision, { ...origin, pinned: pinned ?? false, validUntil, recordedAt: new Date().toISOString() });
+  }
+}
+
+function create(entries: C.EntryInput[]): C.PlaceAnswer {
+  for (const needed of ['name', 'category', 'position']) {
+    if (!entries.some((e) => e.attribute === needed)) throw new Problem(400, 'invalid', `A place needs '${needed}'.`);
+  }
+  revision++;
+  const place: MockPlace = { id: crypto.randomUUID(), revision, withdrawn: false, mergedInto: null, entries: [], known: new Map(), records: [], history: [] };
+  write(place, entries);
+  place.history.push({ revision, at: new Date().toISOString(), actor: editorName, action: 'create', note: null, changes: entries.map((e) => ({ attribute: e.attribute, after: e.value })) });
+  places.push(place);
+  return answer(place.id);
+}
+
+function quality(): C.QualityAnswer {
+  const profiles = active().map(profile);
+  const count = (keys: string[]): C.CountItem[] =>
+    [...new Set(keys)].map((key) => ({ key, count: keys.filter((k) => k === key).length })).sort((a, b) => b.count - a.count);
+  return {
+    revision,
+    places: profiles.length,
+    curated: profiles.filter((p) => p.curated).length,
+    withdrawn: places.filter((p) => p.withdrawn).length,
+    merged: places.filter((p) => p.mergedInto).length,
+    withConflicts: profiles.filter((p) => p.conflicts.length).length,
+    openReviews: reviews.length,
+    categories: count(profiles.map((p) => p.category)),
+    operatingStatus: count(profiles.map((p) => p.operatingStatus)),
+    attributes: ATTRIBUTES.map((key) => ({ key, count: profiles.filter((p) => p.facts[key]).length })),
+    coverage: [{ source: 'overture', region: 'sample-city', release: '2026-11-19.0', records: 24, retrievedAt: '2026-12-02T06:00:00Z', bounds: [...imported] }],
+  };
+}
+
+function reviewList(kind: string | null): C.ReviewList {
+  const items = reviews
+    .filter((r) => !kind || r.kind === kind)
+    .map(({ placeId, candidateIds, ...review }) => {
+      const from = (review.proposed ?? review.record.claims).position as unknown as C.Position;
+      return {
+        ...review,
+        place: summary(find(placeId), from),
+        candidates: candidateIds.map((c) => ({ place: summary(find(c.id), from), evidence: c.evidence })),
+      };
+    });
+  return { open: reviews.length, items };
+}
+
+function decide(id: number, { decision, placeId }: C.DecideReview): null {
+  const index = reviews.findIndex((r) => r.id === id);
+  const review = reviews[index];
+  if (!review) throw new Problem(404, 'not_found', 'Somebody already decided this case.');
+  revision++;
+  const { claims, source } = review.record;
+  const own = find(review.placeId);
+  if (decision === 'link' && !placeId) throw new Problem(400, 'invalid', "'link' needs a place.");
+  if (review.kind === 'match') {
+    if (decision === 'link') own.mergedInto = find(placeId!).id;
+    if (decision === 'dismiss') own.withdrawn = true;
+  } else if (decision === 'link') {
+    find(placeId!).records.push(record(source, { ...review.proposed }, placeId!, { linkKind: 'manual', linkedBy: editorName }));
+  } else if (decision === 'create') {
+    const created = create(Object.entries(review.proposed ?? claims).map(([attribute, value]) => ({ attribute, value })));
+    find(created.id).records.push(record(source, { ...review.proposed }, created.id, { linkKind: 'created', linkedBy: editorName }));
+  } else if (decision === 'keep') {
+    own.records[0]!.claims = { ...review.proposed };
+  }
+  reviews.splice(index, 1);
+  return null;
+}
+
+const batch = (id: number): C.BatchInfo => {
+  const found = batches.find((b) => b.id === id);
+  if (!found) throw new Problem(404, 'not_found', 'There is no such batch.');
+  return found;
+};
+
+function seal(id: number): C.BatchInfo {
+  const index = intake.findIndex((i) => i.id === id && i.complete);
+  if (index < 0) throw new Problem(409, 'conflict', 'The delivery is not complete.');
+  const [{ source, release, region, retrievedAt, records }] = intake.splice(index, 1) as [C.IntakeInfo];
+  const sealed: C.BatchInfo = {
+    id: Math.max(...batches.map((b) => b.id)) + 1,
+    source, release, region, retrievedAt, sealedAt: new Date().toISOString(), sealedBy: editorName, records: records ?? 0,
+    status: 'checked', findings: [{ code: 'unknown_category', severity: 'info', count: 1 }], result: null,
+  };
+  batches.unshift(sealed);
+  return sealed;
+}
+
+function publish(id: number, force: boolean): C.BatchInfo {
+  const target = batch(id);
+  if (target.status !== 'checked' && !(target.status === 'blocked' && force)) throw new Problem(409, 'conflict', `The batch is ${target.status}.`);
+  target.status = 'publishing';
+  setTimeout(() => {
+    target.status = 'published';
+    target.decidedBy = editorName;
+    target.publishedRevision = ++revision;
+    target.result = { created: 1, matched: 2, changed: 3, unchanged: Math.max(0, target.records - 6), open: 0, missing: 1, placesChanged: 5, seconds: 2.1 };
+  }, 2500);
+  return target;
+}
+
+/** A map without a tile server: fields and roads that show movement and zoom. */
+function tile(z: number, x: number, y: number): string {
+  const hue = (x * 7 + y * 13) % 3;
+  const fill = ['#eceee8', '#e8ece6', '#eef0ea'][hue];
+  const road = (d: string, width: number) => `<path d="${d}" stroke="#fff" stroke-width="${width}" fill="none"/>`;
+  const green = (x + y) % 5 === 0 ? '<rect x="40" y="150" width="90" height="66" rx="10" fill="#d3e2cd"/>' : '';
+  const water = y % 4 === 1 ? '<path d="M0 190C60 170 180 210 256 190V214C180 234 60 194 0 214Z" fill="#c5dae3"/>' : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="${fill}"/>${green}${water}${road('M0 96H256', z > 12 ? 9 : 5)}${road('M150 0V256', z > 12 ? 7 : 4)}${road('M0 20L256 236', 3)}</svg>`;
+}
+
+type Handler = (args: { params: string[]; query: URLSearchParams; body: never }) => unknown;
+
+const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.MergePlace) => void): Handler =>
+  ({ params, body }) => {
+    const request = body as C.EditPlace & C.MergePlace;
+    return change(params[0]!, request.expectedRevision, action, request.note, (place) => apply(place, request));
+  };
+
+const routes: [method: string, path: RegExp, handler: Handler][] = [
+  ['GET', /^\/me$/, (): C.MeAnswer => ({ name: editorName, permissions: ['read', 'edit', 'publish'], signIn: 'development', map: { tileUrl: '/mock-tiles/{z}/{x}/{y}.svg', attribution: 'Sample map', maxZoom: 19 } })],
+  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, sources, attributes: [...ATTRIBUTES] })],
+  ['GET', /^\/places$/, ({ query }) => search(query)],
+  ['POST', /^\/places$/, ({ body }) => create((body as C.CreatePlace).entries)],
+  ['POST', /^\/places\/similar$/, ({ body }) => similar(body)],
+  ['GET', /^\/places\/([^/]+)$/, ({ params }) => answer(params[0]!)],
+  ['GET', /^\/places\/([^/]+)\/hours$/, ({ params, query }) => hours(params[0]!, query.get('from')!, query.get('until')!)],
+  ['GET', /^\/places\/([^/]+)\/history$/, ({ params }) => find(params[0]!).history],
+  ['GET', /^\/places\/([^/]+)\/sources$/, ({ params }): C.PlaceSources => {
+    const place = find(params[0]!);
+    const merged = mergedInto(place);
+    return { entries: [place, ...merged].flatMap((p) => p.entries), records: [place, ...merged].flatMap((p) => p.records), merged: merged.map((p) => summary(p)) };
+  }],
+  ['PUT', /^\/places\/([^/]+)\/entries$/, edit('edit', (place, body) => write(place, body.entries ?? [], body.retract ?? []))],
+  ['POST', /^\/places\/([^/]+)\/withdraw$/, edit('withdraw', (place) => { place.withdrawn = true; })],
+  ['POST', /^\/places\/([^/]+)\/reinstate$/, edit('reinstate', (place) => { place.withdrawn = false; })],
+  ['POST', /^\/places\/([^/]+)\/unmerge$/, edit('unmerge', (place) => { place.mergedInto = null; })],
+  ['POST', /^\/places\/([^/]+)\/merge$/, edit('merge', (place, body) => {
+    for (const other of mergedInto(place)) other.mergedInto = body.into;
+    place.mergedInto = find(body.into).id;
+  })],
+  ['GET', /^\/quality$/, quality],
+  ['GET', /^\/reviews$/, ({ query }) => reviewList(query.get('kind'))],
+  ['POST', /^\/reviews\/(\d+)\/decide$/, ({ params, body }) => decide(Number(params[0]), body)],
+  ['GET', /^\/intake$/, () => intake],
+  ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],
+  ['GET', /^\/batches$/, () => batches],
+  ['GET', /^\/batches\/(\d+)$/, ({ params }) => batch(Number(params[0]))],
+  ['POST', /^\/batches\/(\d+)\/publish$/, ({ params, body }) => publish(Number(params[0]), (body as { force: boolean }).force)],
+  ['POST', /^\/batches\/(\d+)\/reject$/, ({ params }) => Object.assign(batch(Number(params[0])), { status: 'rejected', decidedBy: editorName })],
+];
+
+async function readBody(request: IncomingMessage): Promise<never> {
+  let text = '';
+  for await (const chunk of request) text += chunk;
+  return (text ? JSON.parse(text) : {}) as never;
+}
+
+async function respond(request: IncomingMessage, response: ServerResponse, next: () => void): Promise<void> {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  const [, z, x, y] = /^\/mock-tiles\/(\d+)\/(-?\d+)\/(-?\d+)\.svg$/.exec(url.pathname) ?? [];
+  if (z && x && y) {
+    response.setHeader('Content-Type', 'image/svg+xml').end(tile(Number(z), Number(x), Number(y)));
+    return;
+  }
+  if (!url.pathname.startsWith('/api/v1/')) return next();
+
+  const send = (status: number, body: unknown, type = 'application/json') => {
+    response.statusCode = status;
+    response.setHeader('Content-Type', type).end(body === null ? '' : JSON.stringify(body));
+  };
+  try {
+    if (request.method !== 'GET' && request.headers['x-gkp-request'] !== '1') throw new Problem(403, 'forbidden', 'The header X-GKP-Request is missing.');
+    const path = url.pathname.slice('/api/v1'.length);
+    for (const [method, pattern, handler] of routes) {
+      const match = pattern.exec(path);
+      if (!match || method !== request.method) continue;
+      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request) });
+      const unknown = method === 'GET' && (result as C.PlaceAnswer | null)?.resolution === 'unknown_id';
+      return send(result === null ? 204 : unknown ? 404 : 200, result);
+    }
+    throw new Problem(404, 'not_found', `${request.method} ${path} is not part of the API.`);
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    send(error.status, { status: error.status, code: error.code, detail: error.message }, 'application/problem+json');
+  }
+}
+
+export function handle(request: IncomingMessage, response: ServerResponse, next: (error?: unknown) => void): void {
+  respond(request, response, next).catch(next);
+}

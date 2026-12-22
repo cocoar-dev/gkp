@@ -1,0 +1,116 @@
+using System.Text.Json;
+
+namespace Gkp.Engine;
+
+public readonly record struct GeoPosition(double Lat, double Lon);
+
+/// <summary>What is known about a place or a source record when the two are compared.</summary>
+public record PlaceDescription
+{
+    public required string Name { get; init; }
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+    public required GeoPosition Position { get; init; }
+    public string? Category { get; init; }
+    public string? CategoryGroup { get; init; }
+
+    /// <summary>Places of the category cover hectares, and sources put them far apart.</summary>
+    public bool Spacious { get; init; }
+
+    public string? Street { get; init; }
+    public string? Locality { get; init; }
+    public string? Website { get; init; }
+    public string? Phone { get; init; }
+}
+
+public sealed record MatchCandidate : PlaceDescription
+{
+    public required string Id { get; init; }
+}
+
+/// <param name="Incomplete">There are more candidates than passed on, so none of them fitting proves nothing.</param>
+public sealed record MatchRequest(PlaceDescription Record, IReadOnlyList<MatchCandidate> Candidates, bool Incomplete = false);
+
+/// <param name="Places">Every place within <see cref="MaxMetres"/> of any of the records.</param>
+public sealed record AreaMatchRequest(IReadOnlyList<PlaceDescription> Records, IReadOnlyList<MatchCandidate> Places)
+{
+    public const int MaxMetres = 1_000;
+}
+
+public enum MatchOutcome
+{
+    Same,
+    Uncertain,
+    New,
+}
+
+public sealed record MatchEvidence(string Id, MatchOutcome Verdict, double Metres, double Name, IReadOnlyList<string> Reasons);
+
+public sealed record MatchDecision(MatchOutcome Outcome, string? Id, IReadOnlyList<MatchEvidence> Evidence);
+
+public sealed record ContinuityRequest(PlaceDescription Before, PlaceDescription After);
+
+public sealed record ContinuityDecision(MatchOutcome Outcome, MatchEvidence Evidence);
+
+/// <param name="Now">UTC to the second, see <see cref="EngineTime"/>.</param>
+public sealed record ResolveRequest(string Now, SourcePolicy Policy, IReadOnlyList<PlaceClaims> Items);
+
+/// <param name="Weights">How likely a traveller looks for a place of a category, from 0 to 1.</param>
+public sealed record SourcePolicy(
+    IReadOnlyList<string> Default, IReadOnlyDictionary<string, IReadOnlyList<string>> Attributes, IReadOnlyDictionary<string, double> Weights);
+
+public sealed record PlaceClaims(string Id, IReadOnlyList<EntryClaim> Entries, IReadOnlyList<RecordClaims> Records);
+
+public sealed record EntryClaim(
+    string Id,
+    string Attribute,
+    JsonElement Value,
+    bool Pinned,
+    string? ValidUntil,
+    IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Known,
+    int Rank);
+
+/// <param name="Superseded">Counts only while no other record of its source describes the place.</param>
+/// <param name="Notable">The source knows an encyclopedia that has the place.</param>
+public sealed record RecordClaims(
+    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false);
+
+/// <param name="Prominence">How likely a traveller looks for this very place, from 0 to 1.</param>
+public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence);
+
+public enum FactState
+{
+    Known,
+    Conflicting,
+}
+
+public sealed record ResolvedFact(JsonElement Value, FactState State, FactOrigin Origin, IReadOnlyList<FactClaim>? Alternatives);
+
+/// <summary>Exactly one of both: the entry of a person or the record of a source.</summary>
+public sealed record FactOrigin(string? Entry, string? Record);
+
+public sealed record FactClaim(JsonElement Value, FactOrigin Origin);
+
+/// <param name="Calendar">Null when nobody knows the holidays at the place.</param>
+public sealed record HoursRequest(JsonElement Schedule, string From, string Until, HoursCalendar? Calendar, string? OperatingStatus = null);
+
+/// <param name="SpecialDays">No holidays, but many places have other hours: Christmas Eve.</param>
+public sealed record HoursCalendar(IReadOnlyList<string> Holidays, IReadOnlyList<string> SpecialDays);
+
+public sealed record HoursAnswer(bool HolidaysKnown, IReadOnlyList<HoursDay> Days);
+
+public sealed record HoursDay(string Date, string Status, string Reason, IReadOnlyList<HoursInterval> Intervals, string? Note);
+
+public sealed record HoursInterval(string From, string Until, string? LastAdmission, bool UntilNextDay, bool LastAdmissionNextDay);
+
+public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
+
+/// <param name="Named">The query is the name of its category.</param>
+public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, bool Named, double Prominence, double? Metres);
+
+public sealed record RankedCandidate(string Id, double Score);
+
+public static class EngineTime
+{
+    /// <summary>The engine compares times as text, so every time it gets has this one form.</summary>
+    public static string Format(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+}
