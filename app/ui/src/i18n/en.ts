@@ -31,7 +31,7 @@ export const en: typeof de = {
     signed_out: 'The session has ended. Please sign in again.',
   },
   search: {
-    placeholder: 'Name, category or address',
+    placeholder: 'Name or category',
     filter: 'Categories',
     filterCount: '{count} categories',
     allOf: 'All: {group}',

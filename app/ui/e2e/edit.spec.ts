@@ -111,7 +111,7 @@ test('a duplicate is merged and its identifier leads to the other place', async 
   await page.getByRole('menuitem', { name: 'Mit anderem Ort zusammenführen' }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(0);
   const dialog = page.getByRole('dialog');
-  await dialog.getByPlaceholder('Name, Kategorie oder Adresse').fill('Bar Nachtfalter');
+  await dialog.getByPlaceholder('Name oder Kategorie').fill('Bar Nachtfalter');
   await dialog.getByRole('radio', { name: /Bar Nachtfalter/ }).check();
   await dialog.getByRole('button', { name: 'Zusammenführen' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bar Nachtfalter');

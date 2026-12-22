@@ -17,12 +17,12 @@ test('list and map show the same places, and a category narrows both', async ({ 
 
 test('a text finds a place outside of the visible area and leads to its details and back', async ({ page }) => {
   await page.goto(`/?${town}`);
-  await page.getByRole('textbox', { name: 'Name, Kategorie oder Adresse' }).fill('zoo waldrand');
+  await page.getByRole('textbox', { name: 'Name oder Kategorie' }).fill('zoo waldrand');
   await page.getByRole('link', { name: /Zoo am Waldrand/ }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zoo am Waldrand');
   await expect(page.getByText('09:00 – 16:30').first()).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole('textbox', { name: 'Name, Kategorie oder Adresse' })).toHaveValue('zoo waldrand');
+  await expect(page.getByRole('textbox', { name: 'Name oder Kategorie' })).toHaveValue('zoo waldrand');
 });
 
 test('the moved map offers a search in its area', async ({ page }) => {

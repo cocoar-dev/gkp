@@ -28,7 +28,7 @@ export const de = {
     signed_out: 'Die Sitzung ist abgelaufen. Bitte neu anmelden.',
   },
   search: {
-    placeholder: 'Name, Kategorie oder Adresse',
+    placeholder: 'Name oder Kategorie',
     filter: 'Kategorien',
     filterCount: '{count} Kategorien',
     allOf: 'Alles: {group}',
