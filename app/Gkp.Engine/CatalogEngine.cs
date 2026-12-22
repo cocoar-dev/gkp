@@ -51,6 +51,13 @@ public sealed class CatalogEngine
     public IReadOnlyList<MatchDecision> Match(IReadOnlyList<MatchRequest> requests) =>
         Call<Batch<MatchRequest>, Batch<MatchDecision>>("match", new(requests)).Items;
 
+    /// <summary>Matches many records of one source with all places around them, one decision per record.</summary>
+    public IReadOnlyList<MatchDecision> Match(AreaMatchRequest request) => Call<AreaMatchRequest, Batch<MatchDecision>>("match_area", request).Items;
+
+    /// <summary>Which of the links of one source, each to one of <paramref name="places"/>, can be made without a person.</summary>
+    public IReadOnlyList<bool> Accept(IEnumerable<string> places) =>
+        Call<Batch<Link>, Batch<bool>>("accept", new([.. places.Select(p => new Link(p))])).Items;
+
     public IReadOnlyList<ContinuityDecision> Continuity(IReadOnlyList<ContinuityRequest> requests) =>
         Call<Batch<ContinuityRequest>, Batch<ContinuityDecision>>("continuity", new(requests)).Items;
 
@@ -98,6 +105,8 @@ public sealed class CatalogEngine
     }
 
     private sealed record Batch<T>(IReadOnlyList<T> Items);
+
+    private sealed record Link(string Place);
 
     private sealed record KeysRequest(IReadOnlyList<string> Texts);
 

@@ -70,6 +70,10 @@ pub struct Record {
     pub confidence: Option<f64>,
     #[serde(default)]
     pub rank: u32,
+    /// The source says this under no identifier any more, or uses the identifier for another place now. It speaks
+    /// for the place only while no other record of the source does.
+    #[serde(default)]
+    pub superseded: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -127,18 +131,20 @@ fn is_utc(time: &str) -> bool {
 }
 
 fn resolve(place: &Place, policy: &Policy, now: &str) -> Resolved {
-    let mut names: Vec<&str> = place.records.iter().flat_map(|r| r.claims.keys().map(String::as_str)).collect();
+    let current = |source: &str| place.records.iter().any(|r| !r.superseded && r.source == source);
+    let records: Vec<&Record> = place.records.iter().filter(|r| !r.superseded || !current(&r.source)).collect();
+    let mut names: Vec<&str> = records.iter().flat_map(|r| r.claims.keys().map(String::as_str)).collect();
     names.extend(place.entries.iter().map(|e| e.attribute.as_str()));
     names.sort_unstable();
     names.dedup();
-    let facts = names.into_iter().filter_map(|a| Some((a.to_owned(), decide(place, a, policy, now)?))).collect();
+    let facts = names.into_iter().filter_map(|a| Some((a.to_owned(), decide(place, &records, a, policy, now)?))).collect();
     Resolved { id: place.id.clone(), facts }
 }
 
-fn decide(place: &Place, attribute: &str, policy: &Policy, now: &str) -> Option<Fact> {
+fn decide(place: &Place, records: &[&Record], attribute: &str, policy: &Policy, now: &str) -> Option<Fact> {
     let order = policy.attributes.get(attribute).unwrap_or(&policy.default);
     let mut records: Vec<(&Record, &Value)> =
-        place.records.iter().filter_map(|r| Some((r, r.claims.get(attribute).filter(|v| !v.is_null())?))).collect();
+        records.iter().filter_map(|r| Some((*r, r.claims.get(attribute).filter(|v| !v.is_null())?))).collect();
     records.sort_by(|(a, _), (b, _)| {
         let preference = |r: &Record| order.iter().position(|s| *s == r.source).unwrap_or(order.len());
         preference(a)
@@ -264,6 +270,17 @@ mod tests {
             "entries": [{ "id": "e", "attribute": "name", "value": "Right", "known": { "alpha": ["Wrong", "Other"] } }],
             "records": [record("a", "alpha", json!({ "name": "Wrong" })), record("b", "alpha", json!({ "name": "Other" }))] }));
         assert_eq!(facts["name"].state, State::Known);
+    }
+
+    #[test]
+    fn a_superseded_record_speaks_only_while_no_other_of_its_source_does() {
+        let old = json!({ "id": "a", "source": "alpha", "superseded": true, "confidence": 1.0,
+            "claims": { "name": "Old", "phone": "+43 1 234567" } });
+        let alone = facts(json!({ "id": "p", "records": [old, record("b", "beta", json!({ "name": "Beta" }))] }));
+        assert_eq!((&alone["name"].value, alone["phone"].origin.clone()), (&json!("Old"), Origin::Record("a".into())));
+        let replaced = facts(json!({ "id": "p", "records": [old, record("n", "alpha", json!({ "name": "New" }))] }));
+        assert_eq!(replaced["name"].value, "New");
+        assert!(replaced["name"].alternatives.is_empty() && !replaced.contains_key("phone"));
     }
 
     #[test]

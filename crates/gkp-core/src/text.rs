@@ -89,26 +89,48 @@ fn letter(c: char) -> Option<&'static str> {
 
 /// How much two folded texts share, from 0 to 1, by three-letter groups. Forgives typing errors.
 pub fn similarity(a: &str, b: &str) -> f64 {
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
-    }
-    if a == b {
+    if a == b && !a.is_empty() {
         return 1.0;
     }
-    let (left, right) = (trigrams(a), trigrams(b));
-    let shared = left.iter().filter(|t| right.binary_search(t).is_ok()).count();
-    2.0 * shared as f64 / (left.len() + right.len()) as f64
+    trigrams(a).similarity(&trigrams(b))
 }
 
-fn trigrams(text: &str) -> Vec<[char; 3]> {
-    let mut all = Vec::new();
-    for word in text.split(' ') {
-        let padded: Vec<char> = "  ".chars().chain(word.chars()).chain(std::iter::once(' ')).collect();
-        all.extend(padded.windows(3).map(|w| [w[0], w[1], w[2]]));
+/// The three-letter groups of a folded text, for a text that is compared more than once.
+#[derive(Debug)]
+pub struct Trigrams(Vec<u64>);
+
+impl Trigrams {
+    /// As [`similarity`] of both texts.
+    pub fn similarity(&self, other: &Trigrams) -> f64 {
+        let (left, right) = (&self.0, &other.0);
+        if left.is_empty() || right.is_empty() {
+            return 0.0;
+        }
+        let (mut i, mut k, mut shared) = (0, 0, 0);
+        while i < left.len() && k < right.len() {
+            match left[i].cmp(&right[k]) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => k += 1,
+                std::cmp::Ordering::Equal => (i, k, shared) = (i + 1, k + 1, shared + 1),
+            }
+        }
+        2.0 * f64::from(shared) / (left.len() + right.len()) as f64
+    }
+}
+
+pub fn trigrams(text: &str) -> Trigrams {
+    let mut all = Vec::with_capacity(text.len() + 2);
+    for word in text.split(' ').filter(|w| !w.is_empty()) {
+        // A character has at most 21 bits, so three of them fit into one number.
+        let mut group = u64::from(' ') << 21 | u64::from(' ');
+        for c in word.chars().chain([' ']) {
+            group = (group << 21 | u64::from(c)) & ((1 << 63) - 1);
+            all.push(group);
+        }
     }
     all.sort_unstable();
     all.dedup();
-    all
+    Trigrams(all)
 }
 
 #[cfg(test)]

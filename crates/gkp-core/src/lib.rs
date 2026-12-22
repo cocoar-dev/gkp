@@ -23,6 +23,8 @@ pub fn call(operation: &str, request: &[u8]) -> Result<Vec<u8>, InvalidRequest> 
     match operation {
         "keys" => run(request, |r: Batch<text::KeysRequest>| each(r, text::keys)),
         "match" => run(request, |r: Batch<matching::Request>| each(r, matching::decide)),
+        "match_area" => run(request, |r: matching::AreaRequest| Ok(Results { items: matching::decide_area(&r) })),
+        "accept" => run(request, |r: Batch<matching::Link>| Ok(Results { items: matching::accept(&r.items) })),
         "continuity" => run(request, |r: Batch<matching::ContinuityRequest>| each(r, matching::continuity)),
         "resolve" => run(request, resolve::resolve_all),
         "hours" => run(request, |r: hours::Request| hours::evaluate(&r)),

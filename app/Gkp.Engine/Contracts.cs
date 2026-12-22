@@ -26,6 +26,12 @@ public sealed record MatchCandidate : PlaceDescription
 /// <param name="Incomplete">There are more candidates than passed on, so none of them fitting proves nothing.</param>
 public sealed record MatchRequest(PlaceDescription Record, IReadOnlyList<MatchCandidate> Candidates, bool Incomplete = false);
 
+/// <param name="Places">Every place within <see cref="MaxMetres"/> of any of the records.</param>
+public sealed record AreaMatchRequest(IReadOnlyList<PlaceDescription> Records, IReadOnlyList<MatchCandidate> Places)
+{
+    public const int MaxMetres = 1_000;
+}
+
 public enum MatchOutcome
 {
     Same,
@@ -57,7 +63,8 @@ public sealed record EntryClaim(
     IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Known,
     int Rank);
 
-public sealed record RecordClaims(string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank);
+/// <param name="Superseded">Counts only while no other record of its source describes the place.</param>
+public sealed record RecordClaims(string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false);
 
 public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts);
 
