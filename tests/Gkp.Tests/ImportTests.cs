@@ -80,6 +80,20 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
     }
 
     [Fact]
+    public async Task Whoever_searches_can_see_which_regions_are_known()
+    {
+        var region = NewRegion();
+        await Import(region, Many(region, 3));
+        var waiting = NewRegion();
+        await Seal(waiting, Many(waiting, 3));
+        var coverage = (await Get<ReferenceAnswer>("reference", Platform.Host.User("read"))).Coverage;
+        Assert.DoesNotContain(coverage, c => c.Region == waiting.Name);
+        var known = Assert.Single(coverage, c => c.Region == region.Name);
+        Assert.Equal(("overture", region.Name, 3), (known.Source, known.Region, known.Records));
+        Assert.Equal(region.Area, known.Bounds, (a, b) => Math.Abs(a - b) < 1e-9);
+    }
+
+    [Fact]
     public async Task The_same_delivery_again_changes_no_place()
     {
         var region = NewRegion();

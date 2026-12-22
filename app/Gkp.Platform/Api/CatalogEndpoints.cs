@@ -32,7 +32,7 @@ internal static class CatalogEndpoints
             catalog.Read(async s => new ReferenceAnswer(reference.Groups, reference.Categories, await s.Connection.Query(
                 "select key, name, license, license_url, attribution from catalog.source order by key",
                 row => new SourceInfo(row.GetString(0), row.GetString(1), row.GetString(2), row.Optional<string>(3), row.Optional<string>(4)),
-                cancellationToken), Attributes.All), cancellationToken));
+                cancellationToken), Attributes.All, await s.Regions(cancellationToken)), cancellationToken));
 
         read.MapGet("/places", (PlaceSearch search, string? q, string? category, double? lat, double? lon, double? radius, string? bbox, int? limit,
             bool? includeClosed, CancellationToken cancellationToken) =>

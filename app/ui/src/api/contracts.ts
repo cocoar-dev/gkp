@@ -383,6 +383,7 @@ export interface ReferenceAnswer {
   categories: CategoryInfo[];
   sources: SourceInfo[];
   attributes: string[];
+  coverage: CoverageInfo[];
 }
 
 export interface CategoryGroupInfo {
