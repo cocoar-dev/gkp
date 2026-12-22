@@ -57,6 +57,10 @@ public sealed class CatalogEngine
     /// <summary>Matches many records of one source with all places around them, one decision per record.</summary>
     public IReadOnlyList<MatchDecision> Match(AreaMatchRequest request) => Call<AreaMatchRequest, Batch<MatchDecision>>("match_area", request).Items;
 
+    /// <summary>Which of the candidates a record is about when each of them names the identifier of the record.</summary>
+    public IReadOnlyList<MatchDecision> Identify(IReadOnlyList<MatchRequest> requests) =>
+        Call<Batch<MatchRequest>, Batch<MatchDecision>>("identify", new(requests)).Items;
+
     /// <summary>Which of the links of one source stand: of several records that fit one place only the closest.</summary>
     public IReadOnlyList<bool> Accept(IEnumerable<MatchEvidence> links) =>
         Call<Batch<Link>, Batch<bool>>("accept", new([.. links.Select(l => new Link(l.Id, l.Metres, l.Name, l.Reasons))])).Items;

@@ -19,6 +19,7 @@ public sealed class Reference
 
     private readonly FrozenDictionary<string, CategoryInfo> _categories;
     private readonly FrozenSet<string> _spacious;
+    private readonly FrozenSet<string> _tenants;
     private readonly FrozenDictionary<string, string[]> _groups;
     private readonly FrozenDictionary<string, string[]> _named;
     private readonly Dictionary<string, Dictionary<string, string>> _sources;
@@ -33,6 +34,7 @@ public sealed class Reference
         _categories = Categories.ToFrozenDictionary(c => c.Key);
         _groups = Categories.GroupBy(c => c.Group).ToFrozenDictionary(g => g.Key, g => g.Select(c => c.Key).ToArray());
         _spacious = file.Categories.Where(c => c.Spacious).Select(c => c.Key).ToFrozenSet();
+        _tenants = file.Categories.Where(c => c.Tenant).Select(c => c.Key).ToFrozenSet();
         Relevant = [.. Categories.Where(c => c.Weight >= RelevantForTravel).Select(c => c.Key)];
 
         var names = Categories.SelectMany(c => Names(c.En, c.De).Select(name => (Name: name, Categories: new[] { c.Key })))
@@ -58,6 +60,9 @@ public sealed class Reference
 
     /// <summary>Whether places of a category cover hectares, such as a park: its middle and its gate are far apart.</summary>
     public bool IsSpacious(string? category) => category is not null && _spacious.Contains(category);
+
+    /// <summary>Whether businesses of a category come and go in rooms that stay, such as a shop.</summary>
+    public bool IsTenant(string? category) => category is not null && _tenants.Contains(category);
 
     /// <summary>
     /// The category for what a source calls a place, from the general to the specific: the most specific name that is known.
@@ -89,5 +94,5 @@ public sealed class Reference
 
     private sealed record ReferenceFile(IReadOnlyList<CategoryGroupInfo> Groups, IReadOnlyList<CategoryEntry> Categories);
 
-    private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji, bool Spacious = false);
+    private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji, bool Spacious = false, bool Tenant = false);
 }

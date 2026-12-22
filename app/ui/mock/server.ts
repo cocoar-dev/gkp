@@ -84,6 +84,7 @@ function profile(place: MockPlace): C.PlaceProfile {
     operatingStatus: value('operating_status') ?? 'unknown',
     openingHours: value('opening_hours'),
     visitMinutes: value('visit_minutes'),
+    shortDescription: value('short_description'),
     description: value('description'),
     curated: [place, ...mergedInto(place)].some((p) => p.entries.some((e) => !e.retractedRevision)),
     conflicts: Object.keys(all).filter((a) => all[a]!.state === 'conflicting'),
@@ -92,8 +93,8 @@ function profile(place: MockPlace): C.PlaceProfile {
 }
 
 function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
-  const { id, name, category, position, address, operatingStatus, curated, conflicts } = profile(place);
-  return { id, name, category, position, address, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
+  const { id, name, category, position, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
+  return { id, name, category, position, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
 }
 
 function answer(id: string): C.PlaceAnswer {
@@ -303,7 +304,7 @@ function publish(id: number, force: boolean): C.BatchInfo {
     target.status = 'published';
     target.decidedBy = editorName;
     target.publishedRevision = ++revision;
-    target.result = { created: 1, matched: 2, merged: 1, changed: 3, unchanged: Math.max(0, target.records - 6), open: 0, missing: 1, placesChanged: 5, seconds: 2.1 };
+    target.result = { created: 1, matched: 2, merged: 1, changed: 3, unchanged: Math.max(0, target.records - 6), open: 0, missing: 1, placesChanged: 5, seconds: 2.1, unlinked: 0 };
   }, 2500);
   return target;
 }

@@ -16,21 +16,24 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 
 ## Import
 
-An optional tool delivers places of Overture Maps and OpenStreetMap into the schema `intake`, with a role that has the rights of [importer-role.sql](database/importer-role.sql).
+An optional tool delivers places of Overture Maps and OpenStreetMap, and what Wikidata adds to them, into the schema `intake`, with a role that has the rights of [importer-role.sql](database/importer-role.sql).
 
 ```sh
 export GKP_IMPORT_CONNECTION="Host=…"
 dotnet run --project tools/Gkp.Import -c Release -- overture --region vienna
 dotnet run --project tools/Gkp.Import -c Release -- osm --region vienna
+dotnet run --project tools/Gkp.Import -c Release -- wikidata --region vienna
 ```
 
-Any other region needs `--bbox west,south,east,north`, and for OpenStreetMap `--file` with an extract (`.osm.pbf`) that covers it. Opening hours of OpenStreetMap are only taken over when they are understood completely; the tool counts the others. The data of OpenStreetMap are © OpenStreetMap contributors and under the [ODbL](https://www.openstreetmap.org/copyright).
+Any other region needs `--bbox west,south,east,north`, and for OpenStreetMap `--file` with an extract (`.osm.pbf`) that covers it. Opening hours of OpenStreetMap are only taken over when they are understood completely; the tool counts the others. Wikidata comes last: it asks for the items that the extract of OpenStreetMap names and adds short descriptions, other names, the website and how well known a place is. It never adds a place. The data of Wikidata are under [CC0](https://creativecommons.org/publicdomain/zero/1.0/), the data of OpenStreetMap are © OpenStreetMap contributors and under the [ODbL](https://www.openstreetmap.org/copyright).
 
 The service checks a delivery and publishes it when somebody with the permission `publish` asks for it. The same works from the command line, without the web server:
 
 ```sh
 ConnectionStrings__Catalog="Host=…" dotnet Gkp.Platform.dll publish --source overture --region vienna
 ```
+
+An import derives the facts of the places it touches. After an update of the service with other rules, `dotnet Gkp.Platform.dll resolve` does so for all places.
 
 ## License
 

@@ -16,6 +16,9 @@ public record PlaceDescription
     /// <summary>Places of the category cover hectares, and sources put them far apart.</summary>
     public bool Spacious { get; init; }
 
+    /// <summary>Businesses of the category come and go in rooms that stay, so another name is another place.</summary>
+    public bool Tenant { get; init; }
+
     public string? Street { get; init; }
     public string? Locality { get; init; }
     public string? Website { get; init; }
@@ -77,8 +80,10 @@ public sealed record EntryClaim(
 
 /// <param name="Superseded">Counts only while no other record of its source describes the place.</param>
 /// <param name="Notable">The source knows an encyclopedia that has the place.</param>
+/// <param name="Articles">In how many languages an encyclopedia has an article about the place, when the source counts them.</param>
 public sealed record RecordClaims(
-    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false);
+    string Id, string Source, IReadOnlyDictionary<string, JsonElement> Claims, double? Confidence, int Rank, bool Superseded = false, bool Notable = false,
+    int Articles = 0);
 
 /// <param name="Prominence">How likely a traveller looks for this very place, from 0 to 1.</param>
 public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence);
@@ -114,9 +119,11 @@ public sealed record TextSplit(string Name, string Address);
 
 public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
 
+/// <param name="Keys">The search keys of all names.</param>
+/// <param name="Name">What the place is called first.</param>
 /// <param name="Address">Street, postcode and town, as the place has them.</param>
 /// <param name="Named">The query is the name of its category.</param>
-public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, string Address, bool Named, double Prominence, double? Metres);
+public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, string Name, string Address, bool Named, double Prominence, double? Metres);
 
 public sealed record RankedCandidate(string Id, double Score);
 

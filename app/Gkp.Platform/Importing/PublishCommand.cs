@@ -1,15 +1,11 @@
 using Gkp.Platform.Api;
-using Gkp.Platform.Catalog;
 using Gkp.Platform.Hosting;
-using Npgsql;
 
 namespace Gkp.Platform.Importing;
 
-/// <summary>Seals and publishes a delivery from the command line, with the code of the service but without its web server.</summary>
+/// <summary>Seals and publishes a delivery from the command line.</summary>
 internal static class PublishCommand
 {
-    private const string Actor = "command line";
-
     private const string Usage = """
         Usage: dotnet Gkp.Platform.dll publish --source <key> --region <name> [--force]
 
@@ -51,48 +47,17 @@ internal static class PublishCommand
             return 2;
         }
 
-        using var stop = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            stop.Cancel();
-        };
-        try
-        {
-            var builder = Host.CreateApplicationBuilder();
-            builder.Services.AddSettings();
-            builder.Services.AddLog().AddCatalog();
-            using var host = builder.Build();
-            return await Publish(host.Services, source, region, force, output, stop.Token);
-        }
-        catch (Exception exception) when (exception is ProblemException or MigrationException or InvalidOperationException)
-        {
-            await output.WriteLineAsync($"Not published. {exception.Message}");
-        }
-        catch (NpgsqlException exception) when (ApiErrors.IsUnavailable(exception))
-        {
-            // The message would name host and user.
-            await output.WriteLineAsync($"Not published. The database is not available ({exception.SqlState ?? exception.InnerException?.GetType().Name}).");
-        }
-        catch (OperationCanceledException)
-        {
-            await output.WriteLineAsync("Cancelled. A batch that was being published stays in the queue of the service.");
-        }
-
-        return 1;
+        return await CommandLine.Run((services, cancellationToken) => Publish(services, source, region, force, output, cancellationToken), output);
     }
 
     private static async Task<int> Publish(
         IServiceProvider services, string source, string region, bool force, TextWriter output, CancellationToken cancellationToken)
     {
-        var database = services.GetRequiredService<NpgsqlDataSource>();
-        await Migrator.Migrate(database, services.GetRequiredService<IReadOnlyList<Migration>>(), cancellationToken);
-
         var publisher = services.GetRequiredService<BatchPublisher>();
         var batches = services.GetRequiredService<BatchReader>();
         var delivery = (await batches.Intake(cancellationToken)).FirstOrDefault(i => i.Complete && i.Source == source && i.Region == region);
         var id = delivery is not null
-            ? await services.GetRequiredService<BatchSealer>().Seal(delivery.Id, Actor, cancellationToken)
+            ? await services.GetRequiredService<BatchSealer>().Seal(delivery.Id, CommandLine.Actor, cancellationToken)
             : (await batches.All(cancellationToken)).FirstOrDefault(b => b.Source == source && b.Region == region
                 && b.Status is BatchStatus.Checked or BatchStatus.Blocked or BatchStatus.Publishing)?.Id
                 ?? throw ProblemException.NotFound($"There is no complete delivery of {source} for {region}.");
@@ -106,7 +71,7 @@ internal static class PublishCommand
 
         if (batch.Status != BatchStatus.Publishing)
         {
-            await publisher.Request(id, Actor, force, cancellationToken);
+            await publisher.Request(id, CommandLine.Actor, force, cancellationToken);
         }
 
         // A running service may take it out of the queue first. Then this waits for the service.

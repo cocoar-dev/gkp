@@ -19,6 +19,12 @@ export interface Address {
   country?: Optional<string>;
 }
 
+/** A text in the languages it is known in. */
+export interface LocalizedText {
+  de?: Optional<string>;
+  en?: Optional<string>;
+}
+
 export type OperatingStatus = 'unknown' | 'operational' | 'temporarily_closed' | 'permanently_closed';
 
 export interface PlaceSummary {
@@ -27,6 +33,7 @@ export interface PlaceSummary {
   category: string;
   position: Position;
   address?: Optional<Address>;
+  shortDescription?: Optional<LocalizedText>;
   operatingStatus: OperatingStatus;
   curated: boolean;
   conflicts: string[];
@@ -68,6 +75,7 @@ export interface PlaceProfile {
   operatingStatus: OperatingStatus;
   openingHours?: Optional<Schedule>;
   visitMinutes?: Optional<number>;
+  shortDescription?: Optional<LocalizedText>;
   description?: Optional<string>;
   curated: boolean;
   conflicts: string[];
@@ -324,6 +332,8 @@ export interface BatchResult {
   missing: number;
   placesChanged: number;
   seconds: number;
+  /** Records of a source that only adds to places of others, when none of these is meant. */
+  unlinked: number;
 }
 
 export interface ReviewInfo {

@@ -22,6 +22,9 @@ pub struct Description {
     /// Places of the category cover hectares: one source puts a park in its middle, another one at its gate.
     #[serde(default)]
     pub spacious: bool,
+    /// Businesses of the category come and go in rooms that stay: another name there is another place.
+    #[serde(default)]
+    pub tenant: bool,
     #[serde(default)]
     pub street: Option<String>,
     #[serde(default)]
@@ -81,6 +84,9 @@ pub struct Evidence {
 /// From here names agree but for their spelling and words that say little.
 const SAME_NAME: f64 = 0.85;
 
+/// From here two names may mean one place when something else speaks for it.
+const ALIKE: f64 = 0.6;
+
 /// Sources put the same place up to this far apart, at its door or in the middle of the building.
 const AT_THE_DOOR: f64 = 40.0;
 
@@ -123,6 +129,44 @@ pub fn decide_area(request: &AreaRequest) -> Vec<Decision> {
         conclude(near.filter_map(|i| propose(places[i].0, &record, &places[i].1)).collect(), false)
     };
     request.records.iter().map(decide).collect()
+}
+
+/// So close to its coordinates a place is what an identifier says, whatever its name, unless it is a tenant.
+const IDENTIFIED: f64 = 150.0;
+
+/// Whole parks and airports are further from the middle that another source gives them.
+const IDENTIFIED_SPACIOUS: f64 = 3000.0;
+
+/// Which of the candidates a record is about when each of them names the identifier of the record. That says more than
+/// any likeness. The distance shows where somebody mistook it for the company or the district, and the name where a shop
+/// has the identifier of its building or of the shop before.
+pub fn identify(request: &Request) -> Decision {
+    let record = Prepared::new(&request.record);
+    let mut found: Vec<Found> = request
+        .candidates
+        .iter()
+        .filter_map(|candidate| {
+            let place = Prepared::new(&candidate.description);
+            let metres = distance(record.of.position, place.of.position);
+            let name = name_similarity(&record, &place);
+            let reach = if place.of.spacious { IDENTIFIED_SPACIOUS } else { MAX_METRES };
+            let common = Common::new(metres, &record, &place);
+            (metres <= IDENTIFIED && !place.of.tenant || metres <= reach && name >= ALIKE).then(|| Found {
+                fit: Fit::Sure,
+                support: common.support(),
+                evidence: common.evidence(&candidate.id, name, Outcome::Uncertain),
+            })
+        })
+        .collect();
+    // A source has the towers of a bridge as places of their own, and the item is about only one of them.
+    found.sort_by(|a, b| b.order().partial_cmp(&a.order()).unwrap_or(std::cmp::Ordering::Equal));
+    let mut evidence: Vec<Evidence> = found.into_iter().map(|f| f.evidence).collect();
+    if let Some(best) = evidence.first_mut() {
+        best.verdict = Outcome::Same;
+    }
+    evidence.truncate(5);
+    let id = evidence.first().map(|e| e.id.clone());
+    Decision { outcome: if id.is_some() { Outcome::Same } else { Outcome::New }, id, evidence }
 }
 
 /// Metres of a degree of latitude, a little less than they are.
@@ -190,8 +234,10 @@ pub fn accept(links: &[Link]) -> Vec<bool> {
     links.iter().enumerate().map(|(i, link)| best[link.place.as_str()] == i).collect()
 }
 
+type Closeness = (bool, i32, f64, f64);
+
 /// Orders what fits: the same name first, then what else agrees, then the better name and the shorter distance.
-fn closeness<'a>(name: f64, reasons: impl Iterator<Item = &'a str>, metres: f64) -> (bool, i32, f64, f64) {
+fn closeness<'a>(name: f64, reasons: impl Iterator<Item = &'a str>, metres: f64) -> Closeness {
     let agrees = |reason: &str| i32::from(reason.starts_with("same_")) - i32::from(reason.starts_with("other_"));
     (name >= SAME_NAME, reasons.map(agrees).sum(), name, -metres)
 }
@@ -218,6 +264,12 @@ struct Found {
 type Support = [Option<bool>; 4];
 
 impl Found {
+    /// The highest is the closest.
+    fn order(&self) -> (Closeness, std::cmp::Reverse<String>) {
+        let Evidence { id, metres, name, reasons, .. } = &self.evidence;
+        (closeness(*name, reasons.iter().copied(), *metres), std::cmp::Reverse(id.clone()))
+    }
+
     fn same_address(&self) -> bool {
         let [_, _, address, _] = self.support;
         address == Some(true)
@@ -227,9 +279,7 @@ impl Found {
 /// The one that is meant when several places fit. They are most likely duplicates of each other, so it has to have the
 /// name of the record, and none of the others may have a fact in its favour that it lacks.
 fn clearly_best<'a>(places: &[&'a Found]) -> Option<&'a Found> {
-    let closeness = |f: &Found| closeness(f.evidence.name, f.evidence.reasons.iter().copied(), f.evidence.metres);
-    let order = |f: &Found| (closeness(f), std::cmp::Reverse(f.evidence.id.clone()));
-    let best = places.iter().copied().reduce(|best, f| if order(f) > order(best) { f } else { best })?;
+    let best = places.iter().copied().reduce(|best, f| if f.order() > best.order() { f } else { best })?;
     let agrees = |fact: Option<bool>| fact == Some(true);
     let lacks_nothing = |other: &&Found| best.support.iter().zip(other.support).all(|(a, b)| agrees(*a) || !agrees(b));
     (best.evidence.name >= SAME_NAME && places.iter().all(lacks_nothing)).then_some(best)
@@ -314,6 +364,10 @@ impl Common {
         }
     }
 
+    fn support(&self) -> Support {
+        [self.phone, self.website, self.street, self.group]
+    }
+
     /// Whether any name could make this more than two neighbours. Comparing names takes the most time.
     fn is_worth_a_look(&self) -> bool {
         let &Self { metres, phone, street, .. } = self;
@@ -325,7 +379,7 @@ impl Common {
     fn fit(&self, name: f64) -> Fit {
         let &Self { metres, phone, website, street, group, category, spacious } = self;
         let same_name = name >= SAME_NAME;
-        let alike = name >= 0.6;
+        let alike = name >= ALIKE;
         // A chain shares its website, sometimes even one phone number, between branches: contact data only
         // supports a name and never replaces it.
         let same_contact = phone == Some(true) || website == Some(true);
@@ -386,8 +440,7 @@ fn propose(id: &str, record: &Prepared, place: &Prepared) -> Option<Found> {
     }
     let name = name_similarity(record, place);
     let fit = common.fit(name);
-    let support = [common.phone, common.website, common.street, common.group];
-    (fit != Fit::No).then(|| Found { fit, support, evidence: common.evidence(id, name, Outcome::Uncertain) })
+    (fit != Fit::No).then(|| Found { fit, support: common.support(), evidence: common.evidence(id, name, Outcome::Uncertain) })
 }
 
 #[derive(Debug, Deserialize)]
@@ -655,6 +708,7 @@ mod tests {
             category: None,
             category_group: None,
             spacious: false,
+            tenant: false,
             street: None,
             locality: None,
             website: None,
@@ -679,6 +733,46 @@ mod tests {
         let mut place = at("St. Stephen's Cathedral", 0.0);
         place.aliases = vec!["Stephansdom".into()];
         assert_eq!(decide_between(at("Stephansdom", 20.0), vec![place]).outcome, Outcome::Same);
+    }
+
+    fn identified(record: Description, places: Vec<Description>) -> Option<String> {
+        let candidates =
+            places.into_iter().enumerate().map(|(i, description)| Candidate { id: i.to_string(), description }).collect();
+        identify(&Request { record, candidates, incomplete: false }).id
+    }
+
+    #[test]
+    fn an_identifier_needs_no_name_next_door() {
+        let mut park = at("Royal Botanic Garden", 1_800.0);
+        assert_eq!(identified(at("Botanic Garden", 0.0), vec![park.clone()]), None);
+        park.spacious = true;
+        assert_eq!(identified(at("Botanic Garden", 0.0), vec![park]).as_deref(), Some("0"));
+        assert_eq!(identified(at("Town Hall", 0.0), vec![at("Rathauskeller", 140.0)]).as_deref(), Some("0"));
+        let mut shop = at("Example Books", 2.0);
+        assert!(identified(at("Former Pharmacy", 0.0), vec![shop.clone()]).is_some());
+        shop.tenant = true;
+        assert_eq!(identified(at("Former Pharmacy", 0.0), vec![shop.clone()]), None);
+        assert!(identified(at("Example Bookshop", 0.0), vec![shop]).is_some());
+        assert_eq!(identified(at("Example District", 0.0), vec![at("Council Office", 400.0)]), None);
+        assert_eq!(identified(at("Old Theatre", 0.0), vec![at("Old Theatre", 1_100.0)]), None);
+        assert_eq!(identified(at("Old Theatre", 0.0), vec![]), None);
+    }
+
+    #[test]
+    fn an_identifier_means_one_of_several_places() {
+        let places = vec![at("Hospital, Children's Ward", 0.0), at("Example Hospital", 90.0), at("Example Hospital", 60.0)];
+        let decision = identify(&Request {
+            record: at("Example Hospital", 0.0),
+            candidates: places
+                .into_iter()
+                .enumerate()
+                .map(|(i, description)| Candidate { id: i.to_string(), description })
+                .collect(),
+            incomplete: false,
+        });
+        let verdicts: Vec<_> = decision.evidence.iter().map(|e| (e.id.as_str(), e.verdict)).collect();
+        assert_eq!(verdicts, [("2", Outcome::Same), ("1", Outcome::Uncertain), ("0", Outcome::Uncertain)]);
+        assert_eq!(decision.id.as_deref(), Some("2"));
     }
 
     #[test]

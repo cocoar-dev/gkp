@@ -17,6 +17,7 @@ import StateMessage from '../components/StateMessage.vue';
 import StatusText from '../components/StatusText.vue';
 import { useCategoryName } from '../components/category-name';
 import type { PlaceProfile } from '../api/contracts';
+import { inLanguage } from '../domain/attributes';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
@@ -27,7 +28,7 @@ const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ shown: [place: PlaceProfile]; changed: [] }>();
 
 const route = useRoute();
-const { t } = useText();
+const { t, language } = useText();
 const { describe, done, fail } = useFeedback();
 const categoryName = useCategoryName();
 const dialog = useDialog();
@@ -36,6 +37,7 @@ const busy = ref(false);
 const tab = ref('overview');
 const editable = computed(() => may('edit') && answer.value?.resolution !== 'withdrawn');
 const place = computed(() => answer.value?.place ?? null);
+const about = computed(() => inLanguage(place.value?.shortDescription, language.value));
 const heading = useTemplateRef('heading');
 
 watch(() => props.id, () => {
@@ -158,7 +160,8 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
         <CategorySymbol :category="place.category" />
         <div>
           <h1 ref="heading" tabindex="-1">{{ place.name }}</h1>
-          <p class="muted">{{ [categoryName(place.category), ...place.aliases].join(' · ') }}</p>
+          <p v-if="about">{{ about }}</p>
+          <p class="muted">{{ categoryName(place.category) }}</p>
         </div>
       </header>
       <div class="row states">

@@ -1,4 +1,4 @@
-import type { Address, EntryInput, EntryOrigin, JsonValue, OperatingStatus, PlaceProfile } from '../api/contracts';
+import type { Address, EntryInput, EntryOrigin, JsonValue, LocalizedText, OperatingStatus, PlaceProfile } from '../api/contracts';
 import { ATTRIBUTES, REQUIRED, type Attribute, canonical, webLink } from './attributes';
 import { type SchedulePlan, isComplete, toPlan, toSchedule } from './schedule';
 
@@ -16,6 +16,7 @@ export interface PlaceForm {
   phone: string;
   email: string;
   visit_minutes: number | null;
+  short_description: Record<keyof LocalizedText, string>;
   description: string;
 }
 
@@ -47,8 +48,15 @@ export function toForm(place?: PlaceProfile | null): PlaceForm {
     phone: place?.phone ?? '',
     email: place?.email ?? '',
     visit_minutes: place?.visitMinutes ?? null,
+    short_description: { de: place?.shortDescription?.de ?? '', en: place?.shortDescription?.en ?? '' },
     description: place?.description ?? '',
   };
+}
+
+/** Only the parts that have a text. */
+function filled(parts: Record<string, string>): JsonValue {
+  const known = Object.entries(parts).map(([part, text]) => [part, text.trim()]).filter(([, text]) => text);
+  return known.length ? Object.fromEntries(known) : null;
 }
 
 /** The value as the API takes it. Null when nothing is entered. */
@@ -62,11 +70,10 @@ export function valueOf(form: PlaceForm, attribute: Attribute): JsonValue {
       const { lat, lon } = form.position;
       return lat === null || lon === null ? null : { lat, lon };
     }
-    case 'address': {
-      const parts = Object.entries(form.address).map(([part, text]) => [part, part === 'country' ? text.trim().toUpperCase() : text.trim()]);
-      const known = parts.filter(([, text]) => text);
-      return known.length ? Object.fromEntries(known) : null;
-    }
+    case 'address':
+      return filled({ ...form.address, country: form.address.country.toUpperCase() });
+    case 'short_description':
+      return filled(form.short_description);
     case 'opening_hours':
       return toSchedule(form.opening_hours) as JsonValue;
     case 'operating_status':

@@ -36,12 +36,19 @@ internal sealed record Claims
     [JsonPropertyName("opening_hours")]
     public Schedule? OpeningHours { get; init; }
 
+    [JsonPropertyName("short_description")]
+    public ShortDescription? ShortDescription { get; init; }
+
     /// <summary>The item of Wikidata and the article of Wikipedia about the place, as the source writes them.</summary>
     [JsonPropertyName("source_wikidata")]
     public string? SourceWikidata { get; init; }
 
     [JsonPropertyName("source_wikipedia")]
     public string? SourceWikipedia { get; init; }
+
+    /// <summary>The number of languages in which Wikipedia has an article about the place.</summary>
+    [JsonPropertyName("source_articles")]
+    public int? SourceArticles { get; init; }
 
     /// <summary>The datasets behind the record, each with its license.</summary>
     [JsonPropertyName("source_datasets")]
@@ -58,6 +65,11 @@ internal sealed record Address(
     [property: JsonPropertyName("locality")] string? Locality,
     [property: JsonPropertyName("region")] string? Region,
     [property: JsonPropertyName("country")] string? Country);
+
+/// <summary>What a place is, in a few words.</summary>
+internal sealed record ShortDescription(
+    [property: JsonPropertyName("de")] string? De,
+    [property: JsonPropertyName("en")] string? En);
 
 internal sealed record SourceDataset(
     [property: JsonPropertyName("dataset")] string Dataset,

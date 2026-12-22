@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Address, JsonValue, OperatingStatus, Position, Schedule } from '../api/contracts';
+import type { Address, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
 import { addressLine, positionText, webLink } from '../domain/attributes';
 import { type WeekPlan, toPlan, weekLines } from '../domain/schedule';
 import { useText } from '../i18n';
@@ -9,7 +9,7 @@ import { useCategoryName } from './category-name';
 /** The value of any attribute as a person reads it. */
 const props = defineProps<{ attribute: string; value: JsonValue | undefined }>();
 
-const { t, counted, weekday, monthDay } = useText();
+const { t, language, counted, weekday, monthDay } = useText();
 const categoryName = useCategoryName();
 
 const link = computed(() => (props.attribute === 'website' ? webLink(props.value) : null));
@@ -29,6 +29,10 @@ const text = computed(() => {
       return t(`operating.${value as OperatingStatus}`);
     case 'visit_minutes':
       return t('place.minutes', { count: Number(value) });
+    case 'short_description': {
+      const { de, en } = value as LocalizedText;
+      return (language.value === 'de' ? [de, en] : [en, de]).filter(Boolean).join('\n');
+    }
     case 'source_datasets':
       return (value as unknown as { dataset: string; license?: string }[]).map((d) => (d.license ? `${d.dataset} (${d.license})` : d.dataset)).join(', ');
     default:

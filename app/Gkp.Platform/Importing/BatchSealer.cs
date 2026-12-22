@@ -23,13 +23,13 @@ public sealed class BatchSealer(NpgsqlDataSource database, ClaimCheck check, Tim
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         // Until the end nobody can add records to the delivery or seal it a second time.
         var delivery = (await connection.QueryLong("""
-            select i.source_key, i.completed_at is not null, i.record_count, s.key is not null,
+            select i.source_key, i.completed_at is not null, i.record_count, s.key is not null, coalesce(s.supplements, false),
               st_dimension(i.area) = 2 and st_isvalid(i.area) and not st_isempty(i.area)
             from intake.batch i left join catalog.source s on s.key = i.source_key where i.id = $1
             for update of i
             """, row => (
                 Source: row.GetString(0), Complete: row.GetBoolean(1), Records: row.IsDBNull(2) ? 0 : row.GetInt32(2),
-                Known: row.GetBoolean(3), HasArea: row.GetBoolean(4)), cancellationToken, intake)).SingleOrDefault();
+                Known: row.GetBoolean(3), Supplements: row.GetBoolean(4), HasArea: row.GetBoolean(5)), cancellationToken, intake)).SingleOrDefault();
         var reason = delivery switch
         {
             { Source: null } => throw ProblemException.NotFound($"There is no delivery {intake}."),
@@ -67,7 +67,7 @@ public sealed class BatchSealer(NpgsqlDataSource database, ClaimCheck check, Tim
 
             last = block[^1].ExternalId;
             delivered += block.Count;
-            var claims = block.AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(r => check.Check(delivery.Source, r)).ToList();
+            var claims = block.AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(r => check.Check(delivery.Source, delivery.Supplements, r)).ToList();
             foreach (var one in claims)
             {
                 foreach (var attribute in one.Discarded)

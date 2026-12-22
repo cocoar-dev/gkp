@@ -304,6 +304,10 @@ onBeforeUnmount(() => {
             </CoarFormField>
           </div>
           <CoarFormField :label="t('attribute.aliases')" :hint="t('form.aliasesHint')" :error="problem('aliases')" status-trigger="click"><CoarTextInput v-model="form.aliases" :rows="2" /></CoarFormField>
+          <div class="fields">
+            <CoarFormField :label="t('form.shortDescription.de')"><CoarTextInput v-model="form.short_description.de" :maxlength="250" /></CoarFormField>
+            <CoarFormField :label="t('form.shortDescription.en')" :error="problem('short_description')" status-trigger="click"><CoarTextInput v-model="form.short_description.en" :maxlength="250" /></CoarFormField>
+          </div>
           <CoarFormField :label="t('attribute.description')" :error="problem('description')" status-trigger="click"><CoarTextInput v-model="form.description" :rows="3" /></CoarFormField>
         </div>
       </section>

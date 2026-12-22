@@ -19,12 +19,13 @@ export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart
 export const sources = [
   { key: 'overture', name: 'Overture Maps Places', license: 'CDLA-Permissive-2.0', licenseUrl: 'https://docs.overturemaps.org/attribution/', attribution: 'Overture Maps Foundation, overturemaps.org' },
   { key: 'osm', name: 'OpenStreetMap', license: 'ODbL-1.0', licenseUrl: 'https://www.openstreetmap.org/copyright', attribution: '© OpenStreetMap contributors' },
+  { key: 'wikidata', name: 'Wikidata', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', attribution: 'Wikidata' },
 ];
 
 /** West, south, east and north of the only imported region. */
 export const imported = [16.18, 48.12, 16.55, 48.32] as const;
 
-const releases: Record<string, string> = { overture: '2026-11-19.0', osm: '2026-12-01' };
+const releases: Record<string, string> = { overture: '2026-11-19.0', osm: '2026-12-01', wikidata: '2026-12-02' };
 let nextRecord = 1;
 
 export function record(source: string, claims: Record<string, JsonValue>, placeId: string | null, extra: Partial<RecordInfo> = {}): RecordInfo {
@@ -169,6 +170,13 @@ museum.records.push(
     evidence: [{ verdict: 'same', metres: 7, name: 0.91, reasons: ['same_website', 'same_kind'] }],
   }),
 );
+// The third one only adds to a place that others know.
+museum.records.push(
+  record('wikidata', { name: 'Museum am Lindenplatz', position: { lat: 48.2053, lon: 16.36 }, short_description: { de: 'Kunstmuseum in Musterstadt', en: 'art museum in Musterstadt' }, source_articles: 12 }, museum.id, {
+    linkKind: 'matched',
+    confidence: null,
+  }),
+);
 enter(museum, 'phone', '+43 1 5550199', 5, { url: 'https://museum-lindenplatz.example/contact', observedOn: '2026-12-09' }, []);
 enter(museum, 'opening_hours', winterHours as JsonValue, 5, { url: 'https://museum-lindenplatz.example/visit', note: 'Winter hours on the notice at the entrance', observedOn: '2026-12-09' }, []);
 museum.revision = 5;
@@ -260,7 +268,7 @@ export const batches: BatchInfo[] = [
   },
   {
     id: 11, source: 'overture', release: '2026-11-19.0', region: 'sample-city', retrievedAt: '2026-12-02T06:00:00Z', sealedAt: '2026-12-02T08:00:00Z', sealedBy: editorName, records: 24,
-    status: 'published', findings: [], result: { created: 24, matched: 0, merged: 0, changed: 0, unchanged: 0, open: 0, missing: 0, placesChanged: 24, seconds: 1.4 }, decidedBy: editorName, publishedRevision: 1,
+    status: 'published', findings: [], result: { created: 24, matched: 0, merged: 0, changed: 0, unchanged: 0, open: 0, missing: 0, placesChanged: 24, seconds: 1.4, unlinked: 0 }, decidedBy: editorName, publishedRevision: 1,
   },
   {
     id: 10, source: 'overture', release: '2026-10-22.0', region: 'sample-city', retrievedAt: '2026-11-20T06:00:00Z', sealedAt: '2026-11-20T08:00:00Z', sealedBy: editorName, records: 3,

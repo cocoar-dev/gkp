@@ -1,4 +1,4 @@
-import type { Address, JsonValue, Position } from '../api/contracts';
+import type { Address, JsonValue, LocalizedText, Position } from '../api/contracts';
 
 /** In the order a person reads them. */
 export const ATTRIBUTES = [
@@ -13,6 +13,7 @@ export const ATTRIBUTES = [
   'phone',
   'email',
   'visit_minutes',
+  'short_description',
   'description',
 ] as const;
 
@@ -34,6 +35,11 @@ export function inOrder(names: string[]): string[] {
 export function addressLine(address: Address | null | undefined): string {
   const town = [address?.postcode, address?.locality].filter(Boolean).join(' ');
   return [address?.street, town, address?.region, address?.country].filter(Boolean).join(', ');
+}
+
+/** In the language of the reader, else in the one that is known. */
+export function inLanguage(text: LocalizedText | null | undefined, language: keyof LocalizedText): string | null {
+  return text?.[language] || text?.de || text?.en || null;
 }
 
 export function positionText({ lat, lon }: Position): string {

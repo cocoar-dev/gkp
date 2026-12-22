@@ -456,6 +456,23 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         Assert.Equal(2, (await Run("publish", "--source", "overture")).Exit);
     }
 
+    [Fact]
+    public async Task The_command_line_derives_all_places_again()
+    {
+        const string State = "select md5(string_agg(p::text, '|' order by id)) from catalog.place p";
+        var region = NewRegion();
+        await Import(region, Many(region, 10));
+        var expected = await Platform.Scalar<string>(State);
+        // What other rules left behind.
+        await Platform.Scalar<Guid>("update catalog.place set prominence = 0.123 where id = (select min(id::text)::uuid from catalog.place) returning id");
+        Assert.NotEqual(expected, await Platform.Scalar<string>(State));
+
+        var (exit, output) = await Run("resolve");
+        Assert.True(exit == 0 && output.Contains("All places follow the rules"), output);
+        Assert.Equal(expected, await Platform.Scalar<string>(State));
+        Assert.Equal(2, (await Run("resolve", "--source", "overture")).Exit);
+    }
+
     private async Task<(int Exit, string Output)> Run(params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet", [typeof(Program).Assembly.Location, .. arguments])

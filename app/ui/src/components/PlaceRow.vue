@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { type RouteLocationRaw, RouterLink } from 'vue-router';
 import type { PlaceSummary } from '../api/contracts';
-import { addressLine } from '../domain/attributes';
+import { addressLine, inLanguage } from '../domain/attributes';
 import { useText } from '../i18n';
 import CategorySymbol from './CategorySymbol.vue';
 import StatusText from './StatusText.vue';
@@ -10,9 +10,10 @@ import { useCategoryName } from './category-name';
 
 const props = defineProps<{ place: PlaceSummary; to?: RouteLocationRaw; target?: string; highlighted?: boolean; label?: string }>();
 
-const { t, distance } = useText();
+const { t, language, distance } = useText();
 const categoryName = useCategoryName();
 const details = computed(() => [categoryName(props.place.category), addressLine(props.place.address)].filter(Boolean).join(' · '));
+const about = computed(() => inLanguage(props.place.shortDescription, language.value));
 const closed = computed(() => props.place.operatingStatus === 'temporarily_closed' || props.place.operatingStatus === 'permanently_closed');
 </script>
 
@@ -21,6 +22,7 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
     <CategorySymbol :category="place.category" :label="label" />
     <span class="text">
       <span class="name">{{ place.name }}</span>
+      <span v-if="about" class="about">{{ about }}</span>
       <span class="details">{{ details }}</span>
       <span v-if="closed || place.conflicts.length" class="row states">
         <StatusText v-if="closed">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>
@@ -66,9 +68,13 @@ a.place:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.about,
+.details {
+  font-size: var(--coar-ui-font-size);
+}
+
 .details {
   color: var(--coar-text-neutral-secondary);
-  font-size: var(--coar-ui-font-size);
 }
 
 .states {
