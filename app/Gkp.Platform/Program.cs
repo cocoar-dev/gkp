@@ -20,12 +20,12 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestBodySize = 1_000_000;
 });
 
-builder.AddIdentity();
-var map = builder.Configuration.GetSection("Map").Get<MapSettings>()
-    ?? new("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors", 19);
+var settings = builder.Services.AddSettings();
+var map = settings.GetConfig<MapSettings>()!;
+builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 
-builder.Services.AddSingleton(map)
-    .AddCatalog(builder.Configuration)
+builder.Services.AddLog()
+    .AddCatalog()
     .AddSingleton<DatabaseState>()
     .AddHostedService<DatabaseStartup>()
     .AddHostedService<EntryExpiry>()
@@ -54,6 +54,7 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+app.UseRequestLog();
 app.UseSecurityHeaders(map);
 app.UseExceptionHandler();
 app.UseStatusCodePages();

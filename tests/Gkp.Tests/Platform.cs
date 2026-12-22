@@ -3,20 +3,28 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Cocoar.Configuration.Providers;
+using Cocoar.Configuration.Testing;
 using Gkp.Engine;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
+using Gkp.Platform.Hosting;
+using Gkp.Platform.Identity;
 using Gkp.Tests;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using Serilog.Core;
+using Serilog.Events;
+using Serilog.Formatting.Display;
 using Testcontainers.PostgreSql;
 
 [assembly: AssemblyFixture(typeof(DatabaseServer))]
@@ -52,23 +60,18 @@ public sealed class TestClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Ahead;
 }
 
-public sealed class LogLines : ILoggerProvider, ILogger
+public sealed class LogLines : ILogEventSink
 {
+    private static readonly MessageTemplateTextFormatter Format = new("{Level} {Message:lj} {Properties} {Exception}");
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
 
     public string All => string.Join('\n', _lines);
 
-    public ILogger CreateLogger(string categoryName) => this;
-
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-    public bool IsEnabled(LogLevel logLevel) => true;
-
-    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        _lines.Enqueue($"{logLevel} {formatter(state, exception)} {exception}");
-
-    public void Dispose()
+    public void Emit(LogEvent logEvent)
     {
+        using var line = new StringWriter();
+        Format.Format(logEvent, line);
+        _lines.Enqueue(line.ToString());
     }
 }
 
@@ -83,25 +86,30 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public LogLines Log { get; } = new();
 
-    public Dictionary<string, string?> Settings { get; } = new() { ["Auth:Authority"] = Issuer, ["Auth:Audience"] = Audience };
+    public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience };
 
     public Action<IServiceCollection> Configure { get; init; } = _ => { };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment(environment).UseSetting("ConnectionStrings:Catalog", connection);
-        foreach (var (key, value) in Settings)
-        {
-            builder.UseSetting(key, value);
-        }
-
-        builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(Log));
+        builder.UseEnvironment(environment);
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<ILogEventSink>().AddSingleton<ILogEventSink>(Log);
             services.AddSingleton<TimeProvider>(Clock);
             services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer, SigningKeys = { Key } });
             Configure(services);
         });
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        using var settings = CocoarTestConfiguration.AppendConfiguration(rule =>
+        [
+            rule.For<ConnectionStrings>().FromStatic(_ => new ConnectionStrings { Catalog = connection }),
+            rule.For<AuthSettings>().FromStatic(_ => Auth),
+        ]);
+        return base.CreateHost(builder);
     }
 
     public HttpClient User(params string[] permissions) => WithToken(Token(permissions));

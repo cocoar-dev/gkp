@@ -1,15 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Cocoar.Configuration.DI" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="GeoTimeZone" />
+    <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Gkp.Engine/Gkp.Engine.csproj" />
     <InternalsVisibleTo Include="Gkp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The settings of a developer. Never part of a build that is delivered. -->
+    <Content Update="data/configuration.local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <ItemGroup>

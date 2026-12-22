@@ -8,9 +8,9 @@ namespace Gkp.Platform.Hosting;
 /// <summary>What the service and the command line share: the catalog and the way into it.</summary>
 internal static class CatalogServices
 {
-    public static IServiceCollection AddCatalog(this IServiceCollection services, IConfiguration configuration) => services
+    public static IServiceCollection AddCatalog(this IServiceCollection services) => services
         .AddSingleton(TimeProvider.System)
-        .AddSingleton(Database(configuration))
+        .AddSingleton(provider => Database(provider.GetRequiredService<ConnectionStrings>().Catalog))
         .AddSingleton(Migration.All)
         .AddSingleton(new CatalogEngine())
         .AddSingleton<Reference>()
@@ -25,9 +25,8 @@ internal static class CatalogServices
         .AddSingleton<RecordMatching>()
         .AddSingleton<BatchPublisher>();
 
-    private static NpgsqlDataSource Database(IConfiguration configuration)
+    private static NpgsqlDataSource Database(string? connection)
     {
-        var connection = configuration.GetConnectionString("Catalog");
         if (string.IsNullOrWhiteSpace(connection))
         {
             throw new InvalidOperationException("ConnectionStrings:Catalog is missing.");

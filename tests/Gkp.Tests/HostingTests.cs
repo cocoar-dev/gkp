@@ -36,13 +36,16 @@ public sealed class HostingTests(DatabaseServer server)
     }
 
     [Fact]
-    public async Task Keeps_what_the_connection_says_out_of_the_log()
+    public async Task Keeps_the_connection_and_what_somebody_looks_for_out_of_the_log()
     {
         await using var host = new PlatformHost("Host=127.0.0.1;Port=9;Username=somebody;Password=not-a-secret;Database=somewhere");
         using var client = host.User("read");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/v1/places?query=searched")).StatusCode);
         Assert.Contains("not available", host.Log.All);
-        foreach (var value in new[] { "127.0.0.1", "somebody", "not-a-secret", "somewhere" })
+        Assert.Contains("HTTP GET /api/v1/places responded 503", host.Log.All);
+        Assert.DoesNotContain("/health/ready", host.Log.All);
+        foreach (var value in new[] { "127.0.0.1", "somebody", "not-a-secret", "somewhere", "searched" })
         {
             Assert.DoesNotContain(value, host.Log.All);
         }
@@ -54,7 +57,7 @@ public sealed class HostingTests(DatabaseServer server)
         const string Missing = "https://127.0.0.1:9";
         await using var host = new PlatformHost("Host=127.0.0.1;Port=9")
         {
-            Settings = { ["Auth:Authority"] = Missing, ["Auth:ClientId"] = "gkp-ui" },
+            Auth = new() { Authority = Missing, Audience = PlatformHost.Audience, ClientId = "gkp-ui" },
             Configure = services => services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = null),
         };
         using var client = host.User("read");
@@ -116,18 +119,18 @@ public sealed class HostingTests(DatabaseServer server)
 
         await Task.Delay(TimeSpan.FromSeconds(20), stopping).ContinueWith(_ => { }, TaskScheduler.Default);
         Assert.True(stopping.IsCancellationRequested);
-        Assert.Contains("Critical The service cannot start: The migration '0001_catalog' was changed", host.Log.All);
+        Assert.Contains("Fatal The service cannot start: The migration '0001_catalog' was changed", host.Log.All);
         Assert.Equal(1, Environment.ExitCode);
         Environment.ExitCode = 0;
     }
 
     [Theory]
-    [InlineData("Auth:Authority", null, "Auth:Authority is missing")]
-    [InlineData("Auth:Authority", "http://id.example", "https://")]
-    [InlineData("Auth:Audience", null, "Auth:Audience is missing")]
-    public async Task Does_not_start_without_protection(string setting, string? value, string reason)
+    [InlineData(null, "gkp", "Auth:Authority is missing")]
+    [InlineData("http://id.example", "gkp", "https://")]
+    [InlineData("https://id.example", null, "Auth:Audience is missing")]
+    public async Task Does_not_start_without_protection(string? authority, string? audience, string reason)
     {
-        await using var host = new PlatformHost("Host=localhost") { Settings = { [setting] = value } };
+        await using var host = new PlatformHost("Host=localhost") { Auth = new() { Authority = authority, Audience = audience } };
         Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => host.Server).Message);
     }
 
@@ -139,7 +142,7 @@ public sealed class HostingTests(DatabaseServer server)
     [InlineData("127.0.0.1", "rebound.example", "1", 401)]
     public async Task Development_serves_this_computer_only(string address, string name, string? header, int status)
     {
-        await using var host = new PlatformHost("Host=127.0.0.1;Port=9", "Development") { Settings = { ["Auth:Authority"] = null } };
+        await using var host = new PlatformHost("Host=127.0.0.1;Port=9", "Development") { Auth = new() };
         var answer = await host.Server.SendAsync(http =>
         {
             http.Connection.RemoteIpAddress = IPAddress.Parse(address);
