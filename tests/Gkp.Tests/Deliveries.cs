@@ -93,7 +93,7 @@ public abstract class DeliveryTests(Platform platform) : PlatformTests(platform)
     protected async Task<BatchInfo> Seal(long delivery)
     {
         var response = await Publisher.PostAsync($"/api/v1/intake/{delivery}/seal", null);
-        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(response.StatusCode == HttpStatusCode.Created, $"{await response.Content.ReadAsStringAsync()} {Platform.Host.Log.All}");
         return await Read<BatchInfo>(response);
     }
 
