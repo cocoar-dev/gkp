@@ -68,11 +68,11 @@ public sealed class OsmTests
     [InlineData(""" "leisure": "garden", "access": "private" """, null)]
     [InlineData(""" "leisure": "garden", "access": "customers" """, "leisure leisure=garden")]
     [InlineData(""" "disused:amenity": "pub" """, null)]
-    [InlineData(""" "tourism": "attraction", "disused:amenity": "pub" """, null)]
     [InlineData(""" "tourism": "attraction", "abandoned": "yes" """, null)]
     [InlineData(""" "tourism": "attraction", "abandoned": "no" """, "tourism tourism=attraction")]
-    [InlineData(""" "tourism": "museum", "construction:tourism": "museum" """, null)]
-    [InlineData(""" "tourism": "museum", "disused:website": "https://example.org" """, "tourism tourism=museum")]
+    // What it was before, or will be.
+    [InlineData(""" "amenity": "cafe", "disused:amenity": "pub" """, "amenity amenity=cafe")]
+    [InlineData(""" "tourism": "museum", "construction:shop": "gift" """, "tourism tourism=museum")]
     public void Only_listed_places_somebody_can_visit_are_read(string tags, string? category)
     {
         var (records, _) = Read(Node(1, $""" "name": "Place", {tags} """));

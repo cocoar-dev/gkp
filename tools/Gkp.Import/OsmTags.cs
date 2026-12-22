@@ -7,7 +7,10 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
 {
     private static readonly string[] AliasKeys = ["name:de", "name:en", "int_name", "alt_name", "short_name", "official_name"];
 
-    /// <summary>As a key of its own, or in front of the key it holds for: "disused=yes", "disused:amenity=pub".</summary>
+    /// <summary>
+    /// As a key of its own: "disused=yes". In front of another key it says nothing about the place of today:
+    /// a cafe with "disused:amenity=pub" was a pub before.
+    /// </summary>
     private static readonly string[] NotInUse =
         ["disused", "abandoned", "demolished", "razed", "removed", "destroyed", "closed", "construction", "proposed", "planned"];
 
@@ -23,16 +26,12 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
     /// </summary>
     internal static IReadOnlyList<string> Visitable { get; } = LoadVisitable();
 
-    /// <summary>The keys of <see cref="Visitable"/>.</summary>
-    private static readonly string[] Keys = [.. Visitable.Select(tag => tag[..tag.IndexOf('=', StringComparison.Ordinal)]).Distinct()];
-
     internal string? OpeningHours => tags.GetValueOrDefault("opening_hours");
 
     /// <summary>The categories from general to specific, or null when nobody can visit it.</summary>
     internal IReadOnlyList<string>? Category(bool isRelation)
     {
-        if (tags.GetValueOrDefault("access") is "private" or "no"
-            || NotInUse.Any(state => tags.GetValueOrDefault(state, "no") != "no" || Keys.Any(key => tags.ContainsKey($"{state}:{key}"))))
+        if (tags.GetValueOrDefault("access") is "private" or "no" || NotInUse.Any(state => tags.GetValueOrDefault(state, "no") != "no"))
         {
             return null;
         }
