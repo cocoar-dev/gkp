@@ -35,11 +35,16 @@ export interface Feature {
 /** A picture of Wikimedia Commons. Whoever shows it has to name its author and its license next to it. */
 export interface Image {
   url: string;
+  /** The same picture 330 pixels wide, for a list. */
+  smallUrl?: Optional<string>;
   /** The page of the file. */
   page: string;
   author?: Optional<string>;
   license: string;
   licenseUrl?: Optional<string>;
+  /** Of the picture at `url`, in pixels. */
+  width?: Optional<number>;
+  height?: Optional<number>;
 }
 
 export type OperatingStatus = 'unknown' | 'operational' | 'temporarily_closed' | 'permanently_closed';
@@ -52,9 +57,13 @@ export interface PlaceSummary {
   position: Position;
   /** True when the place may well be somewhere else, otherwise missing. */
   positionDoubtful?: Optional<boolean>;
+  timeZone?: Optional<string>;
   address?: Optional<Address>;
   shortDescription?: Optional<LocalizedText>;
+  image?: Optional<Image>;
   operatingStatus: OperatingStatus;
+  /** The keys of the sources that its facts are from, at least one. */
+  sources: string[];
   curated: boolean;
   conflicts: string[];
   metres?: Optional<number>;
@@ -446,7 +455,8 @@ export interface CategoryInfo {
 export interface SourceInfo {
   key: string;
   name: string;
-  license: string;
+  /** Missing for `editorial`. */
+  license?: Optional<string>;
   licenseUrl?: Optional<string>;
   attribution?: Optional<string>;
 }

@@ -35,7 +35,12 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
 
     private static readonly string[] AddressParts = ["street", "postcode", "locality", "region", "country"];
 
-    private static readonly string[] ImageParts = ["url", "page", "author", "license", "licenseUrl"];
+    private static readonly string[] ImageParts = ["url", "smallUrl", "page", "author", "license", "licenseUrl"];
+
+    /// <summary>The size in pixels, either both or none.</summary>
+    private static readonly string[] ImageSize = ["width", "height"];
+
+    private const int MaxPixels = 100_000;
 
     public static IReadOnlyList<string> All { get; } =
         [Name, Aliases, Category, Features, Position, Address, Website, Email, Phone, ShortDescription, Description, Image, OperatingStatus, OpeningHours, VisitMinutes];
@@ -158,10 +163,13 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     }
 
     /// <summary>An object of texts, of which at least one is known.</summary>
-    private static Dictionary<string, string> Parts(string attribute, JsonElement value, string[] names, int maxLength)
+    /// <param name="besides">Parts that are no texts and that somebody else reads.</param>
+    private static Dictionary<string, string> Parts(string attribute, JsonElement value, string[] names, int maxLength, params string[] besides)
     {
         var parts = new Dictionary<string, string>();
-        foreach (var part in value.ValueKind == JsonValueKind.Object ? value.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null) : [])
+        foreach (var part in value.ValueKind == JsonValueKind.Object
+            ? value.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null && !besides.Contains(p.Name))
+            : [])
         {
             parts[part.Name] = Text(part.Name, part.Value, maxLength);
         }
@@ -184,17 +192,18 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         return address;
     }
 
-    private static Dictionary<string, string> ReadImage(JsonElement value)
+    private static Dictionary<string, object> ReadImage(JsonElement value)
     {
-        var image = Parts(Image, value, ImageParts, 2000);
+        var image = Parts(Image, value, ImageParts, 2000, besides: ImageSize);
         if (!image.TryGetValue("url", out var url) || !image.TryGetValue("page", out var page) || !image.ContainsKey("license"))
         {
             throw ProblemException.Invalid($"'{Image}' needs 'url', 'page' and 'license'.");
         }
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !ImageHosts.Contains(uri.Authority))
+        CheckFile("url", url);
+        if (image.TryGetValue("smallUrl", out var small))
         {
-            throw ProblemException.Invalid($"'url' must be a file of Wikimedia Commons, at https:// and one of these hosts: {string.Join(", ", ImageHosts)}.");
+            CheckFile("smallUrl", small);
         }
 
         CheckWebsite("page", page);
@@ -203,7 +212,28 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
             CheckWebsite("licenseUrl", license);
         }
 
-        return image;
+        return image.Select(part => KeyValuePair.Create(part.Key, (object)part.Value)).Concat(ReadSize(value)).ToDictionary();
+    }
+
+    private static Dictionary<string, object> ReadSize(JsonElement image)
+    {
+        var size = new Dictionary<string, object>();
+        foreach (var part in image.EnumerateObject().Where(p => ImageSize.Contains(p.Name) && p.Value.ValueKind != JsonValueKind.Null))
+        {
+            size[part.Name] = part.Value.ValueKind == JsonValueKind.Number && part.Value.TryGetInt32(out var pixels) && pixels is >= 1 and <= MaxPixels
+                ? pixels
+                : throw ProblemException.Invalid($"'{part.Name}' must be a whole number from 1 to {MaxPixels}.");
+        }
+
+        return size.Count != 1 ? size : throw ProblemException.Invalid($"'{Image}' needs both 'width' and 'height', or none of them.");
+    }
+
+    private static void CheckFile(string part, string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !ImageHosts.Contains(uri.Authority))
+        {
+            throw ProblemException.Invalid($"'{part}' must be a file of Wikimedia Commons, at https:// and one of these hosts: {string.Join(", ", ImageHosts)}.");
+        }
     }
 
     private static string CheckEmail(string email) =>

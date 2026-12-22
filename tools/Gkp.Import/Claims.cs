@@ -75,12 +75,17 @@ internal sealed record ShortDescription(
     [property: JsonPropertyName("en")] string? En);
 
 /// <summary>A picture with what its license asks for. The author is only missing when the license does not ask for one.</summary>
+/// <param name="SmallUrl">A version of it for lists.</param>
+/// <param name="Width">Of the picture at <paramref name="Url"/>, in pixels, as the height.</param>
 internal sealed record Image(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("page")] string Page,
     [property: JsonPropertyName("author")] string? Author,
     [property: JsonPropertyName("license")] string License,
-    [property: JsonPropertyName("licenseUrl")] string? LicenseUrl);
+    [property: JsonPropertyName("licenseUrl")] string? LicenseUrl,
+    [property: JsonPropertyName("smallUrl")] string? SmallUrl = null,
+    [property: JsonPropertyName("width")] int? Width = null,
+    [property: JsonPropertyName("height")] int? Height = null);
 
 internal sealed record SourceDataset(
     [property: JsonPropertyName("dataset")] string Dataset,
