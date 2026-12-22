@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { CoarButton, CoarMenu, CoarMenuItem, CoarNotice, CoarPopover, CoarSpinner, CoarTab, CoarTabGroup, CoarTag, useDialog } from '@cocoar/vue-ui';
-import { computed, ref, watch } from 'vue';
+import { CoarButton, CoarMenu, CoarMenuItem, CoarNotice, CoarPopover, CoarSpinner, CoarTab, CoarTabGroup, useDialog } from '@cocoar/vue-ui';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, ApiError } from '../api/client';
 import type { EditPlace, EntryInput, FactAlternative, PlaceAnswer, PlaceSummary } from '../api/contracts';
@@ -14,12 +14,14 @@ import PlaceHistory from '../components/PlaceHistory.vue';
 import PlaceRow from '../components/PlaceRow.vue';
 import PlaceSources from '../components/PlaceSources.vue';
 import StateMessage from '../components/StateMessage.vue';
+import StatusText from '../components/StatusText.vue';
 import { useCategoryName } from '../components/category-name';
 import type { PlaceProfile } from '../api/contracts';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
 import { may } from '../session';
+import { arrive } from '../way-back';
 
 const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ shown: [place: PlaceProfile]; changed: [] }>();
@@ -34,6 +36,7 @@ const busy = ref(false);
 const tab = ref('overview');
 const editable = computed(() => may('edit') && answer.value?.resolution !== 'withdrawn');
 const place = computed(() => answer.value?.place ?? null);
+const heading = useTemplateRef('heading');
 
 watch(() => props.id, () => {
   answer.value = null;
@@ -41,6 +44,10 @@ watch(() => props.id, () => {
   void reload();
 }, { immediate: true });
 watch(place, (shown) => shown && emit('shown', shown));
+watch(() => place.value?.id, async () => {
+  await nextTick();
+  arrive(heading.value);
+});
 
 async function run(change: (place: PlaceProfile) => Promise<PlaceAnswer>, message: string): Promise<void> {
   if (!place.value || busy.value) return;
@@ -141,20 +148,22 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
     <StateMessage v-else-if="answer?.resolution === 'unknown_id'" icon="circle-help" :title="t('resolution.unknown_id.title')" :text="t('resolution.unknown_id.text')" />
     <template v-else-if="answer?.resolution === 'ambiguous'">
       <StateMessage icon="circle-help" :title="t('resolution.ambiguous.title')" :text="t('resolution.ambiguous.text')" />
-      <PlaceRow v-for="candidate in answer.candidates" :key="candidate.id" :place="candidate" :to="{ name: 'place', params: { id: candidate.id }, query: route.query }" />
+      <div class="rows">
+        <PlaceRow v-for="candidate in answer.candidates" :key="candidate.id" :place="candidate" :to="{ name: 'place', params: { id: candidate.id }, query: route.query }" />
+      </div>
     </template>
 
     <template v-else-if="place">
       <header>
         <CategorySymbol :category="place.category" />
         <div>
-          <h1>{{ place.name }}</h1>
+          <h1 ref="heading" tabindex="-1">{{ place.name }}</h1>
           <p class="muted">{{ [categoryName(place.category), ...place.aliases].join(' · ') }}</p>
         </div>
       </header>
-      <div class="row">
-        <CoarTag :variant="place.operatingStatus === 'operational' ? 'success' : 'neutral'" size="s">{{ t(`operating.${place.operatingStatus}`) }}</CoarTag>
-        <CoarTag v-if="place.curated" variant="accent" size="s">{{ t('place.curated') }}</CoarTag>
+      <div class="row states">
+        <StatusText :tone="place.operatingStatus === 'operational' ? 'success' : 'neutral'">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>
+        <StatusText v-if="place.curated">{{ t('place.curated') }}</StatusText>
       </div>
       <CoarNotice v-if="answer?.resolution === 'redirected'" variant="info">{{ t('resolution.redirected') }}</CoarNotice>
       <CoarNotice v-if="answer?.resolution === 'withdrawn'" variant="warning">{{ t('resolution.withdrawn') }}</CoarNotice>
@@ -174,7 +183,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
         <CoarTab id="overview">
           {{ t('place.tabs.overview') }}
           <template #content>
-            <div class="stack tab"><HoursWeek v-if="place.operatingStatus !== 'permanently_closed'" :place="place" /><PlaceFacts :place="place" :editable="editable" :busy="busy" @fix="fix" /></div>
+            <div class="groups tab"><HoursWeek v-if="place.operatingStatus !== 'permanently_closed'" :place="place" /><PlaceFacts :place="place" :editable="editable" :busy="busy" @fix="fix" /></div>
           </template>
         </CoarTab>
         <CoarTab id="sources">
@@ -186,10 +195,10 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
           <template #content><div class="tab"><PlaceHistory :place="place" /></div></template>
         </CoarTab>
       </CoarTabGroup>
-      <template v-else>
+      <div v-else class="groups">
         <HoursWeek v-if="place.operatingStatus !== 'permanently_closed'" :place="place" />
         <PlaceFacts :place="place" :editable="false" :busy="busy" />
-      </template>
+      </div>
     </template>
   </div>
 </template>
@@ -211,7 +220,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
   justify-content: space-between;
   margin: 0 -16px;
   padding: 8px;
-  background: var(--coar-background-neutral-secondary);
+  background: var(--coar-background-neutral-primary);
 }
 
 .waiting {
@@ -229,6 +238,10 @@ header {
 
 h1 {
   overflow-wrap: anywhere;
+}
+
+.states {
+  gap: 0 16px;
 }
 
 .tab {

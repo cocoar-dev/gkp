@@ -2,6 +2,7 @@ import { computed, reactive, shallowRef } from 'vue';
 import { api } from './api/client';
 import type { SearchAnswer } from './api/contracts';
 import { type SearchState, toQuery } from './domain/search';
+import { wayBack } from './way-back';
 
 const LIMIT = 100;
 
@@ -17,6 +18,9 @@ const asked = shallowRef<string | null>(null);
 let running: AbortController | undefined;
 
 export const places = computed(() => results.answer?.items ?? []);
+
+/** The place somebody opened from the results. */
+export const resultsBack = wayBack();
 
 /** Without an area the results near `center` come first. Returns whether there is a new answer. */
 export async function search(state: SearchState, center: { lat: number; lon: number } | null, again = false): Promise<boolean> {

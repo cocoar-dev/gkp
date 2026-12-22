@@ -20,8 +20,8 @@ watch(() => [props.place.id, props.place.revision], reload, { immediate: true })
   <CoarNotice v-if="error" variant="error">{{ describe(error) }}</CoarNotice>
   <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
   <p v-else-if="!data?.length" class="muted">{{ t('history.empty') }}</p>
-  <ol v-else class="stack">
-    <li v-for="item in data" :key="item.revision" class="panel">
+  <ol v-else class="rows">
+    <li v-for="item in data" :key="item.revision" class="record">
       <div class="row">
         <h2>{{ named('history.action', item.action) }}</h2>
         <span class="muted">{{ item.actor }} · {{ moment(item.at) }} · {{ t('place.revision', { revision: item.revision }) }}</span>
@@ -46,13 +46,9 @@ watch(() => [props.place.id, props.place.revision], reload, { immediate: true })
 </template>
 
 <style scoped>
-li {
+.record {
   display: grid;
-  gap: 6px;
-}
-
-summary {
-  cursor: pointer;
+  gap: 4px;
 }
 
 .change {

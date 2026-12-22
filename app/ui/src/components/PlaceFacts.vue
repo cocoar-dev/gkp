@@ -16,7 +16,7 @@ const unknown = computed(() => ATTRIBUTES.filter((a) => a !== 'aliases' && !(a i
 </script>
 
 <template>
-  <section class="panel stack">
+  <section class="group">
     <h2>{{ t('place.facts') }}</h2>
     <dl>
       <div v-for="attribute in known" :key="attribute" class="fact">
@@ -41,16 +41,11 @@ const unknown = computed(() => ATTRIBUTES.filter((a) => a !== 'aliases' && !(a i
 </template>
 
 <style scoped>
-.stack {
-  gap: 8px;
-}
-
 .fact {
   display: grid;
   grid-template-columns: 8em minmax(0, 1fr);
   gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--coar-border-neutral-quaternary);
+  padding: 6px 0;
 }
 
 dt {
@@ -63,17 +58,11 @@ dd {
   justify-items: start;
 }
 
-summary {
-  cursor: pointer;
-}
-
 .alternative {
   display: grid;
   gap: 4px;
   justify-items: start;
-  margin: 8px 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--coar-border-neutral-tertiary);
+  margin: 8px 0 12px;
 }
 
 @media (max-width: 420px) {

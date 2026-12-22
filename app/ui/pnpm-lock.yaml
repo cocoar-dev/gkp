@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@cocoar/vue-localization':
-        specifier: 4.0.0
-        version: 4.0.0(vue@3.5.48(typescript@6.0.3))
+        specifier: 5.0.0-beta.18
+        version: 5.0.0-beta.18(vue@3.5.48(typescript@6.0.3))
       '@cocoar/vue-ui':
-        specifier: 4.0.0
-        version: 4.0.0(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(rolldown@1.5.1)(vite@8.4.5(@types/node@22.20.8))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        specifier: 5.0.0-beta.18
+        version: 5.0.0-beta.18(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(rolldown@1.5.1)(vite@8.4.5(@types/node@22.20.8))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       '@js-temporal/polyfill':
         specifier: ^0.5.1
         version: 0.5.1
@@ -106,13 +106,13 @@ packages:
   '@cacheable/utils@2.5.2':
     resolution: {integrity: sha512-tg+/fHidqcD3cDa1n3CzrGjCVL9UzxP4UORvMgNtR1qSa3k95v8qkD3JfigHJwkoyec3ewI4pDlSIvWbs709pQ==}
 
-  '@cocoar/vue-localization@4.0.0':
-    resolution: {integrity: sha512-vkkcYPcV5JgkETV+ngDtrXvj2Rlz/NEvx51RctoZsK22IFRl6IY7Qc4AqEk075tpmRZRZi2h6RPJLVVaPpfuxA==}
+  '@cocoar/vue-localization@5.0.0-beta.18':
+    resolution: {integrity: sha512-pZKw6H6Q5V3Mv/esex9ANuuP6T+j7/OYcwJH9Km1cRok2tXjTuY+8J+t1x3wv6Y76eolUNVHbUzqzWHmA0i7Jg==}
     peerDependencies:
       vue: ^3.5.0
 
-  '@cocoar/vue-ui@4.0.0':
-    resolution: {integrity: sha512-fiyJS3KaTkRtWNJ1Gel8tj41+1r/mKP1u31l5GU4J9PpJfP2k3OglKSGySmoqkIoabjVTYt5gEpc0gGjk2WDUw==}
+  '@cocoar/vue-ui@5.0.0-beta.18':
+    resolution: {integrity: sha512-QQaaqBP5Xttwn91hqDItIdNp8V0M0s6PWdOaeJeUT2mN5ZdA+TeOM3rOcTI06DLGD43Pa3Ca4hdnaGFEuU40iw==}
     hasBin: true
     peerDependencies:
       vue: ^3.5.0
@@ -1316,13 +1316,13 @@ snapshots:
       hashery: 3.0.6
       keyv: 5.6.0
 
-  '@cocoar/vue-localization@4.0.0(vue@3.5.48(typescript@6.0.3))':
+  '@cocoar/vue-localization@5.0.0-beta.18(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       vue: 3.5.48(typescript@6.0.3)
 
-  '@cocoar/vue-ui@4.0.0(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(rolldown@1.5.1)(vite@8.4.5(@types/node@22.20.8))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))':
+  '@cocoar/vue-ui@5.0.0-beta.18(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(rolldown@1.5.1)(vite@8.4.5(@types/node@22.20.8))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))':
     dependencies:
-      '@cocoar/vue-localization': 4.0.0(vue@3.5.48(typescript@6.0.3))
+      '@cocoar/vue-localization': 5.0.0-beta.18(vue@3.5.48(typescript@6.0.3))
       '@fontsource/cascadia-code': 5.3.1
       '@fontsource/inter': 5.3.2
       '@fontsource/onest': 5.3.2

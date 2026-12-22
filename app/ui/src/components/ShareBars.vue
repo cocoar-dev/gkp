@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CoarProgressBar } from '@cocoar/vue-ui';
 import { useText } from '../i18n';
 
 /** How large a part of a whole each item is. */
@@ -12,8 +13,9 @@ const share = (count: number) => (props.total ? count / props.total : 0);
   <ul>
     <li v-for="item in items" :key="item.name">
       <span>{{ item.name }}</span>
-      <span class="value">{{ percent(share(item.count)) }} <span class="muted">{{ number(item.count) }}</span></span>
-      <span class="track" aria-hidden="true"><span class="bar" :style="{ width: `${share(item.count) * 100}%` }" /></span>
+      <span class="num">{{ percent(share(item.count)) }} <span class="muted">{{ number(item.count) }}</span></span>
+      <!-- A picture of the number next to it, not a progress to announce. -->
+      <CoarProgressBar class="bar" size="s" :value="item.count" :max="total || 1" aria-hidden="true" />
     </li>
   </ul>
 </template>
@@ -30,21 +32,7 @@ li {
   gap: 4px 12px;
 }
 
-.value {
-  font-variant-numeric: tabular-nums;
-}
-
-.track {
-  grid-column: 1 / -1;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--coar-background-neutral-tertiary);
-}
-
 .bar {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--coar-background-accent-primary);
+  grid-column: 1 / -1;
 }
 </style>

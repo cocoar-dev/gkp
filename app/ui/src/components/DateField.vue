@@ -14,5 +14,5 @@ const date = computed({
 </script>
 
 <template>
-  <CoarFormField :label="label" :error="error"><CoarPlainDatePicker v-model="date" /></CoarFormField>
+  <CoarFormField :label="label" :error="error" status-trigger="click"><CoarPlainDatePicker v-model="date" /></CoarFormField>
 </template>

@@ -7,7 +7,9 @@ import { createLocalization } from './i18n';
 import { applyPreferences } from './preferences';
 import { router } from './router';
 import { loadSession } from './session';
-import './theme.css';
+// The preset "Calm Workspace" as the Theme Editor of the library writes it. Export it again after an update
+// of the library and never edit it: what the app sets itself is in style.css.
+import './coar-theme--calm-workspace.css';
 import './style.css';
 
 applyPreferences();
