@@ -110,6 +110,29 @@ public sealed class PublishingTests(Platform platform, DatabaseServer server) : 
     }
 
     [Fact]
+    public async Task Checking_the_references_of_a_large_import_may_take_its_time()
+    {
+        var name = DatabaseServer.NewName();
+        await server.Create(name);
+        await using var host = new PlatformHost(server.Name(name) + ";Command Timeout=2");
+        Assert.Equal(HttpStatusCode.OK, (await host.WaitUntilReady()).StatusCode);
+        await using var database = NpgsqlDataSource.Create(server.Name(name));
+        // Stands for the checks of a million rows, which run at the same moment.
+        await Scalar<object>(database, """
+            create function slow() returns trigger language plpgsql as $$ begin perform pg_sleep(3); return null; end $$;
+            create constraint trigger slow after insert on catalog.place deferrable initially deferred for each row execute function slow();
+            select 1
+            """);
+        var region = NewRegion();
+        var delivery = await Deliver(database, region.Name, region.Area, Some(region, 1));
+        using var publisher = host.User("publish");
+        var batch = await Read<BatchInfo>(await publisher.PostAsync($"/api/v1/intake/{delivery}/seal", null));
+        await publisher.PostAsJsonAsync($"/api/v1/batches/{batch.Id}/publish", new { });
+        batch = await Finished(batch.Id, publisher);
+        Assert.Equal((BatchStatus.Published, null), (batch.Status, batch.Failure));
+    }
+
+    [Fact]
     public async Task The_next_start_takes_up_an_import_that_was_cut_off()
     {
         var name = DatabaseServer.NewName();

@@ -33,6 +33,9 @@ public sealed class CatalogWriter(NpgsqlDataSource database, PlaceResolver resol
         var current = new CatalogChange(connection, revision, clock.GetUtcNow(), resolver, cancellationToken);
         var result = await change(current);
         await current.Resolve();
+        // Checks the references to new places here and not in the commit. After a large import that takes longer than
+        // a commit may last, and a commit that times out leaves open whether it happened.
+        await connection.ExecuteLong("set constraints all immediate", cancellationToken);
         // Not cancelled half way: the caller could not tell whether the change happened.
         await transaction.CommitAsync(CancellationToken.None);
         return result;

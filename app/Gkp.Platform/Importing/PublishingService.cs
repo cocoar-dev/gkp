@@ -1,4 +1,5 @@
 using Gkp.Platform.Hosting;
+using Npgsql;
 
 namespace Gkp.Platform.Importing;
 
@@ -25,7 +26,7 @@ internal sealed class PublishingService(BatchPublisher publisher, DatabaseState 
                     await publisher.Publish(batch, stoppingToken);
                 }
             }
-            catch (Exception exception) when (BatchPublisher.IsUnavailable(exception))
+            catch (NpgsqlException exception) when (Api.ApiErrors.IsUnavailable(exception))
             {
                 log.LogWarning("Imports wait: the database is not available.");
                 delay = RetryDelay;

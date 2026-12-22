@@ -71,9 +71,13 @@ public sealed class BatchPublisher(
         }
     }
 
-    /// <summary>Whether it helps to try again later. A full disk does not get better by filling it again.</summary>
+    /// <summary>
+    /// Whether it helps to try again later. A full disk does not get better by filling it again, and a statement that took too long
+    /// will do so again. When it was the connection after all, the failure cannot be noted either, and the batch stays in the queue.
+    /// </summary>
     internal static bool IsUnavailable(Exception exception) =>
-        exception is NpgsqlException database && ApiErrors.IsUnavailable(database) && database.SqlState != PostgresErrorCodes.DiskFull;
+        exception is NpgsqlException { InnerException: not TimeoutException } database
+            && ApiErrors.IsUnavailable(database) && database.SqlState != PostgresErrorCodes.DiskFull;
 
     private async Task Import(long id, CancellationToken cancellationToken)
     {
