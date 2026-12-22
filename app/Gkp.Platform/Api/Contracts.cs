@@ -165,6 +165,7 @@ public sealed record CreatePlace(IReadOnlyList<EntryInput> Entries);
 /// <param name="Retract">Attributes whose entry no longer counts, so that the sources decide again.</param>
 public sealed record EditPlace(long ExpectedRevision, IReadOnlyList<EntryInput>? Entries, IReadOnlyList<string>? Retract, string? Note);
 
+/// <param name="ExpectedRevision">For <c>unmerge</c> the revision of the place it was merged into, which is the one a client gets.</param>
 public sealed record ChangePlaceState(long ExpectedRevision, string? Note);
 
 /// <param name="Into">Keeps its identifier. The other one redirects to it.</param>
