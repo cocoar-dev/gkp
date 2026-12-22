@@ -33,7 +33,7 @@ const statusTone: Record<BatchStatus, Tone> = {
 };
 const findingTone: Record<Finding['severity'], Tone> = { info: 'neutral', warning: 'warning', blocking: 'error' };
 const sourceName = (key: string) => session.reference.sources.find((s) => s.key === key)?.name ?? key;
-const results = ['created', 'matched', 'changed', 'unchanged', 'open', 'missing', 'placesChanged'] as const;
+const results = ['created', 'matched', 'merged', 'changed', 'unchanged', 'open', 'missing', 'placesChanged'] as const;
 
 // Publishing goes on in the platform, also without this page.
 let timer: ReturnType<typeof setTimeout> | undefined;

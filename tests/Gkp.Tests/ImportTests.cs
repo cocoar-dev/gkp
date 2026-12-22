@@ -297,14 +297,6 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
     }
 
     [Fact]
-    public async Task Duplicates_within_a_source_stay_two_places()
-    {
-        var region = NewRegion();
-        var result = await Import(region, [new($"{region.Name}-1", Claims(region, "Double")), new($"{region.Name}-2", Claims(region, "Double"))]);
-        Assert.Equal((2, 0), (result.Created, result.Open));
-    }
-
-    [Fact]
     public async Task A_withdrawn_place_does_not_come_back()
     {
         var region = NewRegion();

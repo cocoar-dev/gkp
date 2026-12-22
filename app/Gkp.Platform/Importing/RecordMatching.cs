@@ -27,7 +27,7 @@ public sealed class RecordMatching(CatalogEngine engine, Reference reference)
         var (connection, cancellationToken) = (change.Connection, change.CancellationToken);
 
         // At most one record of a source is linked to a place without a person. Two records of one source are two places
-        // for it, and the import does not know better.
+        // for it. Whether that is true is seen from the places, see DuplicatePlaces.
         await connection.Execute("create temporary table taken (place_id uuid primary key) on commit drop", cancellationToken);
         await connection.ExecuteLong("""
             insert into taken

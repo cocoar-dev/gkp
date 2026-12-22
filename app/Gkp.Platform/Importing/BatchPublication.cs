@@ -33,6 +33,9 @@ internal sealed class BatchPublication(
         await matching.Match(change, source, batch);
         var (created, matched) = await Link();
         await OpenReviews();
+        // Compares places, and new ones exist from here on.
+        var placesChanged = await change.Resolve();
+        var merged = await new DuplicatePlaces(change, engine, reference).Merge(batch);
 
         var (open, doubted) = (await change.Connection.QueryLong("""
             select count(*)::int, (count(*) filter (where v.kind = 'continuity'))::int
@@ -41,8 +44,7 @@ internal sealed class BatchPublication(
             where v.decision is null and r.source_key = $2 and r.superseded_revision is null
             """, row => (row.GetInt32(0), row.GetInt32(1)), change.CancellationToken, batch, source))[0];
         var records = await Count("select record_count from catalog.batch where id = $1", batch);
-        var placesChanged = await change.Resolve();
-        return new(created, matched, changed, records - created - matched - changed - doubted, open, missing, placesChanged,
+        return new(created, matched, merged, changed, records - created - matched - changed - doubted, open, missing, placesChanged,
             Math.Round(watch.Elapsed.TotalSeconds, 1));
     }
 

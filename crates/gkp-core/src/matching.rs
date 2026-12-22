@@ -397,14 +397,14 @@ pub struct ContinuityRequest {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
-pub struct Continuity {
-    /// Whether a source that kept its own identifier still describes the same place.
+pub struct Judgement {
+    /// Whether both descriptions are about the same place.
     pub outcome: Outcome,
     pub evidence: Evidence,
 }
 
 /// A provider may reuse an identifier after a move or for the next business at an address.
-pub fn continuity(request: &ContinuityRequest) -> Continuity {
+pub fn continuity(request: &ContinuityRequest) -> Judgement {
     let (before, after) = (Prepared::new(&request.before), Prepared::new(&request.after));
     let common = Common::new(distance(before.of.position, after.of.position), &after, &before);
     let name = name_similarity(&after, &before);
@@ -415,7 +415,32 @@ pub fn continuity(request: &ContinuityRequest) -> Continuity {
         _ if common.metres <= 300.0 && name >= 0.85 => Outcome::Same,
         _ => Outcome::Uncertain,
     };
-    Continuity { outcome, evidence: common.evidence("", name, outcome) }
+    Judgement { outcome, evidence: common.evidence("", name, outcome) }
+}
+
+/// Two places of the catalog.
+#[derive(Debug, Deserialize)]
+pub struct DuplicateRequest {
+    pub place: Description,
+    pub other: Description,
+}
+
+/// Further apart two places of the same name are branches, or two gates of one park.
+const DUPLICATE: f64 = 50.0;
+
+/// Whether the catalog has a place twice. For a source two records are two places, although many have some places twice,
+/// so [`decide`] never compares the records of one source with each other.
+pub fn duplicate(request: &DuplicateRequest) -> Judgement {
+    let (place, other) = (Prepared::new(&request.place), Prepared::new(&request.other));
+    let common = Common::new(distance(place.of.position, other.of.position), &place, &other);
+    let name = name_similarity(&place, &other);
+    let outcome = match () {
+        // The museum and its shop share the name, the address and the phone.
+        _ if common.metres > DUPLICATE || name < SAME_NAME || common.group == Some(false) => Outcome::New,
+        _ if common.phone == Some(true) && common.street == Some(true) => Outcome::Same,
+        _ => Outcome::Uncertain,
+    };
+    Judgement { outcome, evidence: common.evidence("", name, outcome) }
 }
 
 /// The best agreement of any name of one side with any name of the other.
@@ -686,6 +711,28 @@ mod tests {
         // Never by the order in which the host passes them on.
         assert_eq!(decide(5.0, 5.0).id.as_deref(), Some("place-0"));
         assert_eq!(decide(0.0, 12.0).evidence.len(), 2);
+    }
+
+    #[test]
+    fn a_source_has_some_places_twice() {
+        let place = |metres, phone: &str, street: &str, group: &str| {
+            let known = |value: &str| (!value.is_empty()).then(|| value.to_string());
+            let mut d = at("Example Books", metres);
+            (d.phone, d.street, d.category_group) = (known(phone), known(street), known(group));
+            d
+        };
+        let judge = |other| {
+            let place = place(0.0, "+43 1 5550100", "Hauptstraße 12", "shopping");
+            duplicate(&DuplicateRequest { place, other }).outcome
+        };
+        assert_eq!(judge(place(30.0, "01 5550100", "Hauptstr. 12", "shopping")), Outcome::Same);
+        // One of both is not enough: a chain has one phone, and a house has several shops.
+        assert_eq!(judge(place(30.0, "01 5550100", "", "shopping")), Outcome::Uncertain);
+        assert_eq!(judge(place(30.0, "", "Hauptstr. 12", "")), Outcome::Uncertain);
+        assert_eq!(judge(place(30.0, "01 5550199", "Hauptstr. 12", "shopping")), Outcome::Uncertain);
+        // Something else in it, and another branch.
+        assert_eq!(judge(place(5.0, "01 5550100", "Hauptstr. 12", "food")), Outcome::New);
+        assert_eq!(judge(place(80.0, "01 5550100", "Hauptstr. 12", "shopping")), Outcome::New);
     }
 
     #[test]
