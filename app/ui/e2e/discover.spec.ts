@@ -50,6 +50,18 @@ test('unknown hours are not shown as closed', async ({ page }) => {
   await expect(page.getByText('Geschlossen', { exact: true })).toHaveCount(0);
 });
 
+test('a schedule tells its period and its exceptions', async ({ page }) => {
+  await page.goto('/places/00000000-0000-4000-8000-000000000001');
+  // The card about the contradicting source shows the same schedule.
+  const facts = page.getByRole('tabpanel', { name: 'Überblick' });
+  await expect(facts.getByText('gilt vom 1. Nov. 2026 bis 31. März 2027')).toBeVisible();
+  const exception = facts.getByText('Geschlossen · Closed for the holidays').first();
+  await expect(exception).toBeHidden();
+  await facts.getByText('1 Ausnahme', { exact: true }).first().click();
+  await expect(exception).toBeVisible();
+  await expect(facts.getByText('24. Dez. 2026 – 25. Dez. 2026').first()).toBeVisible();
+});
+
 test('a reader sees places but nothing to change', async ({ page }) => {
   await page.route('**/api/v1/me', async (route) => {
     const response = await route.fetch();

@@ -68,6 +68,8 @@ const winterHours: Schedule = {
     { days: ['mo'], intervals: [] },
     { days: ['tu', 'we', 'th', 'fr', 'sa', 'su'], intervals: [{ from: '10:00', until: '17:00', lastAdmission: '16:15' }] },
   ],
+  validFrom: '2026-11-01',
+  validUntil: '2027-03-31',
 };
 
 const cafeHours: Schedule = {
