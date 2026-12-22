@@ -132,6 +132,9 @@ export interface WeekLine {
   intervals: Interval[];
 }
 
+/** Whether the week says anything about one of its days. */
+export const isKnown = (week: WeekPlan): boolean => WEEKDAYS.some((day) => week.days[day].status !== 'unknown');
+
 /** Consecutive days with the same hours in one line. */
 export function weekLines(week: WeekPlan): WeekLine[] {
   const lines: WeekLine[] = [];

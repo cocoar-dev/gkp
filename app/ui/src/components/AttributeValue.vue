@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Address, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
+import type { Address, Interval, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
 import { addressLine, positionText, webLink } from '../domain/attributes';
-import { type WeekPlan, toPlan, weekLines } from '../domain/schedule';
+import { type WeekPlan, isKnown, toPlan, weekLines } from '../domain/schedule';
 import { useText } from '../i18n';
 import { useCategoryName } from './category-name';
 
 /** The value of any attribute as a person reads it. */
 const props = defineProps<{ attribute: string; value: JsonValue | undefined }>();
 
-const { t, language, counted, weekday, monthDay } = useText();
+const { t, language, counted, day, weekday, monthDay } = useText();
 const categoryName = useCategoryName();
 
 const link = computed(() => (props.attribute === 'website' ? webLink(props.value) : null));
 const schedule = computed(() => (props.attribute === 'opening_hours' ? toPlan(props.value as unknown as Schedule) : null));
+const weeks = computed(() => schedule.value?.weeks.filter(isKnown) ?? []);
+const period = computed(() => {
+  const [from, until] = [schedule.value?.validFrom, schedule.value?.validUntil].map((date) => date && day(date));
+  if (from && until) return t('hours.period.both', { from, until });
+  return from ? t('hours.period.from', { from }) : until ? t('hours.period.until', { until }) : null;
+});
 
 const text = computed(() => {
   const { attribute, value } = props;
@@ -41,13 +47,15 @@ const text = computed(() => {
   }
 });
 
+function hours(intervals: Interval[]) {
+  if (!intervals.length) return t('hours.closed');
+  return intervals.map((i) => `${i.from} – ${i.until}${i.lastAdmission ? ` (${t('hours.lastAdmission', { time: i.lastAdmission })})` : ''}`).join(', ');
+}
+
 function lines(week: WeekPlan) {
   return weekLines(week).map((line) => ({
     days: line.first === line.last ? weekday(line.first) : `${weekday(line.first)} – ${weekday(line.last)}`,
-    hours:
-      line.status === 'open'
-        ? line.intervals.map((i) => `${i.from} – ${i.until}${i.lastAdmission ? ` (${t('hours.lastAdmission', { time: i.lastAdmission })})` : ''}`).join(', ')
-        : t(`hours.${line.status}`),
+    hours: line.status === 'unknown' ? t('hours.unknown') : hours(line.intervals),
   }));
 }
 </script>
@@ -57,13 +65,20 @@ function lines(week: WeekPlan) {
   <a v-else-if="value && attribute === 'phone'" :href="`tel:${String(value).replace(/[^+\d]/g, '')}`">{{ value }}</a>
   <a v-else-if="value && attribute === 'email'" :href="`mailto:${encodeURIComponent(String(value)).replace('%40', '@')}`">{{ value }}</a>
   <span v-else-if="schedule && value" class="schedule">
-    <template v-for="(week, i) in schedule.weeks" :key="i">
+    <template v-for="(week, i) in weeks" :key="i">
       <strong v-if="week.season">{{ t('schedule.season') }} {{ monthDay(week.season.from) }} – {{ monthDay(week.season.until) }}</strong>
       <span v-for="line in lines(week)" :key="line.days" class="line">
         <span class="days">{{ line.days }}</span><span>{{ line.hours }}</span>
       </span>
     </template>
-    <span v-if="schedule.exceptions.length" class="muted">{{ counted('hours.exceptions', schedule.exceptions.length) }}</span>
+    <span v-if="period" class="muted">{{ period }}</span>
+    <details v-if="schedule.exceptions.length" :open="!weeks.length">
+      <summary class="muted">{{ counted('hours.exceptions', schedule.exceptions.length) }}</summary>
+      <span v-for="(exception, i) in schedule.exceptions" :key="i" class="exception">
+        <span class="days">{{ exception.from === exception.until ? day(exception.from) : `${day(exception.from)} – ${day(exception.until)}` }}</span>
+        <span>{{ [hours(exception.intervals), exception.note].filter(Boolean).join(' · ') }}</span>
+      </span>
+    </details>
   </span>
   <span v-else class="text">{{ text }}</span>
 </template>
@@ -84,6 +99,11 @@ a,
 .line {
   display: grid;
   grid-template-columns: 5.5em minmax(0, 1fr);
+}
+
+.exception {
+  display: grid;
+  margin: 4px 0;
 }
 
 .days {

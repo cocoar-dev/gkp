@@ -43,7 +43,7 @@ const unknown = computed(() => ATTRIBUTES.filter((a) => a !== 'aliases' && !(a i
 <style scoped>
 .fact {
   display: grid;
-  grid-template-columns: 8em minmax(0, 1fr);
+  grid-template-columns: 8.5em minmax(0, 1fr);
   gap: 12px;
   padding: 6px 0;
 }

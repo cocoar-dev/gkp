@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schedule } from '../api/contracts';
-import { isComplete, readMonthDay, readTime, toPlan, toSchedule, weekLines } from './schedule';
+import { isComplete, isKnown, readMonthDay, readTime, toPlan, toSchedule, weekLines } from './schedule';
 
 const museum: Schedule = {
   weekly: [
@@ -60,6 +60,14 @@ describe('the plan of a schedule', () => {
       ['mo', 'mo', 'closed'],
       ['tu', 'su', 'open'],
     ]);
+  });
+});
+
+describe('a week', () => {
+  it('is known when it says something about one day, open or closed', () => {
+    const known = (schedule: Schedule) => toPlan(schedule).weeks.map(isKnown);
+    expect(known({ weekly: [], exceptions: museum.exceptions })).toEqual([false]);
+    expect(known({ weekly: [{ days: ['mo'], intervals: [] }] })).toEqual([true]);
   });
 });
 
