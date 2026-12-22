@@ -7,6 +7,7 @@ export type Bounds = [number, number, number, number];
 export interface SearchState {
   q: string;
   categories: string[];
+  features: string[];
   includeClosed: boolean;
   area: Bounds | null;
 }
@@ -18,9 +19,11 @@ export function fromQuery(query: RouteQuery): SearchState {
     const value = query[name];
     return (Array.isArray(value) ? value[0] : value) ?? '';
   };
+  const list = (name: string) => text(name).split(',').filter(Boolean);
   return {
     q: text('q'),
-    categories: text('category').split(',').filter(Boolean),
+    categories: list('category'),
+    features: list('feature'),
     includeClosed: text('closed') === '1',
     area: parseBounds(text('area')),
   };
@@ -30,6 +33,7 @@ export function toQuery(state: SearchState): Record<string, string> {
   const query: Record<string, string> = {};
   if (state.q.trim()) query.q = state.q.trim();
   if (state.categories.length) query.category = state.categories.join(',');
+  if (state.features.length) query.feature = state.features.join(',');
   if (state.includeClosed) query.closed = '1';
   if (state.area) query.area = state.area.join(',');
   return query;

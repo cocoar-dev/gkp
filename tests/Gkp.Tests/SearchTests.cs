@@ -126,6 +126,7 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
     [InlineData("lat=48&radius=100")]
     [InlineData("q=x&lat=NaN&lon=16")]
     [InlineData("q=x&category=nonsense")]
+    [InlineData("q=x&feature=nonsense")]
     [InlineData("bbox=16,48,15,49")]
     [InlineData("bbox=1,2,3")]
     [InlineData("q=x&limit=0")]

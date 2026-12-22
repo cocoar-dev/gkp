@@ -5,7 +5,7 @@ using Gkp.Platform.Api;
 
 namespace Gkp.Platform.Catalog;
 
-/// <summary>The categories of the catalog, from <c>database/reference</c>.</summary>
+/// <summary>The categories and features of the catalog, from <c>database/reference</c>.</summary>
 public sealed class Reference
 {
     /// <summary>Below this weight hardly any traveller looks for the category, so only a search by text shows it.</summary>
@@ -21,6 +21,7 @@ public sealed class Reference
     private readonly FrozenSet<string> _spacious;
     private readonly FrozenDictionary<string, string[]> _groups;
     private readonly FrozenDictionary<string, string[]> _named;
+    private readonly FrozenDictionary<string, string[]> _namedFeatures;
     private readonly Dictionary<string, Dictionary<string, string>> _sources;
 
     public Reference(CatalogEngine engine)
@@ -28,6 +29,7 @@ public sealed class Reference
         var file = Load<ReferenceFile>("categories");
         _sources = Load<Dictionary<string, Dictionary<string, string>>>("source-categories");
         Groups = file.Groups;
+        Features = [.. file.Features.Select(f => new FeatureInfo(f.Key, f.En, f.De))];
         var emoji = file.Groups.ToDictionary(g => g.Key, g => g.Emoji);
         Categories = [.. file.Categories.Select(c => new CategoryInfo(c.Key, c.Group, c.Weight, c.En, c.De, c.Emoji ?? emoji[c.Group]))];
         _categories = Categories.ToFrozenDictionary(c => c.Key);
@@ -36,16 +38,17 @@ public sealed class Reference
         Tenants = file.Categories.Where(c => c.Tenant).Select(c => c.Key).ToFrozenSet();
         Relevant = [.. Categories.Where(c => c.Weight >= RelevantForTravel).Select(c => c.Key)];
 
-        var names = Categories.SelectMany(c => Names(c.En, c.De).Select(name => (Name: name, Categories: new[] { c.Key })))
-            .Concat(Groups.SelectMany(g => Names(g.En, g.De).Select(name => (Name: name, Categories: _groups[g.Key]))));
-        _named = names.SelectMany(n => engine.Keys(n.Name).Select(key => (Key: key, n.Categories)))
-            .GroupBy(n => n.Key)
-            .ToFrozenDictionary(n => n.Key, n => n.SelectMany(x => x.Categories).Distinct().ToArray());
+        _named = ByKey(engine, Categories.SelectMany(c => Names(c.En, c.De).Select(name => (name, new[] { c.Key })))
+            .Concat(Groups.SelectMany(g => Names(g.En, g.De).Select(name => (name, _groups[g.Key])))));
+        _namedFeatures = ByKey(engine, file.Features.SelectMany(f => f.Also.Append(f.En).Append(f.De).Select(name => (name, new[] { f.Key }))));
     }
 
     public IReadOnlyList<CategoryGroupInfo> Groups { get; }
 
     public IReadOnlyList<CategoryInfo> Categories { get; }
+
+    /// <summary>What a place can be besides its category. It can have several of them.</summary>
+    public IReadOnlyList<FeatureInfo> Features { get; }
 
     public IReadOnlyList<string> Relevant { get; }
 
@@ -80,8 +83,26 @@ public sealed class Reference
                 : _groups.GetValueOrDefault(key) ?? throw ProblemException.Invalid($"There is no category or group '{key}'."))
             .Distinct()];
 
+    /// <summary>The features of a list, separated by commas.</summary>
+    public string[] ExpandFeatures(string list) =>
+        [.. list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(key => Features.Any(f => f.Key == key) ? key : throw ProblemException.Invalid($"There is no feature '{key}'."))
+            .Distinct()];
+
     /// <summary>The categories that are called like one of the search keys: <c>museum</c>, <c>essen und trinken</c>.</summary>
-    public string[] Named(IEnumerable<string> keys) => [.. keys.SelectMany(k => _named.GetValueOrDefault(k) ?? []).Distinct()];
+    public string[] Named(IEnumerable<string> keys) => Named(_named, keys);
+
+    /// <summary>The features that are called like one of the search keys: <c>speakeasy</c>, <c>versteckte bar</c>.</summary>
+    public string[] NamedFeatures(IEnumerable<string> keys) => Named(_namedFeatures, keys);
+
+    private static string[] Named(FrozenDictionary<string, string[]> names, IEnumerable<string> keys) =>
+        [.. keys.SelectMany(k => names.GetValueOrDefault(k) ?? []).Distinct()];
+
+    /// <summary>What is meant by the search keys of each name.</summary>
+    private static FrozenDictionary<string, string[]> ByKey(CatalogEngine engine, IEnumerable<(string Name, string[] Meant)> names) =>
+        names.SelectMany(n => engine.Keys(n.Name).Select(key => (Key: key, n.Meant)))
+            .GroupBy(n => n.Key)
+            .ToFrozenDictionary(n => n.Key, n => n.SelectMany(x => x.Meant).Distinct().ToArray());
 
     /// <summary><c>Theatre or opera</c> is asked for as a whole and by each of both.</summary>
     private static IEnumerable<string> Names(string en, string de) =>
@@ -93,7 +114,11 @@ public sealed class Reference
         return JsonSerializer.Deserialize<T>(stream, JsonSerializerOptions.Web)!;
     }
 
-    private sealed record ReferenceFile(IReadOnlyList<CategoryGroupInfo> Groups, IReadOnlyList<CategoryEntry> Categories);
+    private sealed record ReferenceFile(
+        IReadOnlyList<CategoryGroupInfo> Groups, IReadOnlyList<CategoryEntry> Categories, IReadOnlyList<FeatureEntry> Features);
+
+    /// <param name="Also">Other words people search it by.</param>
+    private sealed record FeatureEntry(string Key, string En, string De, IReadOnlyList<string> Also);
 
     private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji, bool Spacious = false, bool Tenant = false);
 }

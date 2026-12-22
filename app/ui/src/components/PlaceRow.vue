@@ -7,11 +7,13 @@ import { useText } from '../i18n';
 import CategorySymbol from './CategorySymbol.vue';
 import StatusText from './StatusText.vue';
 import { useCategoryName } from './category-name';
+import { useFeatureText } from './feature-text';
 
 const props = defineProps<{ place: PlaceSummary; to?: RouteLocationRaw; target?: string; highlighted?: boolean; label?: string }>();
 
 const { t, language, distance } = useText();
 const categoryName = useCategoryName();
+const featureText = useFeatureText();
 const details = computed(() => [categoryName(props.place.category), addressLine(props.place.address)].filter(Boolean).join(' · '));
 const about = computed(() => inLanguage(props.place.shortDescription, language.value));
 const closed = computed(() => props.place.operatingStatus === 'temporarily_closed' || props.place.operatingStatus === 'permanently_closed');
@@ -23,6 +25,7 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
     <span class="text">
       <span class="name">{{ place.name }}</span>
       <span v-if="about" class="about">{{ about }}</span>
+      <span v-if="place.features.length" class="about">{{ place.features.map(featureText).join(' · ') }}</span>
       <span class="details">{{ details }}</span>
       <span v-if="closed || place.conflicts.length" class="row states">
         <StatusText v-if="closed">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>

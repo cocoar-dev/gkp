@@ -73,7 +73,7 @@ onMounted(async () => {
   <div ref="panel" class="results">
     <form class="question" role="search" @submit.prevent="change({ q: text })">
       <CoarTextInput v-model="text" :placeholder="t('search.placeholder')" clearable />
-      <CategoryFilter :selected="state.categories" :include-closed="state.includeClosed" @change="change" />
+      <CategoryFilter :selected="state.categories" :features="state.features" :include-closed="state.includeClosed" @change="change" />
       <CoarProgressBar v-if="results.loading" class="loading" indeterminate size="s" :label="t('coar.ui.button.loading')" />
     </form>
 
@@ -94,7 +94,7 @@ onMounted(async () => {
       <CoarButton variant="secondary" icon-start="refresh-cw" @click="$emit('changed')">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
     <StateMessage v-else-if="reason" :icon="reason === 'no_match' ? 'search' : 'circle-help'" :title="t(`empty.${reason}.title`)" :text="t(`empty.${reason}.text`)">
-      <CoarButton v-if="state.categories.length" variant="secondary" size="s" @click="change({ categories: [] })">{{ t('search.clear') }}</CoarButton>
+      <CoarButton v-if="state.categories.length || state.features.length" variant="secondary" size="s" @click="change({ categories: [], features: [] })">{{ t('search.clear') }}</CoarButton>
       <CoarButton v-if="state.area && state.q" variant="secondary" size="s" @click="change({ area: null })">{{ t('search.everywhere') }}</CoarButton>
     </StateMessage>
     <ul v-else class="rows" :aria-label="t('search.list')">

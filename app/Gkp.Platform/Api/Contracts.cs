@@ -11,6 +11,11 @@ public sealed record Address(string? Street, string? Postcode, string? Locality,
 /// <summary>A text in the languages somebody wrote it in, at least one.</summary>
 public sealed record LocalizedText(string? De, string? En);
 
+/// <summary>What a place is besides its category, such as a speakeasy.</summary>
+/// <param name="Key">One of the features of <c>/reference</c>.</param>
+/// <param name="Note">The theme of a themed bar, or how to find the door of a hidden one.</param>
+public sealed record Feature(string Key, LocalizedText? Note);
+
 /// <summary>Whether a business operates. Not to be confused with <see cref="Resolution"/>, which is about the identifier.</summary>
 public enum OperatingStatus
 {
@@ -25,6 +30,7 @@ public sealed record PlaceSummary
     public required Guid Id { get; init; }
     public required string Name { get; init; }
     public required string Category { get; init; }
+    public IReadOnlyList<Feature> Features { get; init; } = [];
     public required Position Position { get; init; }
     public Address? Address { get; init; }
 
@@ -89,6 +95,7 @@ public sealed record PlaceProfile
     public required string Name { get; init; }
     public IReadOnlyList<string> Aliases { get; init; } = [];
     public required string Category { get; init; }
+    public IReadOnlyList<Feature> Features { get; init; } = [];
     public required Position Position { get; init; }
     public string? TimeZone { get; init; }
     public Address? Address { get; init; }
@@ -344,6 +351,7 @@ public sealed record CoverageInfo(string Source, string Region, string Release, 
 public sealed record ReferenceAnswer(
     IReadOnlyList<CategoryGroupInfo> Groups,
     IReadOnlyList<CategoryInfo> Categories,
+    IReadOnlyList<FeatureInfo> Features,
     IReadOnlyList<SourceInfo> Sources,
     IReadOnlyList<string> Attributes,
     IReadOnlyList<CoverageInfo> Coverage);
@@ -351,6 +359,8 @@ public sealed record ReferenceAnswer(
 public sealed record CategoryGroupInfo(string Key, string En, string De, string Emoji, string Color);
 
 public sealed record CategoryInfo(string Key, string Group, double Weight, string En, string De, string Emoji);
+
+public sealed record FeatureInfo(string Key, string En, string De);
 
 public sealed record SourceInfo(string Key, string Name, string License, string? LicenseUrl, string? Attribution);
 

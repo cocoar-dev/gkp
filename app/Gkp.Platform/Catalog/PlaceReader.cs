@@ -12,11 +12,11 @@ public sealed class PlaceReader
     /// <summary>The columns of <see cref="Summary"/> for a place <c>p</c>.</summary>
     internal const string SummaryColumns = """
         p.id, p.name, p.category, st_y(p.position::geometry), st_x(p.position::geometry), p.facts #> '{address,value}',
-        p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}'
+        p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}', p.facts #> '{features,value}'
         """;
 
     /// <summary>The number of columns that <see cref="Summary"/> takes.</summary>
-    internal const int Columns = 10;
+    internal const int Columns = 11;
 
     internal static PlaceSummary Summary(NpgsqlDataReader row) => new()
     {
@@ -29,6 +29,7 @@ public sealed class PlaceReader
         Curated = row.GetBoolean(7),
         Conflicts = row.GetFieldValue<string[]>(8),
         ShortDescription = row.IsDBNull(9) ? null : row.GetFieldValue<JsonElement>(9).Deserialize<LocalizedText>(CatalogEngine.Json),
+        Features = row.IsDBNull(10) ? [] : row.GetFieldValue<JsonElement>(10).Deserialize<Feature[]>(CatalogEngine.Json)!,
     };
 
     public async Task<IReadOnlyDictionary<Guid, PlaceSummary>> Summaries(CatalogSnapshot snapshot, IEnumerable<Guid> places)
@@ -155,6 +156,7 @@ public sealed class PlaceReader
                 Name = Text(Attributes.Name)!,
                 Aliases = Value(Attributes.Aliases)?.Deserialize<string[]>(CatalogEngine.Json) ?? [],
                 Category = Text(Attributes.Category)!,
+                Features = Value(Attributes.Features)?.Deserialize<Feature[]>(CatalogEngine.Json) ?? [],
                 Position = position,
                 TimeZone = PlaceTime.Zone(position),
                 Address = Value(Attributes.Address)?.Deserialize<Address>(CatalogEngine.Json),

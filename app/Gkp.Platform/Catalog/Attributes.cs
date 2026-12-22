@@ -11,6 +11,7 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     public const string Name = "name";
     public const string Aliases = "aliases";
     public const string Category = "category";
+    public const string Features = "features";
     public const string Position = "position";
     public const string Address = "address";
     public const string Website = "website";
@@ -37,7 +38,7 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     private static readonly string[] ImageParts = ["url", "page", "author", "license", "licenseUrl"];
 
     public static IReadOnlyList<string> All { get; } =
-        [Name, Aliases, Category, Position, Address, Website, Email, Phone, ShortDescription, Description, Image, OperatingStatus, OpeningHours, VisitMinutes];
+        [Name, Aliases, Category, Features, Position, Address, Website, Email, Phone, ShortDescription, Description, Image, OperatingStatus, OpeningHours, VisitMinutes];
 
     /// <summary>Without these there is no place.</summary>
     public static IReadOnlyList<string> Required { get; } = [Name, Category, Position];
@@ -48,6 +49,7 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
         Name => Json(Text(attribute, value, 200)),
         Aliases => Json(AliasList(value)),
         Category => Json(KnownCategory(value)),
+        Features => Json(FeatureList(value)),
         Position => Json(ReadPosition(value)),
         Address => Json(ReadAddress(value)),
         Website => Json(CheckWebsite(attribute, Text(attribute, value, 2000))),
@@ -112,6 +114,33 @@ public sealed class Attributes(Reference reference, CatalogEngine engine)
     {
         var category = Text(Category, value, 50);
         return reference.Find(category) is null ? throw ProblemException.Invalid($"There is no category '{category}'.") : category;
+    }
+
+    /// <summary>In the order of the reference, so that the same features are the same value.</summary>
+    private Feature[] FeatureList(JsonElement value)
+    {
+        var features = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select(ReadFeature).ToList() : [];
+        return features.Count > 0 && features.DistinctBy(f => f.Key).Count() == features.Count
+            ? [.. reference.Features.SelectMany(known => features.Where(f => f.Key == known.Key))]
+            : throw ProblemException.Invalid($"'{Features}' must be a list with at least one feature and each of them once.");
+    }
+
+    private Feature ReadFeature(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("key", out var key)
+            || value.EnumerateObject().Any(p => p.Name is not ("key" or "note")))
+        {
+            throw ProblemException.Invalid("""A feature must have the form {"key": "themed", "note": {"de": "…", "en": "…"}}.""");
+        }
+
+        var name = Text("key", key, 50);
+        if (reference.Features.All(f => f.Key != name))
+        {
+            throw ProblemException.Invalid($"There is no feature '{name}'.");
+        }
+
+        var note = value.TryGetProperty("note", out var text) && text.ValueKind != JsonValueKind.Null ? Parts("note", text, Languages, 200) : null;
+        return new(name, note is null ? null : new(note.GetValueOrDefault("de"), note.GetValueOrDefault("en")));
     }
 
     private static Position ReadPosition(JsonElement value)

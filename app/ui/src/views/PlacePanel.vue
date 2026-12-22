@@ -17,6 +17,7 @@ import PlaceSources from '../components/PlaceSources.vue';
 import StateMessage from '../components/StateMessage.vue';
 import StatusText from '../components/StatusText.vue';
 import { useCategoryName } from '../components/category-name';
+import { useFeatureText } from '../components/feature-text';
 import type { PlaceProfile } from '../api/contracts';
 import { inLanguage } from '../domain/attributes';
 import { useFeedback } from '../feedback';
@@ -32,6 +33,7 @@ const route = useRoute();
 const { t, language } = useText();
 const { describe, done, fail } = useFeedback();
 const categoryName = useCategoryName();
+const featureText = useFeatureText();
 const dialog = useDialog();
 const { data: answer, error, loading, reload } = useLoad(() => api.place(props.id));
 const busy = ref(false);
@@ -162,6 +164,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
         <div>
           <h1 ref="heading" tabindex="-1">{{ place.name }}</h1>
           <p v-if="about">{{ about }}</p>
+          <p v-for="feature in place.features" :key="feature.key">{{ featureText(feature) }}</p>
           <p class="muted">{{ categoryName(place.category) }}</p>
         </div>
       </header>

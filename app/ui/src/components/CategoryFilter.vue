@@ -5,10 +5,11 @@ import { useText } from '../i18n';
 import { session } from '../session';
 
 /** `selected` holds categories and groups. A group stands for all of its categories. */
-const props = defineProps<{ selected: string[]; includeClosed: boolean }>();
-const emit = defineEmits<{ change: [part: { categories?: string[]; includeClosed?: boolean }] }>();
+const props = defineProps<{ selected: string[]; features: string[]; includeClosed: boolean }>();
+const emit = defineEmits<{ change: [part: { categories?: string[]; features?: string[]; includeClosed?: boolean }] }>();
 
 const { t, language } = useText();
+const count = computed(() => props.selected.length + props.features.length);
 const groups = computed(() =>
   session.reference.groups.map((group) => ({ ...group, categories: session.reference.categories.filter((c) => c.group === group.key) })),
 );
@@ -25,17 +26,32 @@ function toggle(key: string, group?: string): void {
   const rest = props.selected.filter((k) => k !== key && !covered.includes(k));
   emit('change', { categories: props.selected.includes(key) ? rest : [...rest, key] });
 }
+
+function toggleFeature(key: string): void {
+  emit('change', { features: props.features.includes(key) ? props.features.filter((k) => k !== key) : [...props.features, key] });
+}
 </script>
 
 <template>
   <div class="filter">
     <CoarPopover mode="click">
       <CoarButton variant="secondary" size="s" icon-start="filter">
-        {{ selected.length ? t('search.filterCount', { count: selected.length }) : t('search.filter') }}
+        {{ count ? t('search.filterCount', { count }) : t('search.filter') }}
       </CoarButton>
       <template #content>
         <div class="all">
           <CoarSwitch :model-value="includeClosed" :label="t('search.includeClosed')" size="s" @update:model-value="emit('change', { includeClosed: $event })" />
+          <fieldset>
+            <legend>{{ t('attribute.features') }}</legend>
+            <CoarCheckbox
+              v-for="feature in session.reference.features"
+              :key="feature.key"
+              size="s"
+              :model-value="features.includes(feature.key)"
+              :label="feature[language]"
+              @update:model-value="toggleFeature(feature.key)"
+            />
+          </fieldset>
           <fieldset v-for="group in groups" :key="group.key">
             <legend>{{ group.emoji }} {{ group[language] }}</legend>
             <CoarCheckbox v-if="group.categories.length > 1" size="s" :model-value="selected.includes(group.key)" :label="t('search.allOf', { group: group[language] })" @update:model-value="toggle(group.key)" />
@@ -56,7 +72,7 @@ function toggle(key: string, group?: string): void {
         <span aria-hidden="true">{{ group.emoji }}</span> {{ group[language] }}
       </CoarButton>
     </div>
-    <CoarButton v-if="selected.length || includeClosed" variant="ghost" size="s" @click="emit('change', { categories: [], includeClosed: false })">{{ t('search.clear') }}</CoarButton>
+    <CoarButton v-if="count || includeClosed" variant="ghost" size="s" @click="emit('change', { categories: [], features: [], includeClosed: false })">{{ t('search.clear') }}</CoarButton>
   </div>
 </template>
 

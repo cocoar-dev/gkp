@@ -34,6 +34,26 @@ test('a short description is shown in the list and the details, and can be repla
   await expect(page.getByText('Gemälde aus fünf Jahrhunderten').first()).toBeVisible();
 });
 
+test('a feature is entered with its theme, and the filter finds the place by it', async ({ page }) => {
+  await page.goto(`/places/${id(14)}/edit`);
+  const themed = page.getByRole('group', { name: 'Themenbar' });
+  await themed.getByText('Themenbar', { exact: true }).click();
+  await themed.getByRole('textbox', { name: 'Thema oder Hinweis auf Deutsch' }).fill('Krimis');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('header').filter({ hasText: 'Stadtbibliothek Süd' })).toContainText('Themenbar: Krimis');
+
+  await page.goto('/?area=16.32,48.19,16.40,48.225');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('group', { name: 'Merkmale' }).getByText('Themenbar').click();
+  await expect(page).toHaveURL(/feature=themed/);
+  const rows = page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Themenbar: Krimis');
+  await page.getByRole('group', { name: 'Merkmale' }).getByText('Speakeasy').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Bar Nachtfalter' })).toContainText('Speakeasy: Tür im Innenhof');
+});
+
 test('a picture names its author and its license, and a person can put another one in its place', async ({ page }) => {
   const pictures = 'https://pictures.example/**';
   await page.route(pictures, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>' }));

@@ -99,7 +99,7 @@ const rows: Row[] = [
   ['Turm der Winde', 'monument', 48.2115, 16.3735, 'Windplatz', {}],
   ['Hotel Silberlinde', 'hotel', 48.2005, 16.3632, 'Silbergasse 20', { opening_hours: daily('00:00', '24:00') as JsonValue, email: 'desk@silberlinde.example' }],
   ['Markt an der Brücke', 'market', 48.1989, 16.3571, 'Brückenstraße 1', { opening_hours: { weekly: [{ days: ['fr', 'sa'], intervals: [{ from: '06:00', until: '14:00' }] }] } }],
-  ['Bar Nachtfalter', 'bar', 48.2062, 16.3768, 'Faltergasse 9', { opening_hours: barHours as JsonValue }],
+  ['Bar Nachtfalter', 'bar', 48.2062, 16.3768, 'Faltergasse 9', { opening_hours: barHours as JsonValue, features: [{ key: 'speakeasy', note: { de: 'Tür im Innenhof', en: 'door in the courtyard' } }] }],
   ['Kirche St. Aurelia', 'place_of_worship', 48.2129, 16.3681, 'Aureliaplatz 2', {}],
   ['Hallenbad Nordwind', 'swimming', 48.2203, 16.3622, 'Badgasse 5', { opening_hours: daily('08:00', '21:00', '20:00') as JsonValue }],
   ['Kino Lichtspiel', 'cinema', 48.2036, 16.3527, 'Lichtgasse 14', {}],

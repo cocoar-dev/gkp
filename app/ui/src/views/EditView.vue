@@ -64,6 +64,10 @@ const categories = computed(() =>
     group: session.reference.groups.find((g) => g.key === c.group)?.[language.value],
   })),
 );
+function toggleFeature(key: string): void {
+  const chosen = form.value.features;
+  form.value.features = chosen.some((f) => f.key === key) ? chosen.filter((f) => f.key !== key) : [...chosen, { key, de: '', en: '' }];
+}
 const statuses = computed(() =>
   (['unknown', 'operational', 'temporarily_closed', 'permanently_closed'] satisfies OperatingStatus[]).map((value) => ({ value, label: t(`operating.${value}`) })),
 );
@@ -267,6 +271,23 @@ onBeforeUnmount(() => {
               </CoarFormField>
             </div>
             <p class="muted">{{ t('map.pick') }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <div>
+          <h2>{{ t('attribute.features') }}</h2>
+          <p class="muted">{{ t('form.features.text') }}</p>
+        </div>
+        <CoarNotice v-if="problem('features')" variant="error">{{ problem('features') }}</CoarNotice>
+        <div class="stack">
+          <div v-for="feature in session.reference.features" :key="feature.key" role="group" :aria-label="feature[language]" class="stack">
+            <CoarCheckbox :model-value="form.features.some((f) => f.key === feature.key)" :label="feature[language]" @update:model-value="toggleFeature(feature.key)" />
+            <div v-for="chosen in form.features.filter((f) => f.key === feature.key)" :key="chosen.key" class="fields">
+              <CoarFormField :label="t('form.features.de')"><CoarTextInput v-model="chosen.de" :maxlength="200" /></CoarFormField>
+              <CoarFormField :label="t('form.features.en')"><CoarTextInput v-model="chosen.en" :maxlength="200" /></CoarFormField>
+            </div>
           </div>
         </div>
       </section>
