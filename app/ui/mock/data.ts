@@ -174,7 +174,7 @@ museum.records.push(
 );
 // The third one only adds to a place that others know.
 museum.records.push(
-  record('wikidata', { name: 'Museum am Lindenplatz', position: { lat: 48.2053, lon: 16.36 }, short_description: { de: 'Kunstmuseum in Musterstadt', en: 'art museum in Musterstadt' }, source_articles: 12 }, museum.id, {
+  record('wikidata', { name: 'Museum am Lindenplatz', position: { lat: 48.2053, lon: 16.36 }, short_description: { de: 'Kunstmuseum in Musterstadt', en: 'art museum in Musterstadt' }, image: { url: 'https://pictures.example/museum.svg', page: 'https://commons.example/wiki/File:Museum.svg', author: 'Erika Muster', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' }, source_articles: 12 }, museum.id, {
     linkKind: 'matched',
     confidence: null,
   }),

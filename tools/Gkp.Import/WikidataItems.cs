@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -32,6 +31,8 @@ internal sealed partial class WikidataItems : ISource
 
     private int _nameless;
 
+    private int _imageless;
+
     /// <param name="language">The one spoken in the region.</param>
     internal WikidataItems(IReadOnlyList<Item> items, int asked, string release, string language)
     {
@@ -62,13 +63,16 @@ internal sealed partial class WikidataItems : ISource
             items.AddRange(Parse(await AskAsync(http, Facts, block), await AskAsync(http, Texts, block)));
         }
 
+        var images = await CommonsImages.DownloadAsync(http, [.. items.Where(i => i.IsPlace).Select(i => i.File).OfType<string>()]);
+        items = [.. items.Select(i => i.File is null ? i : i with { Image = images.GetValueOrDefault(i.File) })];
+
         var language = Region.Known.GetValueOrDefault(arguments.Region)?.Country is "AT" or "DE" ? "de" : "en";
         return new WikidataItems(items, ids.Length, DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), language);
     }
 
     public IEnumerable<SourceRecord> Read()
     {
-        _placeless = _events = _nameless = 0;
+        _placeless = _events = _nameless = _imageless = 0;
         foreach (var item in _items)
         {
             // Without a position the item is a person, a company or a chain, and a point in time makes it an event.
@@ -87,6 +91,7 @@ internal sealed partial class WikidataItems : ISource
             }
             else
             {
+                _imageless += item.File is not null && item.Image is null ? 1 : 0;
                 var aliases = new[] { item.NameDe, item.NameEn }.Concat(item.Aliases).OfType<string>()
                     .Where(alias => alias != name).Distinct().Take(MaxAliases).ToArray();
                 yield return new SourceRecord(item.Id, new Claims
@@ -96,6 +101,7 @@ internal sealed partial class WikidataItems : ISource
                     Position = position,
                     Website = item.Website,
                     ShortDescription = item.ShortDe is null && item.ShortEn is null ? null : new(item.ShortDe, item.ShortEn),
+                    Image = item.Image,
                     SourceArticles = item.Articles,
                     SourceDatasets = Datasets,
                 }, null);
@@ -112,6 +118,7 @@ internal sealed partial class WikidataItems : ISource
     {
         yield return $"{_asked} items asked for, {_asked - _items.Count} of them do not exist any more";
         yield return $"{_placeless} skipped without a position, {_events} events, {_nameless} without a name";
+        yield return $"{_imageless} pictures left out, because nobody knows their license or author";
     }
 
     /// <summary>The answers of the service to both questions, in the format application/sparql-results+json.</summary>
@@ -130,7 +137,8 @@ internal sealed partial class WikidataItems : ISource
                 One("name", "de"), One("name", "en"), One("short", "de"), One("short", "en"),
                 // An item can have several, such as that of an exhibition, and nothing says which one is that of the place.
                 row["websites"].Text == "1" ? row["website"].Text : null,
-                [.. said[row["item"].Text].Where(t => t.Kind == "alias").Select(t => t.Text).Distinct().Order(StringComparer.Ordinal)]);
+                [.. said[row["item"].Text].Where(t => t.Kind == "alias").Select(t => t.Text).Distinct().Order(StringComparer.Ordinal)],
+                row.TryGetValue("image", out var image) ? Uri.UnescapeDataString(image.Text.Split("/Special:FilePath/")[^1]) : null);
         }
     }
 
@@ -147,12 +155,13 @@ internal sealed partial class WikidataItems : ISource
     // them: otherwise the same item would say something else each time.
     private const string Facts = """
         SELECT ?item (COUNT(DISTINCT ?article) AS ?articles) (MIN(STR(?point)) AS ?at) (MIN(?time) AS ?when)
-          (COUNT(DISTINCT ?site) AS ?websites) (MIN(STR(?site)) AS ?website) WHERE {
+          (COUNT(DISTINCT ?site) AS ?websites) (MIN(STR(?site)) AS ?website) (MIN(STR(?picture)) AS ?image) WHERE {
           VALUES ?item { $items }
           ?item wikibase:sitelinks [].
           OPTIONAL { ?item wdt:P625 ?point }
           OPTIONAL { ?item wdt:P585 ?time }
           OPTIONAL { ?item wdt:P856 ?site }
+          OPTIONAL { ?item wdt:P18 ?picture }
           OPTIONAL { ?article schema:about ?item; schema:isPartOf/wikibase:wikiGroup "wikipedia" }
         } GROUP BY ?item
         """;
@@ -167,47 +176,8 @@ internal sealed partial class WikidataItems : ISource
         }
         """;
 
-    /// <summary>One question at a time, and as patient as the service asks for.</summary>
-    internal static async Task<string> AskAsync(HttpClient http, string question, IEnumerable<string> ids)
-    {
-        question = question.Replace("$items", string.Join(' ', ids.Select(id => $"wd:{id}")), StringComparison.Ordinal);
-        for (var attempt = 1; ; attempt++)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, Service)
-            {
-                Content = new FormUrlEncodedContent([new("query", question)]),
-                Headers = { { "Accept", "application/sparql-results+json" } },
-            };
-            using var answer = await http.SendAsync(request);
-            var text = answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : null;
-            if (text is not null && IsComplete(text))
-            {
-                return text;
-            }
-
-            if (attempt == 4 || answer.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError))
-            {
-                throw new HttpRequestException(
-                    text is null ? $"Wikidata answered with {(int)answer.StatusCode}." : "Wikidata broke off its answer several times.");
-            }
-
-            await Task.Delay(answer.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(10 * attempt));
-        }
-    }
-
-    /// <summary>Out of time the service stops in the middle of an answer that began as a success.</summary>
-    private static bool IsComplete(string json)
-    {
-        try
-        {
-            using var _ = JsonDocument.Parse(json);
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
+    internal static Task<string> AskAsync(HttpClient http, string question, IEnumerable<string> ids) =>
+        Web.AskAsync(http, Service, new() { ["query"] = question.Replace("$items", string.Join(' ', ids.Select(id => $"wd:{id}")), StringComparison.Ordinal) });
 
     /// <summary><c>Point(16.37 48.2)</c>, with the longitude first. Another globe stands before it.</summary>
     private static Position? Point(string text) =>
@@ -224,7 +194,13 @@ internal sealed partial class WikidataItems : ISource
     private static partial Regex WellKnownText();
 
     /// <param name="Articles">The number of languages in which Wikipedia has an article.</param>
+    /// <param name="File">The name of its picture in Wikimedia Commons.</param>
     internal sealed record Item(
         string Id, Position? Position, bool IsEvent, int Articles, string? NameDe, string? NameEn, string? ShortDe, string? ShortEn, string? Website,
-        IReadOnlyList<string> Aliases);
+        IReadOnlyList<string> Aliases, string? File)
+    {
+        internal bool IsPlace => Position is not null && !IsEvent;
+
+        internal Image? Image { get; init; }
+    }
 }

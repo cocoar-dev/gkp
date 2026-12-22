@@ -34,6 +34,31 @@ test('a short description is shown in the list and the details, and can be repla
   await expect(page.getByText('Gemälde aus fünf Jahrhunderten').first()).toBeVisible();
 });
 
+test('a picture names its author and its license, and a person can put another one in its place', async ({ page }) => {
+  const pictures = 'https://pictures.example/**';
+  await page.route(pictures, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>' }));
+  await page.goto(`/places/${id(1)}`);
+  const figure = page.getByRole('figure');
+  await expect(figure.getByRole('img', { name: 'Museum am Lindenplatz' })).toBeVisible();
+  await expect(figure).toContainText('Erika Muster');
+  await expect(figure.getByRole('link', { name: 'CC BY-SA 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/');
+
+  await page.getByRole('link', { name: 'Bearbeiten' }).click();
+  await field(page, 'Lizenz').fill('');
+  await expect(page.getByText('Lizenz gehören zusammen')).toHaveCount(1);
+  await field(page, 'Lizenz').fill('CC0');
+  await field(page, 'Link zur Lizenz').fill('');
+  await field(page, 'Urheber').fill('Max Muster');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(figure).toContainText('Max Muster · CC0 · Wikimedia Commons');
+
+  // Somebody else has the pictures, and without them the place is still complete.
+  await page.route(pictures, (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Museum am Lindenplatz');
+  await expect(figure).toHaveCount(0);
+});
+
 test('a new place gets its position from the map and warns about a similar one', async ({ page }) => {
   await page.goto('/new');
   await field(page, 'Name').fill('Eissalon Polar');

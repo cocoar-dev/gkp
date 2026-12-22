@@ -166,6 +166,7 @@ public sealed class PlaceReader
                 VisitMinutes = Value(Attributes.VisitMinutes)?.GetInt32(),
                 ShortDescription = Value(Attributes.ShortDescription)?.Deserialize<LocalizedText>(CatalogEngine.Json),
                 Description = Text(Attributes.Description),
+                Image = Value(Attributes.Image)?.Deserialize<Image>(CatalogEngine.Json),
                 Curated = row.Curated,
                 Conflicts = row.Conflicts,
                 Facts = row.Facts.ToDictionary(f => f.Key, f => new Fact(

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Address, Interval, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
+import type { Address, Image, Interval, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
 import { addressLine, positionText, webLink } from '../domain/attributes';
 import { type WeekPlan, isKnown, toPlan, weekLines } from '../domain/schedule';
 import { useText } from '../i18n';
+import ImageCredit from './ImageCredit.vue';
 import { useCategoryName } from './category-name';
 
 /** The value of any attribute as a person reads it. */
@@ -64,6 +65,7 @@ function lines(week: WeekPlan) {
   <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer">{{ value }}</a>
   <a v-else-if="value && attribute === 'phone'" :href="`tel:${String(value).replace(/[^+\d]/g, '')}`">{{ value }}</a>
   <a v-else-if="value && attribute === 'email'" :href="`mailto:${encodeURIComponent(String(value)).replace('%40', '@')}`">{{ value }}</a>
+  <ImageCredit v-else-if="value && attribute === 'image'" :image="value as unknown as Image" />
   <span v-else-if="schedule && value" class="schedule">
     <template v-for="(week, i) in weeks" :key="i">
       <strong v-if="week.season">{{ t('schedule.season') }} {{ monthDay(week.season.from) }} – {{ monthDay(week.season.until) }}</strong>

@@ -43,7 +43,21 @@ public sealed class WikidataTests
         Assert.Null(claims.Website);
         Assert.Null(claims.Aliases);
         Assert.Null(claims.ShortDescription);
-        Assert.Equal(["7 items asked for, 2 of them do not exist any more", "2 skipped without a position, 1 events, 1 without a name"], source.Report());
+        Assert.Equal(["7 items asked for, 2 of them do not exist any more", "2 skipped without a position, 1 events, 1 without a name", "0 pictures left out, because nobody knows their license or author"], source.Report());
+    }
+
+    [Fact]
+    public void An_item_keeps_its_picture_only_when_it_may_be_shown()
+    {
+        object Facts(string image) => new { articles = 1, websites = 0, at = "Point(10.5 50.5)", image = $"http://commons.example/wiki/Special:FilePath/{image}" };
+        var (facts, texts) = Answers([Item("Q1", Facts("Muster%20Palace%20%28a%29.jpg"), ("name", "de", "Schloss")), Item("Q2", Facts("b.jpg"), ("name", "de", "Turm"))]);
+        var items = WikidataItems.Parse(facts, texts).ToList();
+        Assert.Equal(["Muster Palace (a).jpg", "b.jpg"], items.Select(i => i.File));
+
+        var image = new Image("https://thumb.example/a.jpg", "https://commons.example/a", "Erika Muster", "CC BY 4.0", null);
+        var source = new WikidataItems([items[0] with { Image = image }, items[1]], 2, "2026-01-31", "de");
+        Assert.Equal([image, null], source.Read().Select(r => r.Claims.Image));
+        Assert.Contains("1 pictures left out, because nobody knows their license or author", source.Report());
     }
 
     [Fact]
@@ -87,8 +101,14 @@ public sealed class WikidataTests
 
     private static WikidataItems Source(string language, params (string Facts, string Texts)[] items)
     {
+        var (facts, texts) = Answers(items);
+        return new([.. WikidataItems.Parse(facts, texts)], items.Length + 2, "2026-01-31", language);
+    }
+
+    private static (string Facts, string Texts) Answers((string Facts, string Texts)[] items)
+    {
         string Answer(IEnumerable<string> rows) => $$"""{ "results": { "bindings": [{{string.Join(',', rows.Where(r => r.Length > 0))}}] } }""";
-        return new([.. WikidataItems.Parse(Answer(items.Select(i => i.Facts)), Answer(items.Select(i => i.Texts)))], items.Length + 2, "2026-01-31", language);
+        return (Answer(items.Select(i => i.Facts)), Answer(items.Select(i => i.Texts)));
     }
 
     /// <summary>One item as the service answers both questions about it.</summary>

@@ -134,7 +134,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     public async Task Every_answer_carries_the_security_headers()
     {
         var headers = (await Reader.GetAsync("/api/v1/me")).Headers;
-        Assert.Contains("img-src 'self' data: blob: https://tile.openstreetmap.org;", headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("img-src 'self' data: blob: https://tile.openstreetmap.org https://upload.wikimedia.org https://thumb.wikimedia.org;", headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal("nosniff", headers.GetValues("X-Content-Type-Options").Single());
         Assert.True(headers.CacheControl!.NoStore);
         // The exception handler starts the answer anew.

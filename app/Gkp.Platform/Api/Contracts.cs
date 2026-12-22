@@ -104,12 +104,21 @@ public sealed record PlaceProfile
     /// <summary>What it is, in a few words.</summary>
     public LocalizedText? ShortDescription { get; init; }
     public string? Description { get; init; }
+    public Image? Image { get; init; }
     public required bool Curated { get; init; }
     public required IReadOnlyList<string> Conflicts { get; init; }
 
     /// <summary>Every published attribute with its origin.</summary>
     public required IReadOnlyDictionary<string, Fact> Facts { get; init; }
 }
+
+/// <summary>A picture of Wikimedia Commons. Whoever shows it has to name its author and its license next to it.</summary>
+/// <param name="Url">The picture itself, up to 960 pixels wide when it was imported.</param>
+/// <param name="Page">The page of the file, with the original and what else is known about it.</param>
+/// <param name="Author">As the author wants to be named. Missing when the license does not ask for it.</param>
+/// <param name="License">Its name, such as <c>CC BY-SA 4.0</c>.</param>
+/// <param name="LicenseUrl">Missing when there is no text to it, such as for the public domain.</param>
+public sealed record Image(string Url, string Page, string? Author, string License, string? LicenseUrl);
 
 public enum FactState
 {

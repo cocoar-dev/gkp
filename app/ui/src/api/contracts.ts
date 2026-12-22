@@ -25,6 +25,16 @@ export interface LocalizedText {
   en?: Optional<string>;
 }
 
+/** A picture of Wikimedia Commons. Whoever shows it has to name its author and its license next to it. */
+export interface Image {
+  url: string;
+  /** The page of the file. */
+  page: string;
+  author?: Optional<string>;
+  license: string;
+  licenseUrl?: Optional<string>;
+}
+
 export type OperatingStatus = 'unknown' | 'operational' | 'temporarily_closed' | 'permanently_closed';
 
 export interface PlaceSummary {
@@ -77,6 +87,7 @@ export interface PlaceProfile {
   visitMinutes?: Optional<number>;
   shortDescription?: Optional<LocalizedText>;
   description?: Optional<string>;
+  image?: Optional<Image>;
   curated: boolean;
   conflicts: string[];
   facts: Record<string, Fact>;

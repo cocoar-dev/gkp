@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Gkp.Platform.Api;
+using Gkp.Platform.Catalog;
 
 namespace Gkp.Platform.Hosting;
 
@@ -9,8 +10,9 @@ internal static partial class WebDefaults
     public static void UseSecurityHeaders(this WebApplication app, MapSettings map)
     {
         var tiles = TileSource(map.TileUrl);
+        var images = string.Join(' ', Attributes.ImageHosts.Select(host => $"https://{host}"));
         // Leaflet and the components position elements with inline styles.
-        var policy = $"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {tiles}; "
+        var policy = $"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {tiles} {images}; "
             + $"font-src 'self' data:; connect-src 'self' {tiles}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
             + "form-action 'self'; frame-ancestors 'none'";
         app.Use((http, next) =>
