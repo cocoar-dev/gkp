@@ -1,9 +1,10 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Gkp.Import;
 
 /// <summary>The tags of an object of OpenStreetMap that say something the catalog has an attribute for.</summary>
-internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
+internal sealed partial class OsmTags(IReadOnlyDictionary<string, string> tags)
 {
     private static readonly string[] AliasKeys = ["name:de", "name:en", "int_name", "alt_name", "short_name", "official_name"];
 
@@ -60,7 +61,8 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
 
     /// <summary>Null without a name the catalog can hold.</summary>
     /// <param name="regionCountry">Only says how the address is written when the object does not name its country.</param>
-    internal Claims? ToClaims(Position position, IReadOnlyList<string> category, string? regionCountry, Schedule? openingHours)
+    /// <param name="hasOwnArticle">No other object names the same article of Wikipedia.</param>
+    internal Claims? ToClaims(Position position, IReadOnlyList<string> category, string? regionCountry, Schedule? openingHours, bool hasOwnArticle)
     {
         if (Cleaning.Name(tags.GetValueOrDefault("name")) is not { } name)
         {
@@ -70,7 +72,7 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
         return new Claims
         {
             Name = name,
-            Aliases = Cleaning.Aliases(name, AliasKeys.SelectMany(key => List(key))),
+            Aliases = Cleaning.Aliases(name, [.. AliasKeys.SelectMany(key => List(key)), hasOwnArticle ? ArticleTitle : null]),
             SourceCategory = category,
             Position = position,
             Address = Cleaning.Address(
@@ -85,6 +87,10 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
             SourceDatasets = [new SourceDataset("OpenStreetMap", "ODbL-1.0")],
         };
     }
+
+    /// <summary>What most people call the place, whatever its full name is. Null for a list or a chapter.</summary>
+    private string? ArticleTitle =>
+        Article().Match(tags.GetValueOrDefault("wikipedia") ?? "") is { Success: true } article ? article.Groups["title"].Value.Replace('_', ' ') : null;
 
     private string? Street(string? regionCountry)
     {
@@ -106,6 +112,10 @@ internal sealed class OsmTags(IReadOnlyDictionary<string, string> tags)
     /// <summary>A semicolon separates several values.</summary>
     private IEnumerable<string> List(params string[] keys) =>
         keys.SelectMany(key => tags.GetValueOrDefault(key)?.Split(';', StringSplitOptions.TrimEntries) ?? []);
+
+    // Without the addition that only tells articles apart: "de:Urania (Wien)".
+    [GeneratedRegex(@"^[a-z-]{2,12}:(?!List of |Liste )(?<title>[^#:/]+?)(?:[ _]\([^()]*\))?$")]
+    private static partial Regex Article();
 
     private static List<string> LoadVisitable()
     {

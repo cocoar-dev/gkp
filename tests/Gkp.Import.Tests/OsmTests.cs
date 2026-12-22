@@ -32,6 +32,23 @@ public sealed class OsmTests
         Assert.Equal([new("OpenStreetMap", "ODbL-1.0")], claims.SourceDatasets);
     }
 
+    [Theory]
+    [InlineData("en:Muster Gardens", "Muster Gardens")]
+    [InlineData("de:Urania (Musterstadt)", "Urania")]
+    [InlineData("de:Muster_Garten", "Muster Garten")]
+    [InlineData("de:Royal Muster Gardens", null)]
+    [InlineData("en:Muster Hill#History", null)]
+    [InlineData("de:Liste der Gärten in Musterstadt", null)]
+    [InlineData("https://en.wikipedia.org/wiki/Muster_Gardens", null)]
+    public void The_title_of_its_article_is_a_name_too(string article, string? alias)
+    {
+        var tags = $""" "name": "Royal Muster Gardens", "leisure": "garden", "wikipedia": "{article}" """;
+
+        Assert.Equal(alias is null ? null : [alias], Assert.Single(Read(Node(1, tags)).Records).Claims.Aliases);
+        // An article about several objects is about something else, such as the street they are in.
+        Assert.All(Read(string.Join(",\n", Node(1, tags), Node(2, tags))).Records, record => Assert.Null(record.Claims.Aliases));
+    }
+
     [Fact]
     public void What_a_place_does_not_say_stays_unknown()
     {

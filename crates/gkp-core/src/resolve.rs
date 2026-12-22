@@ -155,9 +155,10 @@ fn prominence(records: &[&Record], facts: &BTreeMap<String, Fact>, weights: &BTr
     // What a person entered is as certain as it gets. Not every source says how sure it is.
     let curated = facts.values().any(|f| matches!(f.origin, Origin::Entry(_)));
     let certain = records.iter().map(|r| r.confidence.unwrap_or(0.8)).fold(if curated { 1.0 } else { 0.0 }, f64::max);
-    let notable = if records.iter().any(|r| r.notable) { 1.0 } else { 0.7 };
+    // A shop that has an article of its own is one that people travel to.
+    let weight = if records.iter().any(|r| r.notable) { 0.5 + 0.5 * weight } else { 0.7 * weight };
     let closed = if text("operating_status") == Some("permanently_closed") { 0.1 } else { 1.0 };
-    weight * (0.5 + 0.5 * certain) * notable * closed
+    weight * (0.5 + 0.5 * certain) * closed
 }
 
 fn decide(place: &Place, records: &[&Record], attribute: &str, policy: &Policy, now: &str) -> Option<Fact> {
@@ -258,6 +259,8 @@ mod tests {
         let closed = json!({ "notable": true, "claims": { "category": "museum", "operating_status": "permanently_closed" } });
         assert!(known > 5.0 * prominence(closed));
         assert_eq!(prominence(json!({ "claims": { "category": "warehouse" } })), 0.0);
+        let shop = json!({ "notable": true, "claims": { "category": "shop" } });
+        assert!(prominence(shop) > prominence(json!({ "confidence": 0.2 })));
     }
 
     fn record(id: &str, source: &str, claims: Value) -> Value {

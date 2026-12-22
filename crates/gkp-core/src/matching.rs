@@ -217,18 +217,31 @@ struct Found {
 /// Phone, website, address and kind: whether they contradict, are not known or agree.
 type Support = [Option<bool>; 4];
 
+impl Found {
+    fn same_address(&self) -> bool {
+        let [_, _, address, _] = self.support;
+        address == Some(true)
+    }
+}
+
 /// The one that is meant when several places fit. They are most likely duplicates of each other, so it has to have the
 /// name of the record, and none of the others may have a fact in its favour that it lacks.
 fn clearly_best<'a>(places: &[&'a Found]) -> Option<&'a Found> {
     let closeness = |f: &Found| closeness(f.evidence.name, f.evidence.reasons.iter().copied(), f.evidence.metres);
     let order = |f: &Found| (closeness(f), std::cmp::Reverse(f.evidence.id.clone()));
     let best = places.iter().copied().reduce(|best, f| if order(f) > order(best) { f } else { best })?;
-    let strength = |fact: Option<bool>| fact.map_or(1, |agrees| if agrees { 2 } else { 0 });
-    let no_weaker = |other: &&Found| best.support.iter().zip(other.support).all(|(a, b)| strength(*a) >= strength(b));
-    (best.evidence.name >= SAME_NAME && places.iter().all(no_weaker)).then_some(best)
+    let agrees = |fact: Option<bool>| fact == Some(true);
+    let lacks_nothing = |other: &&Found| best.support.iter().zip(other.support).all(|(a, b)| agrees(*a) || !agrees(b));
+    (best.evidence.name >= SAME_NAME && places.iter().all(lacks_nothing)).then_some(best)
 }
 
 fn conclude(mut found: Vec<Found>, incomplete: bool) -> Decision {
+    // `Friends of the Castle` next to the gate is not the castle when that is a place of its own a little further.
+    if found.iter().any(|f| f.evidence.name >= SAME_NAME) {
+        for f in found.iter_mut().filter(|f| f.fit == Fit::Sure && f.evidence.name < SAME_NAME && !f.same_address()) {
+            f.fit = Fit::Likely;
+        }
+    }
     let sure: Vec<&Found> = found.iter().filter(|f| f.fit == Fit::Sure).collect();
     let likely = found.iter().filter(|f| f.fit == Fit::Likely).count();
     let rivals = found.iter().filter(|f| f.fit == Fit::Likely || f.evidence.name >= SAME_NAME).count();
@@ -534,38 +547,93 @@ struct Street {
 }
 
 impl Street {
+    /// Of `Ground Floor, 9 Example Street, Town` the part with a street and a number. Without one the first with a street.
     fn new(street: &str) -> Option<Self> {
-        let (mut name, mut numbers) = (String::new(), None);
         let street = street.replace('–', "-").replace(" - ", "-");
-        for part in street.split(|c: char| c.is_whitespace() || matches!(c, ',' | '/')).filter(|p| !p.is_empty()) {
-            if part.starts_with(|c: char| c.is_ascii_digit()) {
-                numbers = numbers.or_else(|| Numbers::new(part));
+        let (mut name, mut numbers) = (String::new(), None);
+        for (i, part) in street.split(',').enumerate() {
+            let (found, number) = Self::read(part);
+            match (found.is_empty(), number) {
+                (false, Some(Numbers { from: 1000.., .. })) if i > 0 => {} // a town with its postcode
+                (false, Some(number)) => return Some(Self::with(found, Some(number))),
+                (false, None) if name.is_empty() => name = found,
+                (true, Some(number)) => numbers = numbers.or(Some(number)),
+                _ => {}
+            }
+        }
+        (!name.is_empty() || numbers.is_some()).then(|| Self::with(name, numbers))
+    }
+
+    fn with(name: String, numbers: Option<Numbers>) -> Self {
+        Self { trigrams: trigrams(&name), name, numbers }
+    }
+
+    /// The street and the number of one part, as far as it has them.
+    fn read(part: &str) -> (String, Option<Numbers>) {
+        let (mut name, mut numbers) = (String::new(), None);
+        let is_number = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
+        let mut words = part.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            if is_number(word) {
+                numbers = numbers.or_else(|| Numbers::new(word));
                 // Some write the number first. What follows after both is a door or a town.
                 if name.is_empty() {
                     continue;
                 }
                 break;
             }
-            for word in fold(part).split(' ').filter(|w| !w.is_empty()) {
-                // The common ways to abbreviate a street.
+            let key = fold(word);
+            // `Unit 5` and `Flat A` are inside the house.
+            let is_door =
+                matches!(key.as_str(), "unit" | "units" | "flat" | "shop" | "suite" | "level" | "kiosk" | "stand" | "top");
+            if is_door && words.next_if(|next| is_number(next) || next.len() == 1).is_some() {
+                continue;
+            }
+            for word in key.split(' ').filter(|w| !w.is_empty()) {
                 match word {
+                    "floor" => return (String::new(), None),
+                    "the" => {}
                     "st" | "saint" if name.is_empty() => name.push_str("sankt"),
-                    "str" | "st" | "street" => name.push_str("strasse"),
-                    "g" => name.push_str("gasse"),
-                    "pl" => name.push_str("platz"),
                     w if w.ends_with("str") => name.extend([w, "asse"]),
                     w if w.len() > 4 && w.ends_with("pl") => name.extend([w, "atz"]),
-                    w => name.push_str(w),
+                    w => name.push_str(written_out(w)),
                 }
             }
         }
-        (!name.is_empty() || numbers.is_some()).then(|| Self { trigrams: trigrams(&name), name, numbers })
+        (name, numbers)
     }
 
     fn agrees(&self, other: &Self) -> bool {
         let numbers = both(&self.numbers, &other.numbers, Numbers::overlap).unwrap_or(true);
         let same = || !self.name.is_empty() && self.name == other.name;
         numbers && (same() || self.trigrams.similarity(&other.trigrams, 0.7) > 0.0)
+    }
+}
+
+/// The common ways to abbreviate a street.
+fn written_out(word: &str) -> &str {
+    match word {
+        "str" | "st" | "street" => "strasse",
+        "g" => "gasse",
+        "pl" | "place" => "platz",
+        "rd" => "road",
+        "av" | "ave" => "avenue",
+        "ln" => "lane",
+        "dr" => "drive",
+        "ct" => "court",
+        "cl" => "close",
+        "cres" => "crescent",
+        "sq" => "square",
+        "gdns" => "gardens",
+        "grn" => "green",
+        "hl" => "hill",
+        "pde" => "parade",
+        "ter" | "terr" => "terrace",
+        "n" => "north",
+        "e" => "east",
+        "s" => "south",
+        "w" => "west",
+        word => word,
     }
 }
 
@@ -689,11 +757,26 @@ mod tests {
             ("Ringstraße 5 Top 3", "5 Ringstraße, 1010 Wien"),
             ("St.-Example-Platz 1", "Sankt-Example-Pl. 1"),
             ("Ringstraße", "Ringstraße 7"),
+            ("Ringstraße 7, 1010 Wien", "Ringstraße, 7"),
+            ("Center Top 27a, Ringstraße 7", "Ringstr. 7"),
+            ("9 Little Example Street", "Ground Floor, 9 Little Example St"),
+            ("101 Example Lane", "Unit 2, Example Centre, 101 Example Ln, Town"),
+            ("35 New Broadway", "FLAT A, 35 NEW BROADWAY"),
+            ("1st Floor, 87 The Example", "87 Example"),
+            ("High Road", "730-732 High Rd"),
+            ("12 North Row", "12 N Row"),
+            ("4 St John's Place", "4 Saint Johns Pl"),
         ] {
             assert!(agree(a, b), "{a} is {b}");
         }
-        for (a, b) in [("Ringstraße 5", "Ringstraße 13"), ("Ringstraße 5/13", "Ringstraße 13"), ("5 Ringstraße", "5 Seegasse")]
-        {
+        for (a, b) in [
+            ("Ringstraße 5", "Ringstraße 13"),
+            ("Ringstraße 5/13", "Ringstraße 13"),
+            ("5 Ringstraße", "5 Seegasse"),
+            ("5 High Road, Town", "20 High Rd, Town"),
+            ("Unit 5, 1 High Road", "Unit 5, 2 High Road"),
+            ("1010 Wien", "Ringstraße 5, 1010 Wien"),
+        ] {
             assert!(!agree(a, b), "{a} is not {b}");
         }
     }
@@ -783,12 +866,31 @@ mod tests {
         let decision = decide_between(opera("Exampleoper", 30.0, "01 234 5678"), places(""));
         assert_eq!((decision.outcome, decision.id.as_deref()), (Outcome::Same, Some("place-1")));
         assert_eq!(decision.evidence.iter().filter(|e| e.verdict == Outcome::Same).count(), 1);
+        // Another number is no reason to prefer a place without one.
+        let decision = decide_between(
+            opera("Exampleoper", 30.0, "01 234 5678"),
+            vec![opera("Example Opera House", 0.0, ""), opera("Exampleoper", 5.0, "01 999 9999")],
+        );
+        assert_eq!(decision.id.as_deref(), Some("place-1"));
         // The other one has the phone number in its favour.
         let decision = decide_between(opera("Exampleoper", 30.0, "01 234 5678"), places("01 234 5678"));
         assert_eq!(decision.outcome, Outcome::Uncertain);
         // Twice the same: the nearer one.
         let twice = vec![opera("Exampleoper", 0.0, ""), opera("Exampleoper", 5.0, "")];
         assert_eq!(decide_between(opera("Exampleoper", 30.0, ""), twice).id.as_deref(), Some("place-1"));
+    }
+
+    #[test]
+    fn a_place_of_the_same_name_further_away_raises_a_doubt() {
+        let castle = |name, metres, street| Description {
+            website: Some("https://example.com/castle".into()),
+            ..sketch((name, metres, "historic_site", "sight", street, ""))
+        };
+        let friends = || castle("Friends of the Castle Example", 0.0, "");
+        let record = || castle("Castle Example", 27.0, "Castle Hill");
+        assert_eq!(decide_between(record(), vec![friends()]).outcome, Outcome::Same);
+        let decision = decide_between(record(), vec![friends(), castle("Castle Example", 110.0, "Example Street 148")]);
+        assert_eq!((decision.outcome, decision.evidence.len()), (Outcome::Uncertain, 2));
     }
 
     #[test]

@@ -106,7 +106,10 @@ internal sealed class OsmExtract : ISource
         var outlines = ReadOutlines();
 
         using var command = _connection.CreateCommand();
-        command.CommandText = "select kind, id, tags, lat, lon, refs, ref_types from place";
+        command.CommandText = """
+            select kind, id, tags, lat, lon, refs, ref_types, count(*) over (partition by json_extract_string(tags, '$.wikipedia')) = 1
+            from place
+            """;
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -133,7 +136,7 @@ internal sealed class OsmExtract : ISource
                 continue;
             }
 
-            if (tags.ToClaims(position, category, _country, Translate(tags.OpeningHours)) is { } claims)
+            if (tags.ToClaims(position, category, _country, Translate(tags.OpeningHours), reader.GetBoolean(7)) is { } claims)
             {
                 yield return new SourceRecord($"{kind}/{reader.GetInt64(1)}", claims, null);
             }
