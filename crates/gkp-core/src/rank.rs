@@ -69,7 +69,7 @@ const ADDRESS: f64 = 0.9;
 pub const NEARBY: f64 = 1000.0;
 
 /// What a word of a landmark counts less at the end of that walk. The nearest branch is the one that is meant.
-const WALK: f64 = 0.2;
+const WALK: f64 = 0.15;
 
 /// What another name counts, compared with the own one: it may be a former one, or that of the district. Little enough
 /// that the palace still comes before the station of the same name.
@@ -109,7 +109,7 @@ pub fn rank(request: &Request) -> Response {
 fn text_score(request: &Request, candidate: &Candidate) -> f64 {
     // Most queries are one word, and an address never answers them.
     let address = if request.query.iter().any(|q| q.contains(' ')) { address_words(&candidate.address) } else { vec![] };
-    let place = Whereabouts { address, landmarks: landmark_words(&request.landmarks, candidate.position) };
+    let place = Whereabouts { address, landmarks: landmark_words(&request.landmarks, candidate) };
     let own = [fold(&candidate.name), transliterate(&candidate.name)];
     let scores = candidate.keys.iter().map(|key| {
         let score = request.query.iter().map(|q| compare(q, key, &place)).fold(0.0, f64::max);
@@ -131,10 +131,20 @@ fn address_words(address: &str) -> Vec<String> {
     words
 }
 
-/// The words of the landmarks nearby, each with what it counts.
-fn landmark_words(landmarks: &[Landmark], position: Option<Position>) -> Vec<(&str, f64)> {
-    let nearby = landmarks.iter().filter_map(|l| Some((l, distance(position?, l.position)))).filter(|(_, m)| *m <= NEARBY);
-    nearby.flat_map(|(l, metres)| l.key.split(' ').map(move |word| (word, 1.0 - WALK * metres / NEARBY))).collect()
+/// The words of the landmarks, each with what it counts. An address with the whole name counts more than the nearest place:
+/// many a station is called like its street, and then a branch in the street is meant. A part of the name counts nothing,
+/// because `Example Bridge Road` is not at the `Muster Bridge`.
+fn landmark_words<'a>(landmarks: &'a [Landmark], place: &Candidate) -> Vec<(&'a str, f64)> {
+    let written = |text: &str| format!(" {} ", text.split(' ').map(written_out).collect::<Vec<_>>().join(" "));
+    let addresses = [fold(&place.address), transliterate(&place.address)].map(|address| written(&address));
+    let counts = |landmark: &Landmark| {
+        if addresses.iter().any(|address| address.contains(&written(&landmark.key))) {
+            return 1.0;
+        }
+        let metres = place.position.map_or(f64::INFINITY, |position| distance(position, landmark.position));
+        if metres <= NEARBY { ADDRESS - WALK * metres / NEARBY } else { 0.0 }
+    };
+    landmarks.iter().map(|l| (l, counts(l))).flat_map(|(l, counts)| l.key.split(' ').map(move |word| (word, counts))).collect()
 }
 
 /// How well one of the words is the asked one, from 0 to 1.
@@ -172,11 +182,12 @@ struct Whereabouts<'a> {
 }
 
 impl Whereabouts<'_> {
-    /// How well a word of the query is one of them. A landmark counts more, because the query has the whole name of it: an
-    /// address may share one word by chance, such as `Example Bridge Road`.
+    /// How well the place is where the word says.
     fn has(&self, word: &str, last: bool) -> f64 {
-        let landmark = self.landmarks.iter().filter(|(w, _)| *w == word).map(|(_, counts)| *counts).fold(0.0, f64::max);
-        landmark.max(ADDRESS * best(written_out(word), last, self.address.iter().map(String::as_str)))
+        let landmarks = self.landmarks.iter().filter(|(w, _)| *w == word).map(|(_, counts)| *counts);
+        landmarks
+            .reduce(f64::max)
+            .unwrap_or_else(|| ADDRESS * best(written_out(word), last, self.address.iter().map(String::as_str)))
     }
 }
 
@@ -452,6 +463,27 @@ mod tests {
         // The question is about the landmark, and not about everything around it.
         assert_eq!(search("muster tower", &[("muster tower", 51.5)]), ["landmark", "named like it"]);
         assert_eq!(search("muster tower cafe", &[("muster tower", 51.5)])[0], "named like it");
+    }
+
+    #[test]
+    fn a_branch_in_the_street_beats_the_one_next_to_its_station() {
+        let place = |id: &str, address: &str, lat: f64| Candidate {
+            id: id.into(),
+            keys: vec!["example books".into()],
+            address: address.into(),
+            prominence: 0.5,
+            position: Some(Position { lat, lon: 0.0 }),
+            ..Default::default()
+        };
+        let first = |query: &str, key: &str, street: &str| {
+            let candidates = vec![place("station", "9 Side Lane London", 51.5), place("street", street, 51.506)];
+            let landmarks = vec![Landmark { key: key.into(), position: Position { lat: 51.5, lon: 0.0 } }];
+            rank(&Request { query: vec![query.into()], landmarks, candidates, limit: 10 }).items[0].id.clone()
+        };
+        assert_eq!(first("example books muster street", "muster street", "20 Muster St. London"), "street");
+        // One word in common is another street, and so are two that do not belong together.
+        assert_eq!(first("example books muster bridge", "muster bridge", "20 Beispiel Bridge Road London"), "station");
+        assert_eq!(first("example books london bridge", "london bridge", "20 Beispiel Bridge Road London"), "station");
     }
 
     #[test]
