@@ -18,7 +18,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
 
     private IEnumerable<(string Method, string Path, RouteEndpoint Endpoint)> Endpoints() =>
         from endpoint in Platform.Service<IEnumerable<EndpointDataSource>>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{id:guid}", Id).Replace("{documentName}", "v1")
+        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{id:guid}", Id).Replace("{id:long}", "999999999").Replace("{documentName}", "v1")
         where path.StartsWith("/api/", StringComparison.Ordinal) && !path.Contains("**")
         from method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods
         select (method, path, endpoint);
@@ -31,7 +31,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     {
         using var nobody = Platform.Host.CreateClient();
         var endpoints = Endpoints().ToList();
-        Assert.True(endpoints.Count >= 17);
+        Assert.True(endpoints.Count >= 25);
         foreach (var (method, path, endpoint) in endpoints)
         {
             Assert.Null(endpoint.Metadata.GetMetadata<IAllowAnonymous>());
@@ -47,10 +47,13 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         foreach (var (method, path, endpoint) in Endpoints().Where(e => e.Path != "/api/v1/me"))
         {
             await Fails(await stranger.SendAsync(Request(method, path)), HttpStatusCode.Forbidden, "forbidden");
-            var reading = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().All(a => a.Policy == Permissions.Read);
-            foreach (var client in new[] { Reader, publisher })
+            var policy = Assert.Single(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy;
+            foreach (var (client, own) in new[] { (Reader, Permissions.Read), (Editor, Permissions.Edit), (publisher, Permissions.Publish) })
             {
-                Assert.Equal(!reading, (await client.SendAsync(Request(method, path))).StatusCode == HttpStatusCode.Forbidden);
+                var answer = await client.SendAsync(Request(method, path));
+                Assert.True(
+                    (policy == Permissions.Read || policy == own) == (answer.StatusCode != HttpStatusCode.Forbidden),
+                    $"{own} at {method} {path}: {answer.StatusCode}");
             }
         }
     }
