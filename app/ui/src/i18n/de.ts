@@ -79,6 +79,8 @@ export const de = {
     tabs: { overview: 'Überblick', sources: 'Quellen', history: 'Verlauf' },
     curated: 'Redaktionell gepflegt',
     conflict: 'Widerspruch',
+    doubtful: 'Lage zweifelhaft',
+    doubtfulText: 'Dieser Ort liegt vielleicht woanders. Keine Quelle mit Leuten vor Ort bestätigt die Lage. Wer sie kennt, trägt die Position ein.',
     facts: 'Angaben',
     unknown: 'Nicht bekannt: {names}',
     minutes: '{count} Minuten',

@@ -175,6 +175,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
       </div>
       <CoarNotice v-if="answer?.resolution === 'redirected'" variant="info">{{ t('resolution.redirected') }}</CoarNotice>
       <CoarNotice v-if="answer?.resolution === 'withdrawn'" variant="warning">{{ t('resolution.withdrawn') }}</CoarNotice>
+      <CoarNotice v-if="place.positionDoubtful" variant="warning">{{ t('place.doubtfulText') }}</CoarNotice>
 
       <ConflictCard
         v-for="attribute in place.conflicts"

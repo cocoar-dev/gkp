@@ -50,6 +50,8 @@ export interface PlaceSummary {
   category: string;
   features: Feature[];
   position: Position;
+  /** True when the place may well be somewhere else, otherwise missing. */
+  positionDoubtful?: Optional<boolean>;
   address?: Optional<Address>;
   shortDescription?: Optional<LocalizedText>;
   operatingStatus: OperatingStatus;
@@ -86,6 +88,7 @@ export interface PlaceProfile {
   category: string;
   features: Feature[];
   position: Position;
+  positionDoubtful?: Optional<boolean>;
   timeZone?: Optional<string>;
   address?: Optional<Address>;
   website?: Optional<string>;

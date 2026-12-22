@@ -27,8 +27,9 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
       <span v-if="about" class="about">{{ about }}</span>
       <span v-if="place.features.length" class="about">{{ place.features.map(featureText).join(' · ') }}</span>
       <span class="details">{{ details }}</span>
-      <span v-if="closed || place.conflicts.length" class="row states">
+      <span v-if="closed || place.positionDoubtful || place.conflicts.length" class="row states">
         <StatusText v-if="closed">{{ t(`operating.${place.operatingStatus}`) }}</StatusText>
+        <StatusText v-if="place.positionDoubtful" tone="warning">{{ t('place.doubtful') }}</StatusText>
         <StatusText v-if="place.conflicts.length" tone="warning">{{ t('place.conflict') }}</StatusText>
       </span>
       <slot />

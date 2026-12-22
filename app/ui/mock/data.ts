@@ -87,7 +87,7 @@ const barHours: Schedule = {
   ],
 };
 
-type Row = [name: string, category: string, lat: number, lon: number, street: string, extra?: Record<string, JsonValue>];
+type Row = [name: string, category: string, lat: number, lon: number, street: string | null, extra?: Record<string, JsonValue>];
 
 const rows: Row[] = [
   ['Museum am Lindenplatz', 'museum', 48.2052, 16.3601, 'Lindenplatz 1', { opening_hours: museumHours as JsonValue, website: 'https://museum-lindenplatz.example/', phone: '+43 1 5550101', visit_minutes: 120, description: 'Paintings and drawings from five centuries in a former granary.' }],
@@ -113,7 +113,8 @@ const rows: Row[] = [
   ['Schlossgarten Belaria', 'park', 48.1908, 16.3786, 'Belariastraße 30', { opening_hours: daily('07:00', '17:30') as JsonValue }],
   ['Imbiss Zwiebelring', 'fast_food', 48.2172, 16.3757, 'Ringweg 11', {}],
   ['Konzerthaus Harmonie', 'music_venue', 48.1999, 16.3758, 'Harmonieplatz 1', {}],
-  ['Spielplatz Drachennest', 'playground', 48.2186, 16.3489, 'Drachenweg', {}],
+  // Nothing but a name is known, so its position is doubtful.
+  ['Spielplatz Drachennest', 'playground', 48.2186, 16.3489, null, {}],
 ];
 
 function place(n: number, records: RecordInfo[]): MockPlace {
@@ -141,7 +142,7 @@ function place(n: number, records: RecordInfo[]): MockPlace {
 
 export const places: MockPlace[] = rows.map(([name, category, lat, lon, street, extra], i) =>
   place(i + 1, [
-    record('overture', { name, category, position: { lat, lon }, address: { street, postcode: '1000', locality: 'Musterstadt', country: 'AT' }, operating_status: 'operational', ...extra }, uuid(i + 1)),
+    record('overture', { name, category, position: { lat, lon }, address: { ...(street && { street }), postcode: '1000', locality: 'Musterstadt', country: 'AT' }, operating_status: 'operational', ...extra }, uuid(i + 1)),
   ]),
 );
 

@@ -28,7 +28,7 @@ public sealed class EngineTests
     [Fact]
     public void Resolves_an_entry_against_a_record()
     {
-        var policy = new SourcePolicy(["sample"], new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<string, double>());
+        var policy = new SourcePolicy(["sample"], new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<string, double>(), []);
         var entry = new EntryClaim("e", "name", Json("\"Right\""), false, null, new Dictionary<string, IReadOnlyList<JsonElement>>(), 0);
         var record = new RecordClaims("r", "sample", new Dictionary<string, JsonElement> { ["name"] = Json("\"Wrong\"") }, 0.5, 0);
         var request = new ResolveRequest(EngineTime.Format(DateTimeOffset.UnixEpoch), policy, [new("p", [entry], [record])]);

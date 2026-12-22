@@ -34,6 +34,15 @@ public sealed class OvertureTests
         Assert.Equal([new("AllThePlaces", "CC0-1.0"), new("meta", "CDLA-Permissive-2.0")], claims.SourceDatasets);
     }
 
+    [Theory]
+    [InlineData("\"Musterstadt, Gb\"", null)]
+    [InlineData("MUSTERSTADT, UK", null)]
+    [InlineData("-", null)]
+    [InlineData("Musterstadt 5", "Musterstadt 5")]
+    [InlineData("Neue Straße, Musterstadt", "Neue Straße, Musterstadt")]
+    public void A_town_is_no_street(string street, string? expected) =>
+        Assert.Equal(new Address(expected, "MU1 2ST", "Musterstadt", null, "GB"), Cleaning.Address(street, "MU1 2ST", "Musterstadt", null, "gb"));
+
     [Fact]
     public void What_a_place_does_not_say_stays_unknown()
     {

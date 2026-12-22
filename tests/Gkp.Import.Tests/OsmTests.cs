@@ -68,6 +68,7 @@ public sealed class OsmTests
     [InlineData(""" "amenity": "restaurant", "historic": "building" """, "amenity amenity=restaurant")]
     [InlineData(""" "shop": "car;books" """, "shop shop=books")]
     [InlineData(""" "railway": "station", "public_transport": "station" """, "railway railway=station")]
+    [InlineData(""" "aeroway": "terminal", "building": "yes" """, "aeroway aeroway=terminal")]
     // What kind of memorial it is decides.
     [InlineData(""" "historic": "memorial" """, "historic historic=memorial")]
     [InlineData(""" "historic": "memorial", "memorial": "statue" """, "historic historic=memorial memorial=statue")]

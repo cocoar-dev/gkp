@@ -25,9 +25,19 @@ internal static partial class Cleaning
     internal static Address? Address(string? street, string? postcode, string? locality, string? region, string? country)
     {
         var code = Clean(country) is { Length: 2 } letters ? letters.ToUpperInvariant() : null;
-        var address = new Address(Clean(street), Clean(postcode), Clean(locality), Clean(region), code);
+        var town = Clean(locality);
+        var address = new Address(Street(Clean(street), town, code), Clean(postcode), town, Clean(region), code);
         return address == new Address(null, null, null, null, null) ? null : address;
     }
+
+    /// <summary>Null for a street that only says the town and the country once more: <c>"Musterstadt, At"</c>.</summary>
+    private static string? Street(string? street, string? locality, string? country)
+    {
+        var known = Words(locality).Append(country).Append(country == "GB" ? "UK" : null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Words(street).All(known.Contains) ? null : street;
+    }
+
+    private static IEnumerable<string> Words(string? text) => Word().Matches(text ?? "").Select(word => word.Value);
 
     internal static string? Website(IEnumerable<string?>? values) => First(values, IsWebAddress);
 
@@ -40,6 +50,9 @@ internal static partial class Cleaning
 
     private static bool IsWebAddress(string text) =>
         Uri.TryCreate(text, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Word();
 
     // Control characters too: PostgreSQL refuses \0 in JSON.
     [GeneratedRegex(@"[\s\p{Cc}]+")]

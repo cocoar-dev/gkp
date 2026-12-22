@@ -32,6 +32,9 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     /// <summary>Candidates of a kind that the text asks for somewhere: the best known, the nearest, and those with the address.</summary>
     private const int MaxOfKind = 100;
 
+    /// <summary>The order of a place <c>p</c> when nothing else decides. The engine puts doubtful places last as well.</summary>
+    private const string BestKnown = "p.position_doubt is not null, p.prominence desc, p.id";
+
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
 
@@ -96,7 +99,8 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
                 [.. candidates.Values.Select(c => new RankCandidate(
                     c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named,
-                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Place)).Select(k => k.Index)], c.Prominence, c.Place.Metres))],
+                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Place)).Select(k => k.Index)], c.Prominence, c.Place.Metres,
+                    c.Place.PositionDoubtful == true))],
                 MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
@@ -120,7 +124,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         await using var command = snapshot.Connection.Command("");
         string[] conditions =
         [
-            "p.merged_into is null", "not p.withdrawn", .. Area(command, question, byText: true),
+            "p.merged_into is null", "not p.withdrawn", "p.position_doubt is null", .. Area(command, question, byText: true),
             "p.search_keys @> array[n.name]", $"p.category <> all({command.Parameter(reference.Tenants.ToArray())})",
             $"(p.prominence >= {command.Parameter(rule.Prominence)} or p.category = any({command.Parameter(reference.Areas.ToArray())}))",
         ];
@@ -175,8 +179,8 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             // Both the nearest and the most prominent places can end up in front.
             var limit = point is null ? MaxCandidates : MaxCandidates / 2;
             command.CommandText = point is null
-                ? Select("p.prominence desc, p.id", limit)
-                : $"{Select($"p.position <-> {point}", limit)} union all {Select("p.prominence desc, p.id", limit)}";
+                ? Select(BestKnown, limit)
+                : $"{Select($"p.position <-> {point}", limit)} union all {Select(BestKnown, limit)}";
         }
         else
         {
@@ -185,7 +189,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
             var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({command.Parameter(n.Text)}, p.search_text)"));
             var isNamed = named.IsKnown ? IsOfKind(command, named) : "false";
-            var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
+            var tie = point is null ? BestKnown : $"p.position <-> {point}, p.id";
             List<string> selects = [Select($"""
                 p.search_keys && {command.Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
                 """, MaxCandidates, $"({string.Join(" or ", named.IsKnown ? matches.Append(isNamed) : matches)})")];
@@ -224,7 +228,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 {
                     var metres = command.Parameter(where.Metres);
                     var ofKindNear = $"({string.Join(" or ", around.Select(p => $"st_dwithin(p.position, {p}, {metres})"))}) and {isOfKind}";
-                    selects.Add(Select("p.prominence desc, p.id", MaxOfKind, ofKindNear, answers: true));
+                    selects.Add(Select(BestKnown, MaxOfKind, ofKindNear, answers: true));
                     // In a whole city nobody asks for what is next to its middle.
                     if (where.Address is not null)
                     {

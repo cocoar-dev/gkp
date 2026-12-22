@@ -32,6 +32,12 @@ public sealed record PlaceSummary
     public required string Category { get; init; }
     public IReadOnlyList<Feature> Features { get; init; } = [];
     public required Position Position { get; init; }
+
+    /// <summary>
+    /// True when the place may well be somewhere else, otherwise missing: its address contradicts the position, or no source with
+    /// people on site knows it and nothing else speaks for it. Such a position does not belong on a map or into a route.
+    /// </summary>
+    public bool? PositionDoubtful { get; init; }
     public Address? Address { get; init; }
 
     /// <summary>What it is, in a few words.</summary>
@@ -97,6 +103,9 @@ public sealed record PlaceProfile
     public required string Category { get; init; }
     public IReadOnlyList<Feature> Features { get; init; } = [];
     public required Position Position { get; init; }
+
+    /// <summary>As <see cref="PlaceSummary.PositionDoubtful"/>.</summary>
+    public bool? PositionDoubtful { get; init; }
     public string? TimeZone { get; init; }
     public Address? Address { get; init; }
     public string? Website { get; init; }

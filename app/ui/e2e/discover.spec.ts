@@ -37,6 +37,15 @@ test('Enter asks for a text wherever it is, as waiting does, and the map goes to
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number)).toBeGreaterThan(12);
 });
 
+test('a place that may be somewhere else comes last and says so', async ({ page }) => {
+  await page.goto('/?area=16.29,48.17,16.40,48.23');
+  const last = page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('link').last();
+  await expect(last).toContainText('Spielplatz Drachennest');
+  await expect(last).toContainText('Lage zweifelhaft');
+  await last.click();
+  await expect(page.getByText('Dieser Ort liegt vielleicht woanders.')).toBeVisible();
+});
+
 test('the map shows the surroundings of a place opened by its address, and stays for one chosen in the results', async ({ page }) => {
   const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number | undefined);
   await page.goto('/places/00000000-0000-4000-8000-000000000001');

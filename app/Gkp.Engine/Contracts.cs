@@ -67,8 +67,10 @@ public sealed record Judgement(MatchOutcome Outcome, MatchEvidence Evidence);
 public sealed record ResolveRequest(string Now, SourcePolicy Policy, IReadOnlyList<PlaceClaims> Items);
 
 /// <param name="Weights">How likely a traveller looks for a place of a category, from 0 to 1.</param>
+/// <param name="Surveyed">Sources whose people look at the place, so that a place they have is where they say.</param>
 public sealed record SourcePolicy(
-    IReadOnlyList<string> Default, IReadOnlyDictionary<string, IReadOnlyList<string>> Attributes, IReadOnlyDictionary<string, double> Weights);
+    IReadOnlyList<string> Default, IReadOnlyDictionary<string, IReadOnlyList<string>> Attributes, IReadOnlyDictionary<string, double> Weights,
+    IReadOnlyList<string> Surveyed);
 
 public sealed record PlaceClaims(string Id, IReadOnlyList<EntryClaim> Entries, IReadOnlyList<RecordClaims> Records);
 
@@ -89,7 +91,38 @@ public sealed record RecordClaims(
     int Articles = 0);
 
 /// <param name="Prominence">How likely a traveller looks for this very place, from 0 to 1.</param>
-public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence);
+/// <param name="Confirmed">Somebody who knows says where it is. Otherwise its position may be doubtful, see <see cref="DoubtRequest"/>.</param>
+public sealed record ResolvedPlace(string Id, IReadOnlyDictionary<string, ResolvedFact> Facts, double Prominence, bool Confirmed);
+
+/// <summary>A place whose position nobody confirmed.</summary>
+/// <param name="Group">The broad kind. Null when nobody knows it.</param>
+/// <param name="Described">More is known than what the place is called, what it is and where.</param>
+/// <param name="Namesakes">The confirmed places with the same name, see <see cref="CatalogEngine.Called"/>.</param>
+public sealed record DoubtRequest(
+    GeoPosition Position, string? Group, bool Spacious, string? Street, bool Described, PostcodeArea? Postcode, IReadOnlyList<DoubtNamesake> Namesakes);
+
+/// <summary>Where the places with a postcode are.</summary>
+/// <param name="Lat">Of the middle, as the longitude.</param>
+/// <param name="Metres">Half of the places are closer to the middle than this.</param>
+public sealed record PostcodeArea(double Lat, double Lon, double Metres, int Places);
+
+public sealed record DoubtNamesake(double Lat, double Lon, string? Group, bool Spacious);
+
+/// <summary>Why a position may well be wrong.</summary>
+public enum PositionDoubt
+{
+    /// <summary>The address is somewhere else.</summary>
+    Address,
+
+    /// <summary>Nothing but the name is known.</summary>
+    OnlyName,
+
+    /// <summary>The place of this name is somewhere else, and nothing says that this is another one.</summary>
+    Namesake,
+}
+
+/// <param name="Towns">Those the place may be in.</param>
+public sealed record CalledRequest(IReadOnlyList<string> Names, IReadOnlyList<string> Towns);
 
 public enum FactState
 {
@@ -156,8 +189,10 @@ public sealed record Landmark(string Key, double Lat, double Lon);
 /// <param name="Address">Street, postcode and town, as the place has them.</param>
 /// <param name="Named">The query is the name of its category.</param>
 /// <param name="Kinds">Which of the kinds of the request it is, by their position there.</param>
+/// <param name="Doubtful">It may well be somewhere else, so it comes after all others.</param>
 public sealed record RankCandidate(
-    string Id, IReadOnlyList<string> Keys, string Name, string Address, GeoPosition Position, bool Named, IReadOnlyList<int> Kinds, double Prominence, double? Metres);
+    string Id, IReadOnlyList<string> Keys, string Name, string Address, GeoPosition Position, bool Named, IReadOnlyList<int> Kinds, double Prominence, double? Metres,
+    bool Doubtful);
 
 public sealed record RankedCandidate(string Id, double Score);
 

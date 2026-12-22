@@ -25,7 +25,10 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     /// position and its local name better. Overture has more places and says which ones closed.
     /// </summary>
     private readonly SourcePolicy _policy = new(
-        ["osm", "overture", "wikidata"], new Dictionary<string, IReadOnlyList<string>>(), reference.Categories.ToDictionary(c => c.Key, c => c.Weight));
+        ["osm", "overture", "wikidata"], new Dictionary<string, IReadOnlyList<string>>(), reference.Categories.ToDictionary(c => c.Key, c => c.Weight),
+        ["osm", "wikidata"]);
+
+    private readonly PositionDoubts _doubts = new(engine, reference);
 
     // The place itself has rank 0, the places merged into it have rank 1. The lateral joins look up every place in an
     // index. In the middle of an import nobody has counted the new rows yet, and the planner would sort whole tables.
@@ -54,17 +57,19 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     private const string Publish = """
         with changed as (
           insert into catalog.place as p (id, created_revision, revision, name, category, position, operating_status,
-            facts, conflicts, curated, prominence, search_keys, search_text)
+            facts, conflicts, curated, prominence, search_keys, search_text, confirmed, core_names)
           select id, $1, $1, name, category, st_setsrid(st_makepoint(lon, lat), 4326)::geography, operating_status,
-            facts, conflicts, curated, prominence, search_keys, array_to_string(search_keys, ' ')
+            facts, conflicts, curated, prominence, search_keys, array_to_string(search_keys, ' '), confirmed, core_names
           from resolved
           on conflict (id) do update set
             revision = case when p.facts is distinct from excluded.facts then excluded.revision else p.revision end,
             name = excluded.name, category = excluded.category, position = excluded.position,
             operating_status = excluded.operating_status, facts = excluded.facts, conflicts = excluded.conflicts,
             curated = excluded.curated, prominence = excluded.prominence,
-            search_keys = excluded.search_keys, search_text = excluded.search_text
-          where (p.facts, p.prominence, p.search_keys) is distinct from (excluded.facts, excluded.prominence, excluded.search_keys)
+            search_keys = excluded.search_keys, search_text = excluded.search_text,
+            confirmed = excluded.confirmed, core_names = excluded.core_names
+          where (p.facts, p.prominence, p.search_keys, p.confirmed, p.core_names)
+            is distinct from (excluded.facts, excluded.prominence, excluded.search_keys, excluded.confirmed, excluded.core_names)
           returning p.revision)
         select count(*)::int from changed where revision = $1
         """;
@@ -77,7 +82,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             create temporary table if not exists resolved (
               id uuid not null, name text not null, category text not null, lat float8 not null, lon float8 not null,
               operating_status text not null, facts jsonb not null, conflicts text[] not null, curated boolean not null,
-              prominence real not null, search_keys text[] not null
+              prominence real not null, search_keys text[] not null, confirmed boolean not null, core_names text[] not null
             ) on commit drop
             """, change.CancellationToken);
 
@@ -95,6 +100,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             await connection.Execute("truncate resolved", change.CancellationToken);
         }
 
+        await _doubts.Judge(change, [.. places.Union(targets)]);
         return changed;
     }
 
@@ -137,7 +143,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     {
         var rows = new List<PlaceRow>(resolved.Count);
         var names = new List<IReadOnlyList<string>>(resolved.Count);
-        foreach (var (place, (_, facts, prominence)) in claims.Zip(resolved))
+        foreach (var (place, (_, facts, prominence, confirmed)) in claims.Zip(resolved))
         {
             RequireLasting(place, facts);
             var name = facts[Attributes.Name].Value.GetString()!;
@@ -150,7 +156,9 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
                 status, JsonSerializer.Serialize(facts, CatalogEngine.Json),
                 [.. facts.Where(f => f.Value.State == Gkp.Engine.FactState.Conflicting).Select(f => f.Key).Order(StringComparer.Ordinal)],
                 facts.Values.Any(f => f.Origin.Entry is not null),
-                (float)prominence));
+                (float)prominence,
+                confirmed,
+                Part(facts, "locality")));
             names.Add([name, .. Said(facts, Attributes.Aliases).SelectMany(a => a.EnumerateArray()).Concat(Said(facts, Attributes.Name)).Select(n => n.GetString()!)]);
         }
 
@@ -159,8 +167,19 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             row.SearchKeys = [.. keys];
         }
 
+        var compared = rows.Zip(names, resolved).Where(r => _doubts.ComparesNames(r.First.Category, r.First.Confirmed, Part(r.Third.Facts, "street") is not null)).ToList();
+        foreach (var (row, called) in compared.Zip(engine.Called([.. compared.Select(r => new CalledRequest(r.Second, r.First.Locality is { } town ? [town] : []))]),
+            (r, called) => (r.First, called)))
+        {
+            row.CoreNames = [.. called];
+        }
+
         return rows;
     }
+
+    /// <summary>A part of the address, or null.</summary>
+    private static string? Part(IReadOnlyDictionary<string, ResolvedFact> facts, string part) =>
+        facts.TryGetValue(Attributes.Address, out var address) && address.Value.TryGetProperty(part, out var text) ? text.GetString() : null;
 
     /// <summary>The published value and those that differ from it: whoever knows a place by the name another source has finds it too.</summary>
     private static IEnumerable<JsonElement> Said(IReadOnlyDictionary<string, ResolvedFact> facts, string attribute) =>
@@ -190,7 +209,7 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
     private static async Task Copy(NpgsqlConnection connection, List<PlaceRow> rows, CancellationToken cancellationToken)
     {
         await using var writer = await connection.BeginBinaryImportAsync("""
-            copy resolved (id, name, category, lat, lon, operating_status, facts, conflicts, curated, prominence, search_keys)
+            copy resolved (id, name, category, lat, lon, operating_status, facts, conflicts, curated, prominence, search_keys, confirmed, core_names)
             from stdin (format binary)
             """, cancellationToken);
         foreach (var row in rows)
@@ -207,6 +226,8 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
             await writer.WriteAsync(row.Curated, NpgsqlDbType.Boolean, cancellationToken);
             await writer.WriteAsync(row.Prominence, NpgsqlDbType.Real, cancellationToken);
             await writer.WriteAsync(row.SearchKeys, NpgsqlDbType.Array | NpgsqlDbType.Text, cancellationToken);
+            await writer.WriteAsync(row.Confirmed, NpgsqlDbType.Boolean, cancellationToken);
+            await writer.WriteAsync(row.CoreNames, NpgsqlDbType.Array | NpgsqlDbType.Text, cancellationToken);
         }
 
         await writer.CompleteAsync(cancellationToken);
@@ -214,8 +235,10 @@ public sealed class PlaceResolver(CatalogEngine engine, Reference reference)
 
     private sealed record PlaceRow(
         Guid Id, string Name, string Category, double Lat, double Lon, string OperatingStatus,
-        string Facts, string[] Conflicts, bool Curated, float Prominence)
+        string Facts, string[] Conflicts, bool Curated, float Prominence, bool Confirmed, string? Locality)
     {
         public string[] SearchKeys { get; set; } = [];
+
+        public string[] CoreNames { get; set; } = [];
     }
 }

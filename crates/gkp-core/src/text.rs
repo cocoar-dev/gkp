@@ -16,15 +16,19 @@ pub struct Keys {
 }
 
 pub fn keys(request: &KeysRequest) -> Keys {
+    Keys { keys: keys_of(&request.texts) }
+}
+
+pub fn keys_of(texts: &[String]) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
-    for text in &request.texts {
+    for text in texts {
         for key in [fold(text), transliterate(text)] {
             if !key.is_empty() && !keys.contains(&key) {
                 keys.push(key);
             }
         }
     }
-    Keys { keys }
+    keys
 }
 
 /// Lower case without accents and punctuation: `Café Schönbrunn` gives `cafe schonbrunn`.
@@ -88,25 +92,12 @@ fn letter(c: char) -> Option<&'static str> {
     })
 }
 
+/// Words that only connect others.
+const CONNECTING: &[&str] =
+    &["the", "der", "die", "das", "am", "an", "im", "in", "bei", "beim", "zum", "zur", "at", "of", "and", "und", "by"];
+
 /// Words that say what or where a place is, not which one.
 const GENERIC: &[&str] = &[
-    "the",
-    "der",
-    "die",
-    "das",
-    "am",
-    "an",
-    "im",
-    "in",
-    "bei",
-    "beim",
-    "zum",
-    "zur",
-    "at",
-    "of",
-    "and",
-    "und",
-    "by",
     "restaurant",
     "ristorante",
     "cafe",
@@ -143,9 +134,14 @@ pub const CITY: f64 = 0.1;
 pub fn word_weight(word: &str) -> f64 {
     match word {
         "wien" | "wiener" | "vienna" | "viennese" | "london" => CITY,
-        w if GENERIC.contains(&w) => 0.3,
+        w if GENERIC.contains(&w) || connects(w) => 0.3,
         _ => 1.0,
     }
+}
+
+/// Whether something has to follow a folded word: `Museum of`.
+pub fn connects(word: &str) -> bool {
+    CONNECTING.contains(&word)
 }
 
 /// The common ways to abbreviate a street.
