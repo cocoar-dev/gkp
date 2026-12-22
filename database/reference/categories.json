@@ -1,15 +1,15 @@
 {
   "groups": [
-    { "key": "sight", "en": "Sights", "de": "Sehenswürdigkeiten", "emoji": "🏛️", "color": "#a855f7" },
-    { "key": "nature", "en": "Nature", "de": "Natur", "emoji": "🌳", "color": "#16a34a" },
-    { "key": "entertainment", "en": "Entertainment", "de": "Unterhaltung", "emoji": "🎭", "color": "#db2777" },
-    { "key": "food", "en": "Food and drink", "de": "Essen und Trinken", "emoji": "🍽️", "color": "#ea580c" },
-    { "key": "lodging", "en": "Lodging", "de": "Unterkunft", "emoji": "🛏️", "color": "#2563eb" },
-    { "key": "shopping", "en": "Shopping", "de": "Einkaufen", "emoji": "🛍️", "color": "#ca8a04" },
-    { "key": "transport", "en": "Transport", "de": "Verkehr", "emoji": "🚉", "color": "#0891b2" },
-    { "key": "sport", "en": "Sports and wellness", "de": "Sport und Wellness", "emoji": "🏊", "color": "#0d9488" },
-    { "key": "service", "en": "Useful on the way", "de": "Nützliches unterwegs", "emoji": "ℹ️", "color": "#64748b" },
-    { "key": "other", "en": "Other", "de": "Sonstiges", "emoji": "📍", "color": "#94a3b8" }
+    { "key": "sight", "en": "Sights", "de": "Sehenswürdigkeiten", "emoji": "🏛️", "color": "#8b623d" },
+    { "key": "nature", "en": "Nature", "de": "Natur", "emoji": "🌳", "color": "#4d884f" },
+    { "key": "entertainment", "en": "Entertainment", "de": "Unterhaltung", "emoji": "🎭", "color": "#7a69b8" },
+    { "key": "food", "en": "Food and drink", "de": "Essen und Trinken", "emoji": "🍽️", "color": "#c5643c" },
+    { "key": "lodging", "en": "Lodging", "de": "Unterkunft", "emoji": "🛏️", "color": "#437ab6" },
+    { "key": "shopping", "en": "Shopping", "de": "Einkaufen", "emoji": "🛍️", "color": "#a38122" },
+    { "key": "transport", "en": "Transport", "de": "Verkehr", "emoji": "🚉", "color": "#49798c" },
+    { "key": "sport", "en": "Sports and wellness", "de": "Sport und Wellness", "emoji": "🏊", "color": "#319287" },
+    { "key": "service", "en": "Useful on the way", "de": "Nützliches unterwegs", "emoji": "ℹ️", "color": "#606c65" },
+    { "key": "other", "en": "Other", "de": "Sonstiges", "emoji": "📍", "color": "#7f8983" }
   ],
   "categories": [
     { "key": "attraction", "group": "sight", "weight": 0.9, "en": "Attraction", "de": "Attraktion" },

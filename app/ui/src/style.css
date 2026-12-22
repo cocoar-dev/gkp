@@ -1,9 +1,18 @@
-/* The look is the preset in coar-theme--calm-workspace.css. Here is what a theme leaves to the app. */
+/* The look is the theme in coar-theme--gkp.css. Here is what a theme leaves to the app. */
 html {
   /* The width of a toast is fixed in the library and wider than a phone. */
   --coar-toast-width: min(380px, calc(100vw - 48px));
   /* The list of categories is long and scrolls by itself. */
   --coar-popover-max-height: min(520px, 60dvh);
+
+  /* Neutral colours that the Theme Editor does not offer. Without these they keep the blue of the preset. */
+  --coar-background-neutral-quaternary: light-dark(#d3dcd2, #2f3a34);
+  --coar-background-neutral-active: var(--coar-background-neutral-quaternary);
+  --coar-background-neutral-disabled: light-dark(#e6ebe5, #1f2723);
+  --coar-text-placeholder: var(--coar-text-neutral-tertiary);
+  --coar-border-neutral-primary: var(--coar-text-neutral-secondary);
+  --coar-border-neutral-quaternary: light-dark(#e6ebe5, #222b26);
+  --coar-border-input-hover: var(--coar-border-neutral-secondary);
 }
 
 *,
@@ -80,6 +89,16 @@ summary {
   gap: var(--coar-spacing-s);
 }
 
+/* A choice looks like the current page in the navigation. The full accent stays with the main action. */
+.coar-segmented-control {
+  --coar-background-accent-primary: var(--coar-background-accent-tertiary);
+  --coar-text-on-accent: var(--coar-text-accent-primary);
+}
+
+.coar-segmented-control [aria-pressed='true'] {
+  box-shadow: inset 0 -2px currentColor;
+}
+
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -143,7 +162,12 @@ summary {
   white-space: nowrap;
 }
 
-/* The street map has no dark version. */
+/* The street map stays behind the places: less colourful, and the surface under it shines through. */
+.leaflet-tile-pane {
+  filter: saturate(0.5) opacity(0.68);
+}
+
+/* It has no dark version. */
 .dark-mode .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.85) saturate(0.6);
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) saturate(0.45) opacity(0.62);
 }

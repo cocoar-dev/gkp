@@ -63,7 +63,7 @@ function symbol(place: MapPlace): HTMLElement {
   element.classList.toggle('is-selected', place.id === props.selected);
   element.classList.toggle('is-highlighted', place.id === props.highlighted);
   element.classList.toggle('is-faded', !!place.faded);
-  element.style.setProperty('--group', group?.color ?? '#64748b');
+  if (group) element.style.setProperty('--group', group.color);
   element.textContent = place.label ?? category?.emoji ?? '📍';
   return element;
 }
@@ -203,7 +203,7 @@ defineExpose({
 
 .box {
   height: 100%;
-  background: var(--coar-background-neutral-tertiary);
+  background: var(--coar-background-neutral-secondary);
   font: inherit;
 }
 
@@ -231,10 +231,10 @@ defineExpose({
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 2px solid var(--group);
+  border: 2px solid var(--group, var(--coar-text-neutral-secondary));
   border-radius: 50%;
   background: var(--coar-background-neutral-primary);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
   color: var(--coar-text-neutral-primary);
   font: 600 15px/1 var(--coar-font-family-body);
 }
@@ -247,10 +247,12 @@ defineExpose({
   transform: scale(1.2);
 }
 
+/* A circle drawn around the place, in the one colour that neither a map nor a category has. */
 .map :deep(.gkp-marker.is-selected) {
-  transform: scale(1.35);
-  background: var(--group);
-  outline: 3px solid var(--coar-background-neutral-primary);
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px var(--coar-background-neutral-primary);
+  outline: 4px solid var(--coar-background-accent-primary);
+  outline-offset: 4px;
   opacity: 1;
 }
 
@@ -258,7 +260,7 @@ defineExpose({
   display: block;
   width: 28px;
   height: 28px;
-  border: 3px solid #fff;
+  border: 3px solid var(--coar-background-neutral-primary);
   border-radius: 50% 50% 50% 0;
   background: var(--coar-background-accent-primary);
   box-shadow: 0 1px 5px rgb(0 0 0 / 45%);
