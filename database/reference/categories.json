@@ -63,5 +63,18 @@
     { "key": "education", "group": "other", "weight": 0.1, "spacious": true, "en": "Education", "de": "Bildung", "emoji": "🎓" },
     { "key": "business", "group": "other", "weight": 0.0, "en": "Business or service", "de": "Firma oder Dienstleistung", "emoji": "💼" },
     { "key": "other", "group": "other", "weight": 0.1, "en": "Other", "de": "Sonstiges" }
+  ],
+  "features": [
+    {
+      "key": "speakeasy", "en": "Speakeasy", "de": "Speakeasy",
+      "also": [
+        "speakeasies", "speakeasys", "speakeasy bar", "speakeasy bars", "speak easy", "speak easy bar", "speak easy bars",
+        "hidden bar", "hidden bars", "secret bar", "secret bars", "versteckte Bar", "versteckte Bars", "geheime Bar", "geheime Bars"
+      ]
+    },
+    {
+      "key": "themed", "en": "Themed bar", "de": "Themenbar",
+      "also": ["themed bars", "theme bar", "theme bars", "themed", "Themenbars", "Themen Bar", "Themen Bars", "Themenlokal", "Themenlokale"]
+    }
   ]
 }

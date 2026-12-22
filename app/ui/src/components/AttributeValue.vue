@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Address, Image, Interval, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
+import type { Address, Feature, Image, Interval, JsonValue, LocalizedText, OperatingStatus, Position, Schedule } from '../api/contracts';
 import { addressLine, positionText, webLink } from '../domain/attributes';
 import { type WeekPlan, isKnown, toPlan, weekLines } from '../domain/schedule';
 import { useText } from '../i18n';
 import ImageCredit from './ImageCredit.vue';
 import { useCategoryName } from './category-name';
+import { useFeatureText } from './feature-text';
 
 /** The value of any attribute as a person reads it. */
 const props = defineProps<{ attribute: string; value: JsonValue | undefined }>();
 
 const { t, language, counted, day, weekday, monthDay } = useText();
 const categoryName = useCategoryName();
+const featureText = useFeatureText();
 
 const link = computed(() => (props.attribute === 'website' ? webLink(props.value) : null));
 const schedule = computed(() => (props.attribute === 'opening_hours' ? toPlan(props.value as unknown as Schedule) : null));
@@ -28,6 +30,8 @@ const text = computed(() => {
   switch (attribute) {
     case 'category':
       return categoryName(String(value));
+    case 'features':
+      return (value as unknown as Feature[]).map(featureText).join('\n');
     case 'position':
       return positionText(value as unknown as Position);
     case 'address':

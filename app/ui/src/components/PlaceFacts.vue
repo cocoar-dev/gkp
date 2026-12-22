@@ -12,7 +12,9 @@ defineEmits<{ fix: [attribute: string, alternative: FactAlternative] }>();
 
 const { t, named } = useText();
 const known = computed(() => inOrder(Object.keys(props.place.facts)));
-const unknown = computed(() => ATTRIBUTES.filter((a) => a !== 'aliases' && !(a in props.place.facts)).map((a) => t(`attribute.${a}`)));
+/** Most places have no other name and no feature, and nobody misses them. */
+const RARE = ['aliases', 'features'];
+const unknown = computed(() => ATTRIBUTES.filter((a) => !RARE.includes(a) && !(a in props.place.facts)).map((a) => t(`attribute.${a}`)));
 </script>
 
 <template>

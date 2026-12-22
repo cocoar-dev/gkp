@@ -8,6 +8,8 @@ export interface PlaceForm {
   /** One per line. */
   aliases: string;
   category: string | null;
+  /** The chosen ones, with what is to say about each of them. */
+  features: ({ key: string } & Record<keyof LocalizedText, string>)[];
   operating_status: OperatingStatus;
   position: { lat: number | null; lon: number | null };
   address: Record<keyof Address, string>;
@@ -35,6 +37,7 @@ export function toForm(place?: PlaceProfile | null): PlaceForm {
     name: place?.name ?? '',
     aliases: (place?.aliases ?? []).join('\n'),
     category: place?.category ?? null,
+    features: (place?.features ?? []).map(({ key, note }) => ({ key, de: note?.de ?? '', en: note?.en ?? '' })),
     operating_status: place?.operatingStatus ?? 'unknown',
     position: { lat: place?.position.lat ?? null, lon: place?.position.lon ?? null },
     address: {
@@ -73,6 +76,11 @@ export function valueOf(form: PlaceForm, attribute: Attribute): JsonValue {
     case 'aliases': {
       const names = form.aliases.split('\n').map((name) => name.trim()).filter(Boolean);
       return names.length ? names : null;
+    }
+    case 'features': {
+      const features = form.features.map(({ key, de, en }) => ({ key, note: filled({ de, en }) }));
+      // Whoever takes one back and chooses it again has changed nothing.
+      return features.length ? features.sort((a, b) => a.key.localeCompare(b.key)) : null;
     }
     case 'position': {
       const { lat, lon } = form.position;

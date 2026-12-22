@@ -35,6 +35,7 @@ export async function search(state: SearchState, center: { lat: number; lon: num
       {
         q: state.q.trim(),
         category: state.categories.join(','),
+        feature: state.features.join(','),
         bbox: state.area?.join(','),
         ...(state.area ? {} : center),
         includeClosed: state.includeClosed,

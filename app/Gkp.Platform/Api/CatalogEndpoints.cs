@@ -29,14 +29,14 @@ internal static class CatalogEndpoints
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read);
 
         read.MapGet("/reference", (Reference reference, CatalogReader catalog, CancellationToken cancellationToken) =>
-            catalog.Read(async s => new ReferenceAnswer(reference.Groups, reference.Categories, await s.Connection.Query(
+            catalog.Read(async s => new ReferenceAnswer(reference.Groups, reference.Categories, reference.Features, await s.Connection.Query(
                 "select key, name, license, license_url, attribution from catalog.source order by key",
                 row => new SourceInfo(row.GetString(0), row.GetString(1), row.GetString(2), row.Optional<string>(3), row.Optional<string>(4)),
                 cancellationToken), Attributes.All, await s.Regions(supplements: false, cancellationToken)), cancellationToken));
 
-        read.MapGet("/places", (PlaceSearch search, string? q, string? category, double? lat, double? lon, double? radius, string? bbox, int? limit,
-            bool? includeClosed, CancellationToken cancellationToken) =>
-            search.Search(PlaceSearch.Question(q, category, lat, lon, radius, bbox, limit, includeClosed), cancellationToken));
+        read.MapGet("/places", (PlaceSearch search, string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox,
+            int? limit, bool? includeClosed, CancellationToken cancellationToken) =>
+            search.Search(PlaceSearch.Question(q, category, feature, lat, lon, radius, bbox, limit, includeClosed), cancellationToken));
 
         read.MapGet("/places/{id:guid}", async (
             Guid id, long? revision, ClaimsPrincipal user, Permissions permissions, CatalogReader catalog, PlaceReader places, CancellationToken cancellationToken) =>

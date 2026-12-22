@@ -24,7 +24,7 @@ class Problem extends Error {
   }
 }
 
-const groups = reference.groups;
+const { groups, features } = reference;
 const categories = reference.categories.map((c) => ({ ...c, emoji: 'emoji' in c && c.emoji ? c.emoji : groups.find((g) => g.key === c.group)!.emoji }));
 
 const fold = (text: string) =>
@@ -75,6 +75,7 @@ function profile(place: MockPlace): C.PlaceProfile {
     name: value('name'),
     aliases: value('aliases') ?? [],
     category: value('category'),
+    features: value('features') ?? [],
     position: value('position'),
     timeZone: 'Europe/Vienna',
     address: value('address'),
@@ -94,8 +95,8 @@ function profile(place: MockPlace): C.PlaceProfile {
 }
 
 function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
-  const { id, name, category, position, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
-  return { id, name, category, position, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
+  const { id, name, category, features, position, address, shortDescription, operatingStatus, curated, conflicts } = profile(place);
+  return { id, name, category, features, position, address, shortDescription, operatingStatus, curated, conflicts, metres: from && metresBetween(from, position) };
 }
 
 function answer(id: string): C.PlaceAnswer {
@@ -110,7 +111,8 @@ const active = () => places.filter((p) => !p.withdrawn && !p.mergedInto);
 
 function search(query: URLSearchParams): C.SearchAnswer {
   const words = fold(query.get('q') ?? '').split(/\s+/).filter(Boolean);
-  const wanted = (query.get('category') ?? '').split(',').filter(Boolean);
+  const list = (name: string) => (query.get(name) ?? '').split(',').filter(Boolean);
+  const [wanted, besides] = [list('category'), list('feature')];
   const box = query.get('bbox')?.split(',').map(Number) as [number, number, number, number] | undefined;
   const from = query.has('lat') ? { lat: Number(query.get('lat')), lon: Number(query.get('lon')) } : undefined;
   if (!words.length && !box && !from) throw new Problem(400, 'invalid', 'A search needs a text or an area.');
@@ -120,11 +122,13 @@ function search(query: URLSearchParams): C.SearchAnswer {
     .filter((p) => {
       const category = categories.find((c) => c.key === p.category)!;
       const group = groups.find((g) => g.key === category.group)!;
-      const text = fold([p.name, category.de, category.en, group.de, group.en, p.address?.street].join(' '));
+      const known = features.filter((f) => p.features.some((has) => has.key === f.key));
+      const text = fold([p.name, category.de, category.en, group.de, group.en, p.address?.street, ...known.flatMap((f) => [f.de, f.en])].join(' '));
       const { lat, lon } = p.position;
       return (
         words.every((w) => text.includes(w)) &&
         (!wanted.length || wanted.includes(category.key) || wanted.includes(group.key)) &&
+        (!besides.length || known.some((f) => besides.includes(f.key))) &&
         (!box || (lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3])) &&
         (query.get('includeClosed') === 'true' || p.operatingStatus !== 'permanently_closed')
       );
@@ -330,7 +334,7 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/me$/, (): C.MeAnswer => ({ name: editorName, permissions: ['read', 'edit', 'publish'], signIn: 'development', map: { tileUrl: '/mock-tiles/{z}/{x}/{y}.svg', attribution: 'Sample map', maxZoom: 19 } })],
-  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, sources, attributes: [...ATTRIBUTES], coverage: regions })],
+  ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources, attributes: [...ATTRIBUTES], coverage: regions })],
   ['GET', /^\/places$/, ({ query }) => search(query)],
   ['POST', /^\/places$/, ({ body }) => create((body as C.CreatePlace).entries)],
   ['POST', /^\/places\/similar$/, ({ body }) => similar(body)],

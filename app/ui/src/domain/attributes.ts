@@ -5,6 +5,7 @@ export const ATTRIBUTES = [
   'name',
   'aliases',
   'category',
+  'features',
   'operating_status',
   'position',
   'address',

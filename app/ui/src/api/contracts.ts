@@ -25,6 +25,13 @@ export interface LocalizedText {
   en?: Optional<string>;
 }
 
+/** What a place is besides its category. `key` is one of the features of the reference. */
+export interface Feature {
+  key: string;
+  /** The theme of a themed bar, or how to find the door of a hidden one. */
+  note?: Optional<LocalizedText>;
+}
+
 /** A picture of Wikimedia Commons. Whoever shows it has to name its author and its license next to it. */
 export interface Image {
   url: string;
@@ -41,6 +48,7 @@ export interface PlaceSummary {
   id: string;
   name: string;
   category: string;
+  features: Feature[];
   position: Position;
   address?: Optional<Address>;
   shortDescription?: Optional<LocalizedText>;
@@ -76,6 +84,7 @@ export interface PlaceProfile {
   name: string;
   aliases: string[];
   category: string;
+  features: Feature[];
   position: Position;
   timeZone?: Optional<string>;
   address?: Optional<Address>;
@@ -402,9 +411,16 @@ export interface CoverageInfo {
 export interface ReferenceAnswer {
   groups: CategoryGroupInfo[];
   categories: CategoryInfo[];
+  features: FeatureInfo[];
   sources: SourceInfo[];
   attributes: string[];
   coverage: CoverageInfo[];
+}
+
+export interface FeatureInfo {
+  key: string;
+  en: string;
+  de: string;
 }
 
 export interface CategoryGroupInfo {

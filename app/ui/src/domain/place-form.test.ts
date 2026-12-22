@@ -10,6 +10,7 @@ const place: PlaceProfile = {
   name: 'Lindenmuseum',
   aliases: ['Linden Museum'],
   category: 'museum',
+  features: [],
   position: { lat: 48.2, lon: 16.37 },
   address: { street: 'Lindenplatz 1', locality: 'Wien', country: 'AT' },
   website: 'https://lindenmuseum.example/',
@@ -59,6 +60,18 @@ describe('saving a place', () => {
     expect(toChange(form, toForm(place), options).entries.map((e) => [e.attribute, e.value])).toEqual([['short_description', { de: 'Kunstmuseum in Wien' }]]);
     const known = { ...place, shortDescription: { de: 'Kunstmuseum in Wien', en: null } };
     expect(changedAttributes(toForm(known), form)).toEqual([]);
+  });
+
+  it('sends what a place is besides its category, whatever the order', () => {
+    const form = toForm(place);
+    form.features = [{ key: 'themed', de: ' Gefängnis ', en: '' }, { key: 'speakeasy', de: '', en: '' }];
+    expect(toChange(form, toForm(place), options).entries.map((e) => [e.attribute, e.value])).toEqual([
+      ['features', [{ key: 'speakeasy', note: null }, { key: 'themed', note: { de: 'Gefängnis' } }]],
+    ]);
+    const known = { ...place, features: [{ key: 'speakeasy' }, { key: 'themed', note: { de: 'Gefängnis' } }] };
+    expect(changedAttributes(form, toForm(known))).toEqual([]);
+    form.features = [];
+    expect(toChange(form, toForm(known), options).retract).toEqual(['features']);
   });
 
   it('sends a picture only with its page and its license', () => {

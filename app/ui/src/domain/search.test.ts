@@ -3,12 +3,12 @@ import { clampBounds, emptyReason, fromQuery, parseBounds, toQuery } from './sea
 
 describe('the search in the address of the page', () => {
   it('comes back as it was', () => {
-    const state = { q: 'café am eck', categories: ['cafe', 'sight'], includeClosed: true, area: [16.2, 48.1, 16.5, 48.3] as [number, number, number, number] };
+    const state = { q: 'café am eck', categories: ['cafe', 'sight'], features: ['themed'], includeClosed: true, area: [16.2, 48.1, 16.5, 48.3] as [number, number, number, number] };
     expect(fromQuery(toQuery(state))).toEqual(state);
   });
 
   it('says nothing about what is not set', () => {
-    expect(toQuery({ q: '  ', categories: [], includeClosed: false, area: null })).toEqual({});
+    expect(toQuery({ q: '  ', categories: [], features: [], includeClosed: false, area: null })).toEqual({});
   });
 
   it('ignores an area nobody can search', () => {

@@ -59,6 +59,7 @@ const place = (id: string) => `/places/${encodeURIComponent(id)}`;
 export interface SearchQuestion {
   q?: string;
   category?: string;
+  feature?: string;
   lat?: number;
   lon?: number;
   bbox?: string;

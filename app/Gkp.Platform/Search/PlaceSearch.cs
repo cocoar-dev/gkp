@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Gkp.Engine;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
@@ -6,10 +7,13 @@ using Npgsql;
 
 namespace Gkp.Platform.Search;
 
+/// <param name="Category">Categories and groups, of which a place has one.</param>
+/// <param name="Feature">Features, of which a place has at least one.</param>
 /// <param name="Near">Orders by distance and, together with <paramref name="Radius"/>, limits the area.</param>
 /// <param name="Box">West, south, east and north in degrees.</param>
 public sealed record SearchQuestion(
-    string? Text, string? Category, Position? Near, double? Radius, (double West, double South, double East, double North)? Box, int Limit, bool IncludeClosed);
+    string? Text, string? Category, string? Feature, Position? Near, double? Radius, (double West, double South, double East, double North)? Box, int Limit,
+    bool IncludeClosed);
 
 /// <summary>Selects candidates with the indexes of the database. Their order is up to the engine.</summary>
 public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Reference reference)
@@ -38,7 +42,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     private const int Prefix = 2;
 
     public static SearchQuestion Question(
-        string? q, string? category, double? lat, double? lon, double? radius, string? bbox, int? limit, bool? includeClosed)
+        string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox, int? limit, bool? includeClosed)
     {
         if (lat.HasValue != lon.HasValue || (radius.HasValue && !lat.HasValue))
         {
@@ -66,7 +70,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             throw ProblemException.Invalid($"'q' has at most {MaxTextLength} characters.");
         }
 
-        return new(q, category, near, radius, Box(bbox), Math.Min(limit ?? DefaultLimit, MaxLimit), includeClosed ?? false);
+        return new(q, category, feature, near, radius, Box(bbox), Math.Min(limit ?? DefaultLimit, MaxLimit), includeClosed ?? false);
     }
 
     public Task<SearchAnswer> Search(SearchQuestion question, CancellationToken cancellationToken)
@@ -79,10 +83,11 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         }
 
         var categories = string.IsNullOrWhiteSpace(question.Category) ? null : reference.Expand(question.Category);
+        var features = string.IsNullOrWhiteSpace(question.Feature) ? null : reference.ExpandFeatures(question.Feature);
         return catalog.Read(async snapshot =>
         {
             var landmarks = await Landmarks(snapshot, question, asked);
-            var (candidates, capped) = await Candidates(snapshot, question, asked, landmarks, keys, categories);
+            var (candidates, capped) = await Candidates(snapshot, question, asked, landmarks, keys, categories, features);
             var ranked = engine.Rank(new(keys, landmarks, [.. candidates.Values.Select(c => new RankCandidate(
                 c.Place.Id.ToString(), c.Keys, c.Place.Name, c.Address, new(c.Place.Position.Lat, c.Place.Position.Lon), c.Named, c.Prominence, c.Place.Metres))], MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
@@ -118,7 +123,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
     }
 
     private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, List<Landmark> landmarks, string[] keys, string[]? categories)
+        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, List<Landmark> landmarks, string[] keys, string[]? categories, string[]? features)
     {
         await using var command = snapshot.Connection.Command("");
         var conditions = new List<string> { "p.merged_into is null", "not p.withdrawn" };
@@ -129,7 +134,12 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
 
         var point = question.Near is { } near ? Point(command, near.Lat, near.Lon) : null;
         conditions.AddRange(Area(command, question, byText: keys.Length > 0 && keys.All(k => k.Length > Prefix)));
-        if (categories is not null || keys.Length == 0)
+        if (features is not null)
+        {
+            conditions.Add(HasFeature(command, features));
+        }
+
+        if (categories is not null || (keys.Length == 0 && features is null))
         {
             conditions.Add($"p.category = any({command.Parameter(categories ?? [.. reference.Relevant])})");
         }
@@ -146,7 +156,7 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
                 """;
         }
 
-        string[] named = [];
+        var (named, namedFeatures) = (reference.Named(keys), reference.NamedFeatures(keys));
         if (keys.Length == 0)
         {
             // Both the nearest and the most prominent places can end up in front.
@@ -157,16 +167,26 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
         }
         else
         {
-            named = reference.Named(keys);
             var matches = asked.Names.Select(n => n.Text.Length > Prefix
                 ? $"{command.Parameter(n.Lookup)} <% p.search_text"
                 : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
             var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({command.Parameter(n.Text)}, p.search_text)"));
-            var isNamed = $"p.category = any({command.Parameter(named)})";
+            var kinds = new List<string>();
+            if (named.Length > 0)
+            {
+                kinds.Add($"p.category = any({command.Parameter(named)})");
+            }
+
+            if (namedFeatures.Length > 0)
+            {
+                kinds.Add(HasFeature(command, namedFeatures));
+            }
+
+            var isNamed = kinds.Count > 0 ? string.Join(" or ", kinds) : "false";
             var tie = $"{(point is null ? "p.prominence desc" : $"p.position <-> {point}")}, p.id";
             List<string> selects = [Select($"""
                 p.search_keys && {command.Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
-                """, MaxCandidates, $"({string.Join(" or ", named.Length > 0 ? matches.Append(isNamed) : matches)})")];
+                """, MaxCandidates, $"({string.Join(" or ", matches.Concat(kinds))})")];
             // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
             var splits = asked.Splits.Select(s => (Asked: s, Name: command.Parameter(s.Name.Text), Address: command.Parameter(s.Address.Text))).ToArray();
             string HasName(TextSplit split, string similar) => split.Name.Text.Length <= Prefix
@@ -208,12 +228,18 @@ public sealed class PlaceSearch(CatalogReader catalog, CatalogEngine engine, Ref
             var place = PlaceReader.Summary(reader);
             candidates.TryAdd(place.Id, new(
                 place with { Metres = reader.IsDBNull(PlaceReader.Columns + 2) ? null : Math.Round(reader.GetDouble(PlaceReader.Columns + 2), 1) },
-                reader.GetFieldValue<string[]>(PlaceReader.Columns), reader.GetString(PlaceReader.Columns + 3), named.Contains(place.Category),
+                reader.GetFieldValue<string[]>(PlaceReader.Columns), reader.GetString(PlaceReader.Columns + 3),
+                named.Contains(place.Category) || place.Features.Any(f => namedFeatures.Contains(f.Key)),
                 reader.GetFloat(PlaceReader.Columns + 1)));
         }
 
         return (candidates, rows.Zip(limits).Any(r => r.First >= r.Second));
     }
+
+    /// <summary>Whether a place has one of the features, as the index of them compares it.</summary>
+    private static string HasFeature(NpgsqlCommand command, string[] features) =>
+        $"(p.facts ? 'features' and ({string.Join(" or ", features.Select(f =>
+            $"(p.facts #> '{{features,value}}') @> {command.Parameter(JsonSerializer.Serialize(new[] { new { key = f } }))}::jsonb"))}))";
 
     private static IEnumerable<string> Area(NpgsqlCommand command, SearchQuestion question, bool byText)
     {
