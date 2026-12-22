@@ -140,9 +140,10 @@ fn compare(query: &str, key: &str, address: &[String]) -> f64 {
             in_address: ADDRESS * best(written_out(word), i == last, address.iter().map(String::as_str)),
         })
         .collect();
-    // Only a word that is in the name and not in the address too says which of the places there is meant.
-    // Otherwise the query is about the street, and not about everything in it.
-    if !asked.iter().any(|a| a.tells_apart && a.in_name >= MEANT && a.in_address < ADDRESS * MEANT) {
+    // The name of the street has to be in the address: every other one is a `Street` too. And one word of the query has to be
+    // in the name only. Otherwise the query is about the street, and not about everything in it.
+    let says = |found: fn(&Asked) -> bool| asked.iter().any(|a| a.tells_apart && found(a));
+    if !says(|a| a.in_address >= ADDRESS * MEANT) || !says(|a| a.in_name >= MEANT && a.in_address < ADDRESS * MEANT) {
         asked.iter_mut().for_each(|a| a.in_address = 0.0);
     }
     let sum = |value: fn(&Asked) -> f64| asked.iter().map(value).sum::<f64>();
@@ -262,6 +263,12 @@ mod tests {
         for query in ["example high street", "example high st", "Example Books, 9 High St."] {
             assert_eq!(search_in_streets(query, &places)[0], "Example Books, 9 High Street W1 London", "{query}");
         }
+    }
+
+    #[test]
+    fn another_street_is_no_answer() {
+        let places = [("Muster Bakery", "90 High Street"), ("Muster Express", "55 Baker Street")];
+        assert_eq!(search_in_streets("muster baker street", &places)[0], "Muster Express, 55 Baker Street");
     }
 
     #[test]
