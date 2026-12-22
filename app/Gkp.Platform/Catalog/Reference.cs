@@ -28,7 +28,7 @@ public sealed class Reference
     {
         var file = Load<ReferenceFile>("categories");
         _sources = Load<Dictionary<string, Dictionary<string, string>>>("source-categories");
-        Groups = file.Groups;
+        Groups = [.. file.Groups.Select(g => new CategoryGroupInfo(g.Key, g.En, g.De, g.Emoji, g.Color))];
         Features = [.. file.Features.Select(f => new FeatureInfo(f.Key, f.En, f.De))];
         var emoji = file.Groups.ToDictionary(g => g.Key, g => g.Emoji);
         Categories = [.. file.Categories.Select(c => new CategoryInfo(c.Key, c.Group, c.Weight, c.En, c.De, c.Emoji ?? emoji[c.Group]))];
@@ -36,11 +36,12 @@ public sealed class Reference
         _groups = Categories.GroupBy(c => c.Group).ToFrozenDictionary(g => g.Key, g => g.Select(c => c.Key).ToArray());
         _spacious = file.Categories.Where(c => c.Spacious).Select(c => c.Key).ToFrozenSet();
         Tenants = file.Categories.Where(c => c.Tenant).Select(c => c.Key).ToFrozenSet();
-        Relevant = [.. Categories.Where(c => c.Weight >= RelevantForTravel).Select(c => c.Key)];
+        Areas = [.. file.Categories.Where(c => c.Area).Select(c => c.Key)];
+        Relevant = [.. Categories.Where(c => c.Weight >= RelevantForTravel).Select(c => c.Key).Except(Areas)];
 
-        _named = ByKey(engine, Categories.SelectMany(c => Names(c.En, c.De).Select(name => (name, new[] { c.Key })))
-            .Concat(Groups.SelectMany(g => Names(g.En, g.De).Select(name => (name, _groups[g.Key])))));
-        _namedFeatures = ByKey(engine, file.Features.SelectMany(f => f.Also.Append(f.En).Append(f.De).Select(name => (name, new[] { f.Key }))));
+        _named = ByKey(engine, file.Categories.SelectMany(c => Names(c.En, c.De, c.Also).Select(name => (name, new[] { c.Key })))
+            .Concat(file.Groups.SelectMany(g => Names(g.En, g.De, g.Also).Select(name => (name, _groups[g.Key])))));
+        _namedFeatures = ByKey(engine, file.Features.SelectMany(f => Names(f.En, f.De, f.Also).Select(name => (name, new[] { f.Key }))));
     }
 
     public IReadOnlyList<CategoryGroupInfo> Groups { get; }
@@ -50,7 +51,14 @@ public sealed class Reference
     /// <summary>What a place can be besides its category. It can have several of them.</summary>
     public IReadOnlyList<FeatureInfo> Features { get; }
 
+    /// <summary>Without a text or a category, only places of these are shown.</summary>
     public IReadOnlyList<string> Relevant { get; }
+
+    /// <summary>
+    /// The categories of places that have others in them, such as a district. People look around them, however little known
+    /// they are, and only whoever asks for them gets to see them.
+    /// </summary>
+    public IReadOnlyList<string> Areas { get; }
 
     public CategoryInfo? Find(string category) => _categories.GetValueOrDefault(category);
 
@@ -105,8 +113,9 @@ public sealed class Reference
             .ToFrozenDictionary(n => n.Key, n => n.SelectMany(x => x.Meant).Distinct().ToArray());
 
     /// <summary><c>Theatre or opera</c> is asked for as a whole and by each of both.</summary>
-    private static IEnumerable<string> Names(string en, string de) =>
-        [en, .. en.Split(" or "), de, .. de.Split(" oder ")];
+    /// <param name="also">Other words people search it by, such as the plural.</param>
+    private static IEnumerable<string> Names(string en, string de, IReadOnlyList<string>? also) =>
+        [en, .. en.Split(" or "), de, .. de.Split(" oder "), .. also ?? []];
 
     private static T Load<T>(string name)
     {
@@ -115,10 +124,13 @@ public sealed class Reference
     }
 
     private sealed record ReferenceFile(
-        IReadOnlyList<CategoryGroupInfo> Groups, IReadOnlyList<CategoryEntry> Categories, IReadOnlyList<FeatureEntry> Features);
+        IReadOnlyList<GroupEntry> Groups, IReadOnlyList<CategoryEntry> Categories, IReadOnlyList<FeatureEntry> Features);
 
-    /// <param name="Also">Other words people search it by.</param>
-    private sealed record FeatureEntry(string Key, string En, string De, IReadOnlyList<string> Also);
+    private sealed record GroupEntry(string Key, string En, string De, string Emoji, string Color, IReadOnlyList<string>? Also);
 
-    private sealed record CategoryEntry(string Key, string Group, double Weight, string En, string De, string? Emoji, bool Spacious = false, bool Tenant = false);
+    private sealed record CategoryEntry(
+        string Key, string Group, double Weight, string En, string De, string? Emoji, IReadOnlyList<string>? Also,
+        bool Spacious = false, bool Tenant = false, bool Area = false);
+
+    private sealed record FeatureEntry(string Key, string En, string De, IReadOnlyList<string>? Also);
 }

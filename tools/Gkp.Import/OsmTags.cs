@@ -30,7 +30,8 @@ internal sealed partial class OsmTags(IReadOnlyDictionary<string, string> tags)
     internal string? OpeningHours => tags.GetValueOrDefault("opening_hours");
 
     /// <summary>The categories from general to specific, or null when nobody can visit it.</summary>
-    internal IReadOnlyList<string>? Category(bool isRelation)
+    /// <param name="kind">Of the object: a node, a way or a relation.</param>
+    internal IReadOnlyList<string>? Category(string kind)
     {
         if (tags.GetValueOrDefault("access") is "private" or "no" || NotInUse.Any(state => tags.GetValueOrDefault(state, "no") != "no"))
         {
@@ -46,7 +47,13 @@ internal sealed partial class OsmTags(IReadOnlyDictionary<string, string> tags)
             }
 
             // A square, not a street for pedestrians.
-            if (tag == "highway=pedestrian" && !isRelation && tags.GetValueOrDefault("area") != "yes")
+            if (tag == "highway=pedestrian" && kind != "relation" && tags.GetValueOrDefault("area") != "yes")
+            {
+                continue;
+            }
+
+            // A district is the point where a map writes its name. An outline is the same district once more, or a housing estate.
+            if (tag.StartsWith("place=", StringComparison.Ordinal) && tag != "place=square" && kind != "node")
             {
                 continue;
             }

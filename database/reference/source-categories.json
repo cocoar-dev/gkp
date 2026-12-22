@@ -99,6 +99,8 @@
     "natural=water": "natural_feature",
     "waterway=waterfall": "natural_feature",
     "place=square": "square",
+    "place=city": "district", "place=town": "district", "place=village": "district", "place=hamlet": "district",
+    "place=suburb": "district", "place=quarter": "district", "place=neighbourhood": "district",
     "historic=monument": "monument", "historic=memorial": "monument",
     "memorial=statue": "monument", "memorial=equestrian_statue": "monument", "memorial=bust": "monument",
     "memorial=sculpture": "monument", "memorial=obelisk": "monument", "memorial=column": "monument",
