@@ -1,5 +1,5 @@
 //! Orders the candidates of a search. The host selects them from its index, whatever that is.
-use crate::text::{similarity, word_weight};
+use crate::text::{fold, similarity, tells_apart, transliterate, word_weight, written_out};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -14,6 +14,9 @@ pub struct Request {
 pub struct Candidate {
     pub id: String,
     pub keys: Vec<String>,
+    /// Street, postcode and town as the place has them. They tell apart what has the same name.
+    #[serde(default)]
+    pub address: String,
     /// The query is the name of its category: every museum is an answer to `museum`.
     #[serde(default)]
     pub named: bool,
@@ -39,12 +42,18 @@ pub struct Ranked {
 /// Below this the texts share only some letters.
 const RELEVANT: f64 = 0.45;
 
+/// From here on a word of the query is meant by the word it is compared with.
+const MEANT: f64 = 0.6;
+
+/// What a word in the address counts, compared with one in the name.
+const ADDRESS: f64 = 0.9;
+
 pub fn rank(request: &Request) -> Response {
     let mut items: Vec<(Ranked, f64)> = request
         .candidates
         .iter()
         .filter_map(|c| {
-            let text = match text_score(&request.query, &c.keys) {
+            let text = match text_score(&request.query, c) {
                 // One that is also called so is the better answer: the opera to `opera`, and not every theatre.
                 name if c.named => name.max(0.9 + 0.09 * name),
                 name => name,
@@ -69,37 +78,80 @@ pub fn rank(request: &Request) -> Response {
     Response { items: items.into_iter().map(|(ranked, _)| ranked).collect() }
 }
 
-fn text_score(queries: &[String], keys: &[String]) -> f64 {
-    let pairs = queries.iter().flat_map(|q| keys.iter().map(move |k| (q, k)));
-    pairs.map(|(q, k)| compare(q, k)).fold(0.0, f64::max)
+fn text_score(queries: &[String], candidate: &Candidate) -> f64 {
+    // Most queries are one word, and an address never answers them.
+    let address = if queries.iter().any(|q| q.contains(' ')) { address_words(&candidate.address) } else { vec![] };
+    let pairs = queries.iter().flat_map(|q| candidate.keys.iter().map(move |k| (q, k)));
+    pairs.map(|(q, k)| compare(q, k, &address)).fold(0.0, f64::max)
 }
 
-fn compare(query: &str, key: &str) -> f64 {
+/// The words in both spellings, and the whole as one word: `Example Straße` is also written `Examplestraße`.
+fn address_words(address: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for key in [fold(address), transliterate(address)] {
+        let written: Vec<&str> = key.split(' ').filter(|w| !w.is_empty()).map(written_out).collect();
+        words.push(written.concat());
+        words.extend(written.into_iter().map(String::from));
+    }
+    words.sort_unstable();
+    words.dedup();
+    words
+}
+
+/// How well one of the words is the asked one, from 0 to 1.
+fn best<'a>(asked: &str, last: bool, words: impl Iterator<Item = &'a str>) -> f64 {
+    let scores = words.map(|w| {
+        if w == asked {
+            1.0
+        } else if last && w.starts_with(asked) {
+            0.85 // it may still be being typed
+        } else if asked.len() >= 5 && w.contains(asked) || asked.len() >= 3 && w.ends_with(asked) {
+            0.8 // compounds: Hauptbahnhof, Staatsoper
+        } else {
+            0.9 * similarity(asked, w)
+        }
+    });
+    scores.fold(0.0, f64::max)
+}
+
+struct Asked {
+    tells_apart: bool,
+    weight: f64,
+    in_name: f64,
+    in_address: f64,
+}
+
+fn compare(query: &str, key: &str, address: &[String]) -> f64 {
     if query == key {
         return 1.0;
     }
-    let words: Vec<&str> = key.split(' ').collect();
-    let asked: Vec<&str> = query.split(' ').collect();
-    let weight = |words: &[&str]| words.iter().map(|w| word_weight(w)).sum::<f64>();
-    // The last word may still be being typed. When it is a whole word somewhere, that is the better answer.
-    let word_score = |(i, word): (usize, &&str)| {
-        let best = words.iter().map(|w| {
-            if w == word {
-                1.0
-            } else if i + 1 == asked.len() && w.starts_with(*word) {
-                0.85
-            } else if word.len() >= 5 && w.contains(*word) || word.len() >= 3 && w.ends_with(*word) {
-                0.8 // compounds: Hauptbahnhof, Staatsoper
-            } else {
-                0.9 * similarity(word, w)
-            }
-        });
-        word_weight(word) * best.fold(0.0, f64::max)
-    };
+    // Gaps are a matter of spelling: `Stephans Dom`.
+    if query.chars().filter(|c| *c != ' ').eq(key.chars().filter(|c| *c != ' ')) {
+        return 0.99;
+    }
+    let last = query.split(' ').count() - 1;
+    let mut asked: Vec<Asked> = query
+        .split(' ')
+        .enumerate()
+        .map(|(i, word)| Asked {
+            tells_apart: tells_apart(word),
+            weight: word_weight(word),
+            in_name: best(word, i == last, key.split(' ')),
+            in_address: ADDRESS * best(written_out(word), i == last, address.iter().map(String::as_str)),
+        })
+        .collect();
+    // The name of the street has to be in the address: every other one is a `Street` too. And one word of the query has to be
+    // in the name only. Otherwise the query is about the street, and not about everything in it.
+    let says = |found: fn(&Asked) -> bool| asked.iter().any(|a| a.tells_apart && found(a));
+    if !says(|a| a.in_address >= ADDRESS * MEANT) || !says(|a| a.in_name >= MEANT && a.in_address < ADDRESS * MEANT) {
+        asked.iter_mut().for_each(|a| a.in_address = 0.0);
+    }
+    let sum = |value: fn(&Asked) -> f64| asked.iter().map(value).sum::<f64>();
     // `Café Example` asks for Example. Any other café is no answer.
-    let covered = asked.iter().enumerate().map(word_score).sum::<f64>() / weight(&asked);
+    let covered = sum(|a| a.weight * a.in_name.max(a.in_address)) / sum(|a| a.weight);
     // `Stephansdom` is a better answer to `stephansdom` than `Stephansdom Apartments`.
-    let extra = (weight(&words) - weight(&asked)).max(0.0);
+    let of_the_name = sum(|a| if a.in_address > a.in_name { 0.0 } else { a.weight });
+    let extra = (key.split(' ').map(word_weight).sum::<f64>() - of_the_name).max(0.0);
     let starts = if key.starts_with(query) { 0.05 } else { 0.0 };
     (covered * (0.85 + 0.1 / (1.0 + extra)) + starts).min(0.99)
 }
@@ -116,6 +168,7 @@ mod tests {
             .map(|(name, prominence, metres)| Candidate {
                 id: (*name).into(),
                 keys: to_keys(name),
+                address: String::new(),
                 named: false,
                 prominence: *prominence,
                 metres: *metres,
@@ -162,6 +215,7 @@ mod tests {
         let place = |id: &str, prominence, named| Candidate {
             id: id.into(),
             keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            address: String::new(),
             named,
             prominence,
             metres: None,
@@ -177,6 +231,88 @@ mod tests {
         let places = [("McDonald's", 0.5, Some(3000.0)), ("McDonald’s", 0.5, Some(200.0))];
         assert_eq!(search("mcdonalds", &places)[0], "McDonald’s");
         assert_eq!(search("", &places)[0], "McDonald’s");
+    }
+
+    /// Places as name and address.
+    fn search_in_streets(query: &str, places: &[(&str, &str)]) -> Vec<String> {
+        let to_keys = |text: &str| keys(&KeysRequest { texts: vec![text.into()] }).keys;
+        let candidates = places
+            .iter()
+            .map(|(name, address)| Candidate {
+                id: format!("{name}, {address}"),
+                keys: to_keys(name),
+                address: (*address).into(),
+                named: false,
+                prominence: 0.5,
+                metres: None,
+            })
+            .collect();
+        rank(&Request { query: to_keys(query), candidates, limit: 10 }).items.into_iter().map(|r| r.id).collect()
+    }
+
+    #[test]
+    fn a_street_tells_branches_apart() {
+        let places = [
+            ("Example Books", "9 High Street W1 London"),
+            ("Example Books", "20 Piccadilly W1J London"),
+            ("Station (District and Piccadilly lines)", "King Street W6 London"),
+        ];
+        for query in ["example books piccadilly", "piccadilly example books", "example piccadily", "example w1j"] {
+            assert_eq!(search_in_streets(query, &places)[0], "Example Books, 20 Piccadilly W1J London", "{query}");
+        }
+        for query in ["example high street", "example high st", "Example Books, 9 High St."] {
+            assert_eq!(search_in_streets(query, &places)[0], "Example Books, 9 High Street W1 London", "{query}");
+        }
+    }
+
+    #[test]
+    fn another_street_is_no_answer() {
+        let places = [("Muster Bakery", "90 High Street"), ("Muster Express", "55 Baker Street")];
+        assert_eq!(search_in_streets("muster baker street", &places)[0], "Muster Express, 55 Baker Street");
+    }
+
+    #[test]
+    fn a_street_has_many_spellings() {
+        let places = [("Muster", "Ring 1 1010 Wien"), ("Muster", "Währinger Straße 12 1180 Wien")];
+        for query in ["muster währinger straße", "muster waehringer str.", "muster währingerstraße 12", "muster 1180"] {
+            assert_eq!(search_in_streets(query, &places)[0], "Muster, Währinger Straße 12 1180 Wien", "{query}");
+        }
+    }
+
+    #[test]
+    fn a_street_alone_does_not_ask_for_everything_in_it() {
+        let places = [("Example Books", "20 Example Lane London"), ("Muster", "9 Example Lane London")];
+        assert!(search_in_streets("lane london", &places).is_empty());
+        assert!(!search_in_streets("example lane", &places).contains(&"Muster, 9 Example Lane London".to_string()));
+        let places = [("Piccadilly Theatre", "Denman Street London"), ("Example Books", "20 Piccadilly London")];
+        assert_eq!(search_in_streets("piccadilly", &places), ["Piccadilly Theatre, Denman Street London"]);
+    }
+
+    #[test]
+    fn a_gap_is_a_matter_of_spelling() {
+        let places = [("Dom Museum", "Stephansplatz 6 1010 Wien"), ("Stephansdom", "Stephansplatz 3 1010 Wien")];
+        assert_eq!(search_in_streets("stephans dom", &places)[0], "Stephansdom, Stephansplatz 3 1010 Wien");
+    }
+
+    #[test]
+    fn a_shop_in_the_street_beats_a_station_called_like_it() {
+        let place = |id: &str, address: &str, prominence| Candidate {
+            id: id.into(),
+            keys: keys(&KeysRequest { texts: vec![id.into()] }).keys,
+            address: address.into(),
+            named: false,
+            prominence,
+            metres: None,
+        };
+        let candidates = vec![place("Example Street-Opera", "", 0.8), place("Muster Pharmacy", "9 Example Street", 0.3)];
+        let items = rank(&Request { query: vec!["pharmacy example street".into()], candidates, limit: 10 }).items;
+        assert_eq!(items[0].id, "Muster Pharmacy");
+    }
+
+    #[test]
+    fn the_name_counts_more_than_the_street() {
+        let places = [("Example", "20 Garden Road"), ("Example Garden", "9 High Street")];
+        assert_eq!(search_in_streets("example garden", &places)[0], "Example Garden, 9 High Street");
     }
 
     #[test]

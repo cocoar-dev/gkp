@@ -1,7 +1,7 @@
 //! Proposes which catalog place a source record describes. A wrong link mixes two businesses, a missed one only
 //! leaves a duplicate, so every doubt ends in `uncertain` and is left to the host.
 use crate::geo::{Position, distance};
-use crate::text::{CITY, Trigrams, fold, transliterate, trigrams, word_weight};
+use crate::text::{CITY, Trigrams, fold, transliterate, trigrams, word_weight, written_out};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -607,33 +607,6 @@ impl Street {
         let numbers = both(&self.numbers, &other.numbers, Numbers::overlap).unwrap_or(true);
         let same = || !self.name.is_empty() && self.name == other.name;
         numbers && (same() || self.trigrams.similarity(&other.trigrams, 0.7) > 0.0)
-    }
-}
-
-/// The common ways to abbreviate a street.
-fn written_out(word: &str) -> &str {
-    match word {
-        "str" | "st" | "street" => "strasse",
-        "g" => "gasse",
-        "pl" | "place" => "platz",
-        "rd" => "road",
-        "av" | "ave" => "avenue",
-        "ln" => "lane",
-        "dr" => "drive",
-        "ct" => "court",
-        "cl" => "close",
-        "cres" => "crescent",
-        "sq" => "square",
-        "gdns" => "gardens",
-        "grn" => "green",
-        "hl" => "hill",
-        "pde" => "parade",
-        "ter" | "terr" => "terrace",
-        "n" => "north",
-        "e" => "east",
-        "s" => "south",
-        "w" => "west",
-        word => word,
     }
 }
 

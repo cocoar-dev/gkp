@@ -31,6 +31,12 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
         await Create("Ordination Dr. Muster", "health", 48.2050, 16.3685);
         await Create("Altes Kino", "cinema", 48.2047, 16.3690, Entry("operating_status", "permanently_closed"));
         await Create("Praterstern", "station", 48.2185, 16.3920, Entry("aliases", new[] { "Wien Nord" }));
+        foreach (var (street, postcode, lat) in new[] { ("Währinger Straße 12", "1090", 48.2300), ("Gumpendorfer Str. 5", "1060", 48.2320) })
+        {
+            await Create("Lesestoff", "store", lat, 16.3000, Entry("address", new { street, postcode, locality = "Wien", country = "AT" }));
+        }
+
+        await Create("QX Drogerie", "store", 48.2340, 16.3000, Entry("address", new { street = "Gumpendorfer Straße 9", locality = "Wien", country = "AT" }));
         await Platform.Import("overture", "city", Vienna);
         _filled = true;
     }
@@ -47,6 +53,28 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
     [InlineData("be", "Belvedere")]
     public async Task Finds_names_as_people_type_them(string query, string expected) =>
         Assert.Equal(expected, (await Names($"q={Uri.EscapeDataString(query)}"))[0]);
+
+    [Theory]
+    [InlineData("Lesestoff Währinger Straße", "1090")]
+    [InlineData("lesestoff waehringer str", "1090")]
+    [InlineData("währinger straße lesestoff", "1090")]
+    [InlineData("lesestoff gumpendorfer straße", "1060")]
+    [InlineData("Lesestoff, Gumpendorfer Straße 5", "1060")]
+    [InlineData("lesestoff 1060", "1060")]
+    public async Task Finds_a_branch_by_its_address(string query, string postcode)
+    {
+        await Fill();
+        var found = (await Search($"q={Uri.EscapeDataString(query)}")).Items;
+        Assert.Equal(("Lesestoff", postcode), (found[0].Name, found[0].Address?.Postcode));
+    }
+
+    [Fact]
+    public async Task Finds_a_branch_with_a_very_short_name_by_its_address() =>
+        Assert.Equal("QX Drogerie", (await Names("q=" + Uri.EscapeDataString("qx gumpendorfer straße")))[0]);
+
+    [Fact]
+    public async Task A_street_alone_does_not_find_what_is_in_it() =>
+        Assert.DoesNotContain("Lesestoff", await Names("q=" + Uri.EscapeDataString("Währinger Straße")));
 
     [Fact]
     public async Task Finds_categories_by_their_name()

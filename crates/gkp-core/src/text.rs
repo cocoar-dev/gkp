@@ -147,6 +147,79 @@ pub fn word_weight(word: &str) -> f64 {
     }
 }
 
+/// The common ways to abbreviate a street.
+pub fn written_out(word: &str) -> &str {
+    match word {
+        "str" | "st" | "street" => "strasse",
+        "g" => "gasse",
+        "pl" | "place" => "platz",
+        "rd" => "road",
+        "av" | "ave" => "avenue",
+        "ln" => "lane",
+        "dr" => "drive",
+        "ct" => "court",
+        "cl" => "close",
+        "cres" => "crescent",
+        "sq" => "square",
+        "gdns" => "gardens",
+        "grn" => "green",
+        "hl" => "hill",
+        "pde" => "parade",
+        "ter" | "terr" => "terrace",
+        "n" => "north",
+        "e" => "east",
+        "s" => "south",
+        "w" => "west",
+        word => word,
+    }
+}
+
+/// Whether a folded word can say which place or which street is meant. `Straße` cannot, nor can the number of a house.
+pub fn tells_apart(word: &str) -> bool {
+    let kind_of_street = matches!(
+        written_out(word),
+        "strasse" | "gasse" | "platz" | "road" | "avenue" | "lane" | "drive" | "court" | "close" | "crescent" | "square"
+    );
+    let number_of_a_house = word.len() < 4 && word.starts_with(|c: char| c.is_ascii_digit());
+    word_weight(word) >= 1.0 && !kind_of_street && !number_of_a_house
+}
+
+#[derive(Deserialize)]
+pub struct SplitRequest {
+    pub text: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Split {
+    /// A key, as names have them.
+    pub name: String,
+    /// As it was written, the way a place has its address.
+    pub address: String,
+}
+
+/// A longer text is no name with an address, and every word more is another place to split it.
+const MOST_WORDS: usize = 6;
+
+/// Every way to read a text as the name of a place and its address, in either order: `Example Books High Street`.
+pub fn split(request: &SplitRequest) -> Vec<Split> {
+    let words: Vec<&str> = request.text.split_whitespace().collect();
+    if words.len() > MOST_WORDS {
+        return vec![];
+    }
+    let tells = |text: &str| fold(text).split(' ').any(tells_apart);
+    let mut splits = Vec::new();
+    for i in 1..words.len() {
+        let (left, right) = (words[..i].join(" "), words[i..].join(" "));
+        for (name, address) in [(&left, &right), (&right, &left)] {
+            if tells(name) && tells(address) {
+                let names = keys(&KeysRequest { texts: vec![name.clone()] }).keys;
+                splits.extend(names.into_iter().map(|name| Split { name, address: address.clone() }));
+            }
+        }
+    }
+    splits
+}
+
 /// How much two folded texts share, from 0 to 1, by three-letter groups. Forgives typing errors.
 pub fn similarity(a: &str, b: &str) -> f64 {
     if a == b && !a.is_empty() {
@@ -240,6 +313,22 @@ mod tests {
     fn keeps_each_key_once() {
         let request = KeysRequest { texts: vec!["Schönbrunn".into(), "Schoenbrunn".into(), "Zoo".into(), "".into()] };
         assert_eq!(keys(&request).keys, ["schonbrunn", "schoenbrunn", "zoo"]);
+    }
+
+    #[test]
+    fn reads_a_text_as_name_and_address() {
+        let splits = |text: &str| -> Vec<(String, String)> {
+            split(&SplitRequest { text: text.into() }).into_iter().map(|s| (s.name, s.address)).collect()
+        };
+        let pair = |name: &str, address: &str| (name.to_string(), address.to_string());
+        assert_eq!(splits("Muster 1060"), [pair("muster", "1060"), pair("1060", "Muster")]);
+        assert_eq!(splits("Muster Beispielstraße 12")[0], pair("muster", "Beispielstraße 12"));
+        assert!(!splits("Muster Beispiel Straße").contains(&pair("muster beispiel", "Straße")));
+        // The town alone, a kind of place alone and a number alone say nothing.
+        for text in ["", "muster", "muster wien", "hotel wien", "cafe beispielgasse", "muster 12", "muster street"] {
+            assert_eq!(splits(text), [], "{text}");
+        }
+        assert_eq!(splits("one two three four five six seven"), []);
     }
 
     #[test]

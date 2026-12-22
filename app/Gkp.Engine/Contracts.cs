@@ -102,10 +102,15 @@ public sealed record HoursDay(string Date, string Status, string Reason, IReadOn
 
 public sealed record HoursInterval(string From, string Until, string? LastAdmission, bool UntilNextDay, bool LastAdmissionNextDay);
 
+/// <param name="Name">A search key.</param>
+/// <param name="Address">As it was written.</param>
+public sealed record TextSplit(string Name, string Address);
+
 public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
 
+/// <param name="Address">Street, postcode and town, as the place has them.</param>
 /// <param name="Named">The query is the name of its category.</param>
-public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, bool Named, double Prominence, double? Metres);
+public sealed record RankCandidate(string Id, IReadOnlyList<string> Keys, string Address, bool Named, double Prominence, double? Metres);
 
 public sealed record RankedCandidate(string Id, double Score);
 
