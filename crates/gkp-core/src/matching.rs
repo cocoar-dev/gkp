@@ -1,7 +1,7 @@
 //! Proposes which catalog place a source record describes. A wrong link mixes two businesses, a missed one only
 //! leaves a duplicate, so every doubt ends in `uncertain` and is left to the host.
 use crate::geo::{Position, distance};
-use crate::text::{fold, similarity};
+use crate::text::{fold, similarity, transliterate};
 use serde::{Deserialize, Serialize};
 
 /// What is known about one place or record. Missing fields are neither for nor against a match.
@@ -163,12 +163,15 @@ pub fn continuity(request: &ContinuityRequest) -> Continuity {
     Continuity { outcome: evidence.verdict, evidence }
 }
 
-/// The best agreement of any name of one side with any name of the other.
+/// The best agreement of any name of one side with any name of the other. Umlauts count in both spellings:
+/// `Prückel` is `Pruckel` to one source and `Prueckel` to another.
 fn name_similarity(a: &Description, b: &Description) -> f64 {
     let mut best: f64 = 0.0;
     for left in std::iter::once(&a.name).chain(&a.aliases) {
         for right in std::iter::once(&b.name).chain(&b.aliases) {
-            best = best.max(compare_names(&words(left, a), &words(right, b)));
+            for spelling in [fold, transliterate] {
+                best = best.max(compare_names(&words(left, a, spelling), &words(right, b, spelling)));
+            }
         }
     }
     best
@@ -219,9 +222,9 @@ const GENERIC: &[&str] = &[
     "eu",
 ];
 
-fn words(name: &str, of: &Description) -> Vec<Word> {
-    let locality = of.locality.as_deref().map(fold).unwrap_or_default();
-    fold(name)
+fn words(name: &str, of: &Description, spelling: fn(&str) -> String) -> Vec<Word> {
+    let locality = of.locality.as_deref().map(spelling).unwrap_or_default();
+    spelling(name)
         .split(' ')
         .filter(|w| !w.is_empty())
         .map(|w| Word {
@@ -365,6 +368,15 @@ mod tests {
         let mut place = at("St. Stephen's Cathedral", 0.0);
         place.aliases = vec!["Stephansdom".into()];
         assert_eq!(decide_between(at("Stephansdom", 20.0), vec![place]).outcome, Outcome::Same);
+    }
+
+    #[test]
+    fn umlauts_may_be_written_out() {
+        for (record, place) in
+            [("Cafe Prueckel", "Café Prückel"), ("Café Prückel", "Cafe Pruckel"), ("Haus Oesterreich", "Haus Österreich")]
+        {
+            assert_eq!(decide_between(at(record, 15.0), vec![at(place, 0.0)]).outcome, Outcome::Same, "{record}");
+        }
     }
 
     #[test]
