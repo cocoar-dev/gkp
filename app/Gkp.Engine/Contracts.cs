@@ -113,9 +113,16 @@ public sealed record HoursDay(string Date, string Status, string Reason, IReadOn
 
 public sealed record HoursInterval(string From, string Until, string? LastAdmission, bool UntilNextDay, bool LastAdmissionNextDay);
 
+/// <param name="Names">One for each search key of the text.</param>
+/// <param name="Splits">The ways to read the text as the name of a place and its address that are worth asking for.</param>
+public sealed record TextQuery(IReadOnlyList<AskedText> Names, IReadOnlyList<TextSplit> Splits);
+
+/// <param name="Lookup">What the index looks for: everything similar to this.</param>
+public sealed record AskedText(string Text, string Lookup);
+
 /// <param name="Name">A search key.</param>
 /// <param name="Address">As it was written.</param>
-public sealed record TextSplit(string Name, string Address);
+public sealed record TextSplit(AskedText Name, AskedText Address);
 
 public sealed record RankRequest(IReadOnlyList<string> Query, IReadOnlyList<RankCandidate> Candidates, int Limit);
 
