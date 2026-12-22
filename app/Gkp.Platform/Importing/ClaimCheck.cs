@@ -27,6 +27,9 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
     /// <summary>The datasets behind the record, each with its license.</summary>
     private const string SourceDatasets = "source_datasets";
 
+    /// <summary>What a source says beyond the attributes of a place, such as its identifier in another source.</summary>
+    private const string SourcePrefix = "source_";
+
     private const int MaxExternalId = 200;
     private const int MaxList = 50;
 
@@ -45,6 +48,7 @@ public sealed class ClaimCheck(Attributes attributes, Reference reference)
                     {
                         SourceCategory => Names(claim.Value),
                         SourceDatasets => Datasets(claim.Value),
+                        _ when claim.Name.StartsWith(SourcePrefix, StringComparison.Ordinal) => JsonSerializer.SerializeToElement(Text(claim.Name, claim.Value), CatalogEngine.Json),
                         _ => attributes.Check(claim.Name, claim.Value),
                     };
                 }

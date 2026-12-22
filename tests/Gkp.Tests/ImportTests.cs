@@ -23,6 +23,7 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
             new($"{region.Name}-good", new
             {
                 name = " Good ", position = region.Point(0), source_category = new[] { "food_and_drink", "casual_eatery", "cafe" },
+                source_wikidata = "Q42", source_wikipedia = new[] { 1 },
                 website = "ftp://files.example", phone = "+43 1 5550100", email = (string?)null, address = new { street = "Ring 1", country = "at" },
                 opening_hours = new { weekly = new[] { new { days = new[] { "mo" }, intervals = new[] { new { from = "9", until = "18:00" } } } } },
             }),
@@ -39,7 +40,7 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         Assert.Equal((4, BatchStatus.Checked, "Test Editor"), (batch.Records, batch.Status, batch.SealedBy));
         var findings = batch.Findings.ToDictionary(f => f.Code);
         Assert.Equal(
-            [("invalid_record", 3, "warning"), ("invalid_value", 4, "warning"), ("outside_area", 1, "warning"), ("unknown_category", 2, "info")],
+            [("invalid_record", 3, "warning"), ("invalid_value", 5, "warning"), ("outside_area", 1, "warning"), ("unknown_category", 2, "info")],
             findings.Values.OrderBy(f => f.Code).Select(f => (f.Code, f.Count, f.Severity)));
         Assert.Contains("website 1", findings["invalid_value"].Detail);
         Assert.Contains("quantum_shrine 1", findings["unknown_category"].Detail);
@@ -52,6 +53,9 @@ public sealed class ImportTests(Platform platform) : DeliveryTests(platform)
         var good = await Place($"{region.Name}-good");
         Assert.Equal(("Good", "cafe", "AT", null), (good.Name, good.Category, good.Address!.Country, good.Website));
         Assert.False(good.OpeningHours.HasValue);
+        Assert.DoesNotContain("source_wikidata", good.Facts.Keys);
+        var claims = (await Get<PlaceSources>($"places/{good.Id}/sources")).Records[0].Claims;
+        Assert.Equal(("Q42", false), (claims["source_wikidata"].GetString(), claims.ContainsKey("source_wikipedia")));
         Assert.Equal("arts_and_entertainment", (await Get<PlaceSources>($"places/{await PlaceOf($"{region.Name}-fallback")}/sources"))
             .Records[0].Claims["source_category"][0].GetString());
         Assert.Equal(["other", "other"], [(await Place($"{region.Name}-strange")).Category, (await Place($"{region.Name}-plain")).Category]);
