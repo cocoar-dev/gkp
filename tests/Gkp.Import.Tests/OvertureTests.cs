@@ -57,18 +57,18 @@ public sealed class OvertureTests
             Files.Named("nameless", 10.5, 50.5, "  "),
             Files.Named("endless", 10.5, 50.5, new string('x', 201))));
 
-        var (records, skipped) = Read(file);
+        var (records, report) = Read(file);
 
         Assert.Equal(["edge", "inside"], records.Select(record => record.ExternalId).Order());
-        Assert.Equal(2, skipped);
+        Assert.Equal(["2 skipped without a usable name"], report);
     }
 
-    private static (List<SourceRecord> Records, int Skipped) Read(string file)
+    private static (List<SourceRecord> Records, IEnumerable<string> Report) Read(string file)
     {
         try
         {
-            using var places = OvertureRelease.Open(file, Files.Area);
-            return (places.Read().ToList(), places.Skipped);
+            using var places = OvertureRelease.Open(file, "2026-01-31.0", Files.Area);
+            return (places.Read().ToList(), places.Report().ToList());
         }
         finally
         {

@@ -10,7 +10,7 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
     public async Task A_delivery_arrives_complete()
     {
         var file = Files.Write(string.Join(",\n", Files.Named("a", 10.5, 50.5, "A"), Files.Named("b", 10.6, 50.6, "B")));
-        using var places = OvertureRelease.Open(file, Files.Area);
+        using var places = OvertureRelease.Open(file, "2026-01-31.0", Files.Area);
         File.Delete(file);
 
         var (batch, records) = await Intake.DeliverAsync(database.Importer, Delivery("complete"), places.Read());

@@ -33,6 +33,16 @@ internal sealed record Claims
     [JsonPropertyName("operating_status")]
     public string? OperatingStatus { get; init; }
 
+    [JsonPropertyName("opening_hours")]
+    public Schedule? OpeningHours { get; init; }
+
+    /// <summary>The item of Wikidata and the article of Wikipedia about the place, as the source writes them.</summary>
+    [JsonPropertyName("source_wikidata")]
+    public string? SourceWikidata { get; init; }
+
+    [JsonPropertyName("source_wikipedia")]
+    public string? SourceWikipedia { get; init; }
+
     /// <summary>The datasets behind the record, each with its license.</summary>
     [JsonPropertyName("source_datasets")]
     public required IReadOnlyList<SourceDataset> SourceDatasets { get; init; }

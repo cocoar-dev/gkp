@@ -5,7 +5,7 @@ using DuckDB.NET.Data;
 namespace Gkp.Import;
 
 /// <summary>The places of one Overture release in one area, copied out of the files of the release.</summary>
-internal sealed class OvertureRelease : IDisposable
+internal sealed class OvertureRelease : ISource
 {
     private const string Catalog = "https://stac.overturemaps.org/catalog.json";
 
@@ -15,27 +15,30 @@ internal sealed class OvertureRelease : IDisposable
 
     private readonly Bounds _bounds;
 
-    private OvertureRelease(Bounds bounds)
+    private int _skipped;
+
+    private OvertureRelease(string release, Bounds bounds)
     {
+        Release = release;
         _bounds = bounds;
         _connection.Open();
     }
 
-    /// <summary>Records without a name the catalog can hold. Known after <see cref="Read"/>.</summary>
-    internal int Skipped { get; private set; }
+    public string Key => Arguments.Overture;
+
+    public string Release { get; }
 
     internal static async Task<string> FindLatestAsync()
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        // The server refuses requests without any.
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("dotnet-httpclient");
-        using var catalog = JsonDocument.Parse(await http.GetStringAsync(Catalog));
+        using var http = Web.Client();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var catalog = JsonDocument.Parse(await http.GetStringAsync(Catalog, timeout.Token));
         return catalog.RootElement.GetProperty("latest").GetString()!;
     }
 
     internal static OvertureRelease Download(string release, Bounds bounds)
     {
-        var places = new OvertureRelease(bounds);
+        var places = new OvertureRelease(release, bounds);
         try
         {
             places.Execute("install httpfs; load httpfs; set s3_region = 'us-west-2'");
@@ -49,16 +52,16 @@ internal sealed class OvertureRelease : IDisposable
         }
     }
 
-    internal static OvertureRelease Open(string files, Bounds bounds)
+    internal static OvertureRelease Open(string files, string release, Bounds bounds)
     {
-        var places = new OvertureRelease(bounds);
+        var places = new OvertureRelease(release, bounds);
         places.Load(files);
         return places;
     }
 
-    internal IEnumerable<SourceRecord> Read()
+    public IEnumerable<SourceRecord> Read()
     {
-        Skipped = 0;
+        _skipped = 0;
         using var command = _connection.CreateCommand();
         command.CommandText = "select id, point, confidence, claims from place";
         using var reader = command.ExecuteReader();
@@ -81,17 +84,15 @@ internal sealed class OvertureRelease : IDisposable
             }
             else
             {
-                Skipped++;
+                _skipped++;
             }
         }
     }
 
+    public IEnumerable<string> Report() => [$"{_skipped} skipped without a usable name"];
+
     public void Dispose() => _connection.Dispose();
 
-    /// <summary>
-    /// Everything is read from the source before anything is delivered, so that the transaction in PostgreSQL
-    /// does not last as long as the download.
-    /// </summary>
     private void Load(string files)
     {
         using var command = _connection.CreateCommand();

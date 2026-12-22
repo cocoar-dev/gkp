@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../app/Gkp.Engine/Gkp.Engine.csproj" />
     <ProjectReference Include="../../tools/Gkp.Import/Gkp.Import.csproj" />
     <Content Include="$(RepositoryRoot)database/migrations/*.sql" LinkBase="migrations" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepositoryRoot)database/importer-role.sql" Link="importer-role.sql" CopyToOutputDirectory="PreserveNewest" />

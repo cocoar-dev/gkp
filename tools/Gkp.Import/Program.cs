@@ -10,15 +10,21 @@ try
     var watch = Stopwatch.StartNew();
     await Intake.CheckAsync(connectionString);
 
-    var release = arguments.Release == Arguments.Latest ? await OvertureRelease.FindLatestAsync() : arguments.Release;
-    Console.WriteLine($"Reading Overture {release} for {arguments.Region} ...");
+    Console.WriteLine($"Reading {arguments.Source} for {arguments.Region} ...");
     var retrievedAt = DateTimeOffset.UtcNow;
-    using var places = OvertureRelease.Download(release, arguments.Bounds);
-    Console.WriteLine($"Read after {watch.Elapsed.TotalSeconds:F1} s. Delivering ...");
+    using ISource source = arguments.Source == Arguments.Osm
+        ? await OsmExtract.DownloadAsync(arguments)
+        : OvertureRelease.Download(arguments.Release ?? await OvertureRelease.FindLatestAsync(), arguments.Bounds);
+    Console.WriteLine($"Read {source.Release} after {watch.Elapsed.TotalSeconds:F1} s. Delivering ...");
 
-    var delivery = new Delivery("overture", release, arguments.Region, arguments.Bounds, retrievedAt);
-    var (batch, records) = await Intake.DeliverAsync(connectionString, delivery, places.Read());
-    Console.WriteLine($"Delivery {batch} is complete: {records} records, {places.Skipped} skipped without a usable name, {watch.Elapsed.TotalSeconds:F1} s.");
+    var delivery = new Delivery(source.Key, source.Release, arguments.Region, arguments.Bounds, retrievedAt);
+    var (batch, records) = await Intake.DeliverAsync(connectionString, delivery, source.Read());
+    Console.WriteLine($"Delivery {batch} is complete: {records} records, {watch.Elapsed.TotalSeconds:F1} s.");
+    foreach (var line in source.Report())
+    {
+        Console.WriteLine($"  {line}");
+    }
+
     return 0;
 }
 catch (UsageException exception)

@@ -1,4 +1,12 @@
 {
-  "london": [-0.52, 51.28, 0.34, 51.70],
-  "vienna": [16.18, 48.11, 16.58, 48.33]
+  "london": {
+    "bounds": [-0.52, 51.28, 0.34, 51.70],
+    "country": "GB",
+    "osm": "https://download.bbbike.org/osm/bbbike/London/London.osm.pbf"
+  },
+  "vienna": {
+    "bounds": [16.18, 48.11, 16.58, 48.33],
+    "country": "AT",
+    "osm": "https://download.bbbike.org/osm/bbbike/Wien/Wien.osm.pbf"
+  }
 }

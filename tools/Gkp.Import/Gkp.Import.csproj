@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="regions.json" LogicalName="regions.json" />
+    <EmbeddedResource Include="$(RepositoryRoot)database/reference/source-categories.json" LogicalName="source-categories.json" />
     <InternalsVisibleTo Include="Gkp.Import.Tests" />
   </ItemGroup>
 </Project>
