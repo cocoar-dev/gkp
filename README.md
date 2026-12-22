@@ -14,6 +14,8 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 { "ConnectionStrings": { "Catalog": "Host=…" } }
 ```
 
+The service answers a limited number of requests at the same time and refuses the rest with `503` and `Retry-After`. `Load__Parallel` (16), `Load__Waiting` (100) and `Load__TimeoutSeconds` (10) change the limits.
+
 ## Import
 
 An optional tool delivers places of Overture Maps and OpenStreetMap, and what Wikidata adds to them, into the schema `intake`, with a role that has the rights of [importer-role.sql](database/importer-role.sql).

@@ -32,6 +32,7 @@ builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 builder.Services.AddLog()
     .AddCatalog()
     .AddSingleton<DatabaseState>()
+    .AddSingleton<DatabaseProbe>()
     .AddHostedService<DatabaseStartup>()
     .AddHostedService<EntryExpiry>()
     .AddHostedService<PublishingService>()
@@ -72,6 +73,7 @@ app.UseChangeHeader();
 app.Use((http, next) => http.Request.Path.StartsWithSegments("/api") && !http.RequestServices.GetRequiredService<DatabaseState>().IsReady
     ? throw ProblemException.Unavailable("The database is not ready yet.")
     : next(http));
+app.UseLoadLimit();
 
 app.MapHealth();
 app.MapIdentity();

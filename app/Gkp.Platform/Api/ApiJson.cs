@@ -16,7 +16,7 @@ internal static class ApiJson
         options.RespectNullableAnnotations = true;
         options.AllowDuplicateProperties = false;
         options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
-        options.TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RequireParameters } };
+        options.TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RequireParameters, RefuseNullItems } };
     }
 
     /// <summary>
@@ -31,6 +31,21 @@ internal static class ApiJson
             {
                 property.IsRequired = true;
             }
+        }
+    }
+
+    /// <summary><see cref="JsonSerializerOptions.RespectNullableAnnotations"/> does not look into lists. None of the contract has an item that may be null.</summary>
+    private static void RefuseNullItems(JsonTypeInfo type)
+    {
+        if (type is { Kind: JsonTypeInfoKind.Enumerable, ElementType.IsValueType: false })
+        {
+            type.OnDeserialized = list =>
+            {
+                if (((System.Collections.IEnumerable)list).Cast<object?>().Contains(null))
+                {
+                    throw new JsonException("A list must not contain null.");
+                }
+            };
         }
     }
 }

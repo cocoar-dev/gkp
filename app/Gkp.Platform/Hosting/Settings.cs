@@ -38,6 +38,7 @@ internal static class Settings
                 .. Section<LoggingSettings>(rule, files, "Logging"),
                 .. Section<AuthSettings>(rule, files, "Auth"),
                 .. Section<MapSettings>(rule, files, "Map"),
+                .. Section<LoadSettings>(rule, files, "Load"),
                 .. Section<HealthSettings>(rule, files, "Health"),
             ],
             // The service is built with these once. The others follow a change of the files.
@@ -47,6 +48,7 @@ internal static class Settings
                 setup.ConcreteType<LoggingSettings>().AsSingleton(),
                 setup.ConcreteType<AuthSettings>().AsSingleton(),
                 setup.ConcreteType<MapSettings>().AsSingleton(),
+                setup.ConcreteType<LoadSettings>().AsSingleton(),
             ]));
     }
 

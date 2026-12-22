@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Gkp.Platform.Catalog;
 using Gkp.Platform.Editing;
+using Gkp.Platform.Hosting;
 using Gkp.Platform.Identity;
 using Gkp.Platform.Quality;
 using Gkp.Platform.Search;
@@ -26,13 +27,13 @@ internal static class CatalogEndpoints
             new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map))
             .RequireAuthorization();
 
-        var read = api.MapGroup("").RequireAuthorization(Permissions.Read);
+        var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();
 
         read.MapGet("/reference", (Reference reference, CatalogReader catalog, CancellationToken cancellationToken) =>
             catalog.Read(async s => new ReferenceAnswer(reference.Groups, reference.Categories, reference.Features, [PlaceReader.Editorial, .. await s.Connection.Query(
                 "select key, name, license, license_url, attribution from catalog.source order by key",
                 row => new SourceInfo(row.GetString(0), row.GetString(1), row.GetString(2), row.Optional<string>(3), row.Optional<string>(4)),
-                cancellationToken)], Attributes.All, await s.Regions(supplements: false, cancellationToken)), cancellationToken));
+                s.CancellationToken)], Attributes.All, await s.Regions(supplements: false)), cancellationToken));
 
         read.MapGet("/places", (PlaceSearch search, string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox,
             int? limit, bool? includeClosed, CancellationToken cancellationToken) =>
@@ -64,7 +65,7 @@ internal static class CatalogEndpoints
 
     private static void MapInspecting(RouteGroupBuilder api)
     {
-        var edit = api.MapGroup("").RequireAuthorization(Permissions.Edit);
+        var edit = api.MapGroup("").RequireAuthorization(Permissions.Edit).LimitQuestions();
         edit.MapGet("/places/{id:guid}/sources", (Guid id, PlaceInspection inspection, CancellationToken cancellationToken) =>
             inspection.Sources(id, cancellationToken));
         edit.MapGet("/places/{id:guid}/history", (Guid id, PlaceInspection inspection, CancellationToken cancellationToken) =>
@@ -76,7 +77,7 @@ internal static class CatalogEndpoints
 
     private static void MapEditing(RouteGroupBuilder api)
     {
-        var edit = api.MapGroup("/places").RequireAuthorization(Permissions.Edit);
+        var edit = api.MapGroup("/places").RequireAuthorization(Permissions.Edit).LimitChanges();
 
         edit.MapPost("", async (
             CreatePlace request, ClaimsPrincipal user, PlaceEditor editor, CatalogReader catalog, PlaceReader places, CancellationToken cancellationToken) =>

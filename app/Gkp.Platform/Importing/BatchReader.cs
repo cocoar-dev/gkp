@@ -13,7 +13,7 @@ public sealed class BatchReader(CatalogReader catalog)
         from intake.batch order by id desc
         """, row => new IntakeInfo(
             row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetFieldValue<DateTimeOffset>(5),
-            row.GetBoolean(6), row.IsDBNull(7) ? null : row.GetInt32(7)), cancellationToken), cancellationToken);
+            row.GetBoolean(6), row.IsDBNull(7) ? null : row.GetInt32(7)), s.CancellationToken), cancellationToken);
 
     public Task<List<BatchInfo>> All(CancellationToken cancellationToken) => Read(null, cancellationToken);
 
@@ -33,5 +33,5 @@ public sealed class BatchReader(CatalogReader catalog)
             row.GetFieldValue<JsonElement>(9).Deserialize<Finding[]>(CatalogEngine.Json)!,
             row.IsDBNull(10) ? null : row.GetFieldValue<JsonElement>(10).Deserialize<BatchResult>(CatalogEngine.Json),
             row.Optional<string>(11), row.IsDBNull(12) ? null : row.GetInt64(12), row.Optional<string>(13)),
-        cancellationToken, new Npgsql.NpgsqlParameter { Value = id ?? (object)DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bigint }), cancellationToken);
+        s.CancellationToken, new Npgsql.NpgsqlParameter { Value = id ?? (object)DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bigint }), cancellationToken);
 }

@@ -98,6 +98,8 @@ try {
     "imresamu/postgis:18-3.6.1-alpine3.23");
   const ready = () => until("the service is ready", async () => (await get("/health/ready")).status === 200, 90);
   await ready();
+  await until("Docker sees that the service is healthy",
+    async () => (await docker("inspect", "--format", "{{.State.Health.Status}}", platform)) === "healthy", 60);
   passed("ready with an empty database");
 
   // Who may do what
