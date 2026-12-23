@@ -23,12 +23,19 @@ public sealed class CatalogOverview(CatalogReader catalog)
             return last;
         }
 
-        var categories = await snapshot.Connection.Query($$"""
-            select category, count(*)::int, (array_agg(facts #> '{image,value}' order by prominence desc, id)
-              filter (where case when prominence >= $1 then (facts #>> '{image,value,width}')::int >= $2 end))[1]
-            from catalog.place
-            where merged_into is null and not withdrawn and operating_status <> 'permanently_closed'
-            group by category order by 2 desc, 1
+        // Counted apart from the pictures: with one question for both, the database reads the places in the order of their categories, one by one.
+        var categories = await snapshot.Connection.Query("""
+            with kind as (
+              select category, count(*)::int as places from catalog.place
+              where merged_into is null and not withdrawn and operating_status <> 'permanently_closed'
+              group by category)
+            select kind.category, kind.places, best.picture
+            from kind left join lateral (
+              select facts #> '{image,value}' as picture from catalog.place
+              where category = kind.category and merged_into is null and not withdrawn and operating_status <> 'permanently_closed'
+                and prominence >= $1 and (facts #>> '{image,value,width}')::int >= $2
+              order by prominence desc, id limit 1) best on true
+            order by 2 desc, 1
             """, row => new CategoryOverview(
                 row.GetString(0), row.GetInt32(1), row.IsDBNull(2) ? null : row.GetFieldValue<JsonElement>(2).Deserialize<Image>(CatalogEngine.Json)),
             snapshot.CancellationToken, LeastProminence, LeastWidth);
