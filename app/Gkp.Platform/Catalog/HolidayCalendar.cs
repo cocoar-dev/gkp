@@ -15,6 +15,9 @@ internal static class HolidayCalendar
         return holidays is null ? null : Between(holidays, from, until);
     }
 
+    /// <summary>Whether somebody has listed the holidays at places in a time zone.</summary>
+    public static bool Knows(string zone) => Holidays(zone, default, default) is not null;
+
     /// <summary>Christmas Eve and New Year's Eve, which are no holidays.</summary>
     public static IReadOnlyList<DateOnly> SpecialDays(DateOnly from, DateOnly until) => Between(year => [new(year, 12, 24), new(year, 12, 31)], from, until);
 

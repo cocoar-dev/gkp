@@ -16,6 +16,8 @@ internal sealed class AgentTools(CatalogReader catalog, PlaceSearch search, Plac
         Finds places by name, kind, address or area. Give a text, an area, or both. A text can combine them, such as 'pubs in Exampletown'
         or 'Example Books High Street', and tolerates typing errors. For what is around a point, give lat, lon and radius without a text,
         and a category to narrow it.
+        It also tells what is open: 'which pubs near here are open at 18:00' is one search with at and opening='open'. Do not ask
+        get_opening_hours place by place for that.
         """)]
     public Task<FoundPlaces> Search(
         [Description("What to look for, in English or German: a name, a kind of place, a street or town, or a combination. Example: 'modern art museum'")]
@@ -34,15 +36,25 @@ internal sealed class AgentTools(CatalogReader catalog, PlaceSearch search, Plac
         int? limit = null,
         [Description("Also give places that are closed for good, for example to find out whether one still exists. false if missing.")]
         bool? includeClosed = null,
-        CancellationToken cancellationToken = default) =>
-        search.Search(PlaceSearch.Question(q, category, feature, lat, lon, radius, null, limit ?? DefaultHits, includeClosed), async (snapshot, answer) =>
+        [Description("Tells of every hit whether it is open at this moment and until when. 'now', or a date and time local to the places, without a zone. Example: '2026-12-26T18:00'")]
+        string? at = null,
+        [Description("""
+            Only places in one of these states at that moment, or now if at is missing: 'open', 'closed' and 'unknown', separated by commas.
+            'open' leaves out the many places whose hours nobody knows, 'open,unknown' keeps them. Example: 'open'
+            """)]
+        string? opening = null,
+        CancellationToken cancellationToken = default)
+    {
+        var question = PlaceSearch.Question(q, category, feature, lat, lon, radius, null, limit ?? DefaultHits, includeClosed, at, opening);
+        return search.Search(question, async (snapshot, answer) =>
             new FoundPlaces(
                 [.. answer.Items.Select(p => new FoundPlace(
                     p.Id, p.Name, p.Category, p.Address, p.Position, p.PositionDoubtful, p.Metres, p.ShortDescription,
-                    p.OperatingStatus is OperatingStatus.TemporarilyClosed or OperatingStatus.PermanentlyClosed ? p.OperatingStatus : null))],
-                answer.Truncated, answer.Coverage, [.. AgentNotes.On(answer)],
+                    p.OperatingStatus is OperatingStatus.TemporarilyClosed or OperatingStatus.PermanentlyClosed ? p.OperatingStatus : null, p.Opening))],
+                answer.Truncated, answer.Coverage, [.. AgentNotes.On(question, answer)],
                 Credits(await snapshot.Sources(), answer.Items.SelectMany(p => p.Sources))),
             cancellationToken);
+    }
 
     [McpServerTool(Name = "get_place", Title = "Get a place", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Tells what the catalog knows about one place: address, contact, description, picture, whether it still operates, and what is not known.")]
@@ -84,16 +96,22 @@ internal sealed class AgentTools(CatalogReader catalog, PlaceSearch search, Plac
     }
 
     [McpServerTool(Name = "get_opening_hours", Title = "Get opening hours", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Tells for each day from one date to another when a place is open, with public holidays taken into account. Without dates it is the next 7 days.")]
+    [Description("""
+        Tells for each day from one date to another when one place is open, with public holidays taken into account. Without dates it is the next 7 days.
+        With at it also tells whether the place is open at that moment and until when. To find out which of several places are open, use
+        search_places with at and opening instead.
+        """)]
     public async Task<PlaceHours> Hours(
         [Description("The id of the place, from search_places. Example: '0197c2a4-5d1e-7c3a-9b60-2f4e8d1a7c55'")] string id,
         [Description("The first day. Today at the place if missing. Example: '2026-07-14'")] string? from = null,
         [Description("The last day. Six days after the first one if missing. Example: '2026-07-16'")] string? until = null,
+        [Description("Also tells whether the place is open at this moment. 'now', or a date and time local to the place, without a zone. The days do not depend on it. Example: '2026-07-14T18:00'")]
+        string? at = null,
         CancellationToken cancellationToken = default)
     {
-        var answer = await hours.Read(AgentArguments.Id(id), AgentArguments.Day("from", from), AgentArguments.Day("until", until), cancellationToken);
+        var answer = await hours.Read(AgentArguments.Id(id), AgentArguments.Day("from", from), AgentArguments.Day("until", until), Moment.Parse(at), cancellationToken);
         return new(
-            answer.Id, answer.Known, answer.TimeZone,
+            answer.Id, answer.Known, answer.TimeZone, answer.Opening,
             [.. answer.Days.Select(d => new PlaceDay(d.Date, d.Date.DayOfWeek, d.Status, d.Reason, d.Intervals, d.Note))],
             [.. AgentNotes.On(answer)], answer.Source is { } source ? new(source.Name, source.License, null, null) : null);
     }

@@ -222,6 +222,41 @@ public sealed class AgentTests(Platform platform) : DeliveryTests(platform)
     }
 
     [Fact]
+    public async Task Tells_in_one_search_what_is_open()
+    {
+        var known = await Create("Abendmuseum Eins", "museum", 63, 13, Hours("mo"));
+        await Create("Abendmuseum Zwei", "museum", 63.001, 13);
+        // A Monday. Nobody has listed the holidays in Norway.
+        var answer = await Ask("search_places", new { q = "abendmuseum", at = "2026-07-13T12:00", opening = "open" });
+        var hit = Assert.Single(answer.GetProperty("places").EnumerateArray());
+        Assert.Equal(known.Id, hit.GetProperty("id").GetGuid());
+        Assert.Equal(new Opening("2026-07-13T12:00", "open", "2026-07-13T18:00"), hit.GetProperty("opening").Deserialize<Opening>(Json));
+        Assert.Contains(Texts(answer, "notes"), n => n.Contains("opening hours are not known are not in this answer"));
+        Assert.Contains(Texts(answer, "notes"), n => n.Contains("public holidays there are not known"));
+
+        answer = await Ask("search_places", new { q = "abendmuseum", at = "2026-07-13T12:00", opening = "open,unknown" });
+        Assert.Equal(["open", "unknown"], answer.GetProperty("places").EnumerateArray().Select(p => p.GetProperty("opening").GetProperty("status").GetString()!).Order());
+        Assert.DoesNotContain(Texts(answer, "notes"), n => n.Contains("are not in this answer"));
+
+        answer = await Ask("search_places", new { q = "abendmuseum", at = "2026-07-13T20:00", opening = "open" });
+        Assert.Empty(answer.GetProperty("places").EnumerateArray());
+        Assert.Contains(Texts(answer, "notes"), n => n.Contains("Search without 'opening'"));
+    }
+
+    [Fact]
+    public async Task Tells_whether_a_place_is_open_at_a_moment()
+    {
+        var place = await Create("Mittagsmuseum", "museum", 48.24, 16.33, Hours("mo", "tu"));
+        var answer = await Ask("get_opening_hours", new { id = place.Id, from = "2026-07-13", until = "2026-07-13", at = "2026-07-13T19:00" });
+        Assert.Equal(new Opening("2026-07-13T19:00", "closed", "2026-07-14T10:00"), answer.GetProperty("opening").Deserialize<Opening>(Json));
+        Assert.Empty(Texts(answer, "notes"));
+        // The day is known, the moment is not.
+        answer = await Ask("get_opening_hours", new { id = place.Id, from = "2026-07-13", until = "2026-07-13", at = "2026-07-15T12:00" });
+        Assert.Contains("nobody knows the hours", Assert.Single(Texts(answer, "notes")));
+        Assert.False((await Ask("get_opening_hours", new { id = place.Id })).TryGetProperty("opening", out _));
+    }
+
+    [Fact]
     public async Task Says_when_the_sources_contradict_each_other()
     {
         var id = Guid.CreateVersion7();
@@ -237,6 +272,8 @@ public sealed class AgentTests(Platform platform) : DeliveryTests(platform)
         await Platform.Import("osm", "contradiction", Vienna, ("contradiction", id, Claims("08:00")));
         Assert.Equal(["opening_hours"], Texts(await Ask("get_place", new { id }), "contradictory"));
         Assert.Contains("contradict each other", Texts(await Ask("get_opening_hours", new { id, from = "2026-07-13", until = "2026-07-13" }), "notes")[0]);
+        var search = await Ask("search_places", new { q = "streitmuseum", at = "2026-07-13T12:00" });
+        Assert.Contains("contradict each other about the hours of: Streitmuseum", Assert.Single(Texts(search, "notes")));
     }
 
     [Fact]
@@ -271,6 +308,8 @@ public sealed class AgentTests(Platform platform) : DeliveryTests(platform)
     [InlineData("search_places", """{"query":"museum"}""", "has no argument 'query'. There are: q, category")]
     [InlineData("search_places", """{"q":"a","lat":"north","lon":16}""", "'lat' must be of the type number")]
     [InlineData("search_places", """{"q":"a","limit":0}""", "'limit' must be at least 1")]
+    [InlineData("search_places", """{"q":"a","at":"18:00"}""", "'at' must be 'now' or a local date and time")]
+    [InlineData("search_places", """{"q":"a","opening":"opened"}""", "one or more of open, closed and unknown")]
     [InlineData("get_place", "{}", "needs the argument 'id'")]
     [InlineData("get_place", """{"id":"Uhrenmuseum"}""", "search_places finds it by the name")]
     [InlineData("get_place", """{"id":"0197c2a4-5d1e-7c3a-9b60-2f4e8d1a7c55"}""", "There is no place 0197c2a4")]

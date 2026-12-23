@@ -22,7 +22,16 @@ internal sealed record FoundPlace(
     [property: Description("True when the place may well be somewhere else.")] bool? PositionDoubtful,
     [property: Description("Distance to the point of the search.")] double? DistanceMetres,
     [property: Description("By language.")] LocalizedText? ShortDescription,
-    [property: Description("Only given when the place is known to be closed for a time or for good.")] OperatingStatus? Closed);
+    [property: Description("Only given when the place is known to be closed for a time or for good.")] OperatingStatus? Closed,
+    [property: Description(Moments.Opening)] Opening? Opening);
+
+internal static class Moments
+{
+    public const string Opening = """
+        Only given when asked for with 'at' or 'opening'. The status is 'open', 'closed' or 'unknown', which does not mean closed, at the local time 'at'.
+        'changesAt' is when an open place closes or a closed one opens; it is missing when nobody can say or when that is not within 7 days.
+        """;
+}
 
 internal sealed record PlaceDetails
 {
@@ -88,6 +97,7 @@ internal sealed record PlaceHours(
     Guid Id,
     [property: Description("Whether the catalog has opening hours of the place at all.")] bool Known,
     [property: Description("All times are local to it.")] string? TimeZone,
+    [property: Description(Moments.Opening)] Opening? Opening,
     IReadOnlyList<PlaceDay> Days,
     [property: Description("What to consider before using the answer.")] IReadOnlyList<string> Notes,
     [property: Description("Where the hours are from. Name it when you pass them on.")] Credit? Source);

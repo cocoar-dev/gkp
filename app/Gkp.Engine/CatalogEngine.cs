@@ -85,6 +85,9 @@ public sealed class CatalogEngine
 
     public HoursAnswer Hours(HoursRequest request) => Call<HoursRequest, HoursAnswer>("hours", request);
 
+    /// <summary>Whether each place is open at a moment.</summary>
+    public IReadOnlyList<Opening> Openings(IReadOnlyList<OpeningRequest> requests) => Call<Batch<OpeningRequest>, Batch<Opening>>("opening", new(requests)).Items;
+
     public IReadOnlyList<RankedCandidate> Rank(RankRequest request) => Call<RankRequest, Batch<RankedCandidate>>("rank", request).Items;
 
     private static TAnswer Call<TRequest, TAnswer>(string operation, TRequest request) =>
