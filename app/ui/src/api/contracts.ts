@@ -619,12 +619,25 @@ export interface SourceInfo {
   attribution?: Optional<string>;
 }
 
+export interface SignInOptions {
+  /** Whether this page asks for a code or a passkey itself. Otherwise `/auth/sign-in` leads to the provider. */
+  ownPage: boolean;
+}
+
+/** What the browser needs for one use of a passkey, in the JSON of WebAuthn. */
+export interface PasskeyCeremony<T> {
+  ceremonyId: string;
+  options: T;
+}
+
 export type Permission = 'read' | 'suggest' | 'edit' | 'publish' | 'admin';
 
 export interface MeAnswer {
   name: string;
   permissions: Permission[];
   signIn: 'development' | 'oidc';
+  /** Whether this session can set up a passkey here. */
+  passkeys: boolean;
   map: MapSettings;
   /** Where agents reach their endpoint. Missing when it is not configured. */
   agentAddress?: Optional<string>;

@@ -6,6 +6,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly detail: string | null,
+    /** Seconds until it makes sense to try again, when the service says so. */
+    readonly retryAfter: number | null = null,
   ) {
     super(detail ?? code);
   }
@@ -45,15 +47,34 @@ async function request<T>(method: string, path: string, options: { query?: Query
   // An identifier nobody knows is an answer, not a failure.
   if (isPlaceAnswer(content)) return content as T;
   const problem = content as { code?: string; detail?: string } | null;
-  throw new ApiError(response.status, problem?.code ?? `http_${response.status}`, problem?.detail ?? null);
+  throw new ApiError(response.status, problem?.code ?? `http_${response.status}`, problem?.detail ?? null, Number(response.headers.get('Retry-After')) || null);
 }
 
 function isPlaceAnswer(content: unknown): boolean {
   return typeof content === 'object' && content !== null && 'resolution' in content;
 }
 
-const get = <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>('GET', `/api/v1${path}`, { query, signal });
-const post = <T>(path: string, body?: object) => request<T>('POST', `/api/v1${path}`, { body });
+let signedInAgain: () => Promise<void> | null = () => null;
+/** Sets what a question waits for when nobody is signed in any more. Null when there is nothing to wait for. */
+export function whenSignedOut(wait: typeof signedInAgain): void {
+  signedInAgain = wait;
+}
+
+/** Asks the API. A question that finds nobody signed in was not even looked at, so it can be asked again after that. */
+async function ask<T>(...question: Parameters<typeof request>): Promise<T> {
+  for (;;) {
+    try {
+      return await request<T>(...question);
+    } catch (error) {
+      const again = error instanceof ApiError && error.status === 401 ? signedInAgain() : null;
+      if (!again) throw error;
+      await again;
+    }
+  }
+}
+
+const get = <T>(path: string, query?: Query, signal?: AbortSignal) => ask<T>('GET', `/api/v1${path}`, { query, signal });
+const post = <T>(path: string, body?: object) => ask<T>('POST', `/api/v1${path}`, { body });
 const place = (id: string) => `/places/${encodeURIComponent(id)}`;
 
 export interface SearchQuestion {
@@ -73,7 +94,8 @@ export interface SearchQuestion {
 }
 
 export const api = {
-  me: () => get<C.MeAnswer>('/me'),
+  /** Says at once when nobody is signed in. */
+  me: () => request<C.MeAnswer>('GET', '/api/v1/me'),
   reference: () => get<C.ReferenceAnswer>('/reference'),
   overview: () => get<C.OverviewAnswer>('/overview'),
   search: (question: SearchQuestion, signal?: AbortSignal) => get<C.SearchAnswer>('/places', { ...question }, signal),
@@ -83,7 +105,7 @@ export const api = {
   history: (id: string) => get<C.HistoryItem[]>(`${place(id)}/history`),
   create: (body: C.CreatePlace) => post<C.PlaceAnswer>('/places', body),
   similar: (body: C.SimilarQuestion) => post<C.SimilarPlace[]>('/places/similar', body),
-  edit: (id: string, body: C.EditPlace) => request<C.PlaceAnswer>('PUT', `/api/v1${place(id)}/entries`, { body }),
+  edit: (id: string, body: C.EditPlace) => ask<C.PlaceAnswer>('PUT', `/api/v1${place(id)}/entries`, { body }),
   withdraw: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/withdraw`, body),
   reinstate: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/reinstate`, body),
   unmerge: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/unmerge`, body),
@@ -103,7 +125,20 @@ export const api = {
   state: () => get<C.StateAnswer>('/admin/state'),
   callers: () => get<C.CallerInfo[]>('/admin/callers'),
   directory: () => get<C.DirectoryAnswer>('/admin/directory'),
-  disconnect: (id: string) => request<null>('DELETE', `/api/v1/admin/connections/${encodeURIComponent(id)}`),
+  disconnect: (id: string) => ask<null>('DELETE', `/api/v1/admin/connections/${encodeURIComponent(id)}`),
   activity: (question: { limit?: number; before?: string; actor?: string; kind?: string }) => get<C.ActivityAnswer>('/admin/activity', question),
-  signOut: () => request<null>('POST', '/auth/sign-out'),
+};
+
+const step = <T>(path: string, body?: object) => request<T>('POST', `/auth/${path}`, { body });
+
+/** The steps of signing in. They answer with a cookie that no script can read. */
+export const auth = {
+  options: () => request<C.SignInOptions>('GET', '/auth/options'),
+  sendCode: (email: string) => step<null>('code', { email }),
+  redeemCode: (email: string, code: string) => step<null>('code/redeem', { email, code }),
+  beginPasskey: () => step<C.PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>>('passkey/begin'),
+  redeemPasskey: (ceremonyId: string, credential: AuthenticationResponseJSON) => step<null>('passkey', { ceremonyId, credential }),
+  beginNewPasskey: () => step<C.PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>('passkeys/begin'),
+  addPasskey: (ceremonyId: string, credential: RegistrationResponseJSON) => step<null>('passkeys', { ceremonyId, credential }),
+  signOut: () => step<null>('sign-out'),
 };

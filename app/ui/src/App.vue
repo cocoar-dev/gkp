@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CoarAvatar, CoarBadge, CoarButton, CoarIcon, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner } from '@cocoar/vue-ui';
+import { CoarAvatar, CoarBadge, CoarButton, CoarIcon, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner, useOverlay } from '@cocoar/vue-ui';
 import { computed, watch, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { adminPages, allowedAdminPages } from './admin-pages';
@@ -11,10 +11,12 @@ import { useFeedback } from './feedback';
 import { type TextKey, useText } from './i18n';
 import { openReports, refreshOpenReports } from './open-reports';
 import { loadSession, may, session, signIn } from './session';
+import SignInView from './views/SignInView.vue';
 
 const route = useRoute();
 const { t } = useText();
 const { describe } = useFeedback();
+const overlays = useOverlay();
 
 const mayAdminister = computed(() => allowedAdminPages().length > 0);
 const pages = computed(() =>
@@ -35,24 +37,31 @@ const current = computed(() => parts[String(route.name)] ?? route.name);
 const allowed = computed(() => (route.name === 'admin' ? mayAdminister.value : may(route.meta.needs ?? 'read')));
 
 watchEffect(() => {
+  if (session.state === 'signed_out') return void (document.title = `${t('signIn.action')} · ${t('app.name')}`);
   const page = administration.find((p) => p.name === route.name) ?? pages.value.find((p) => p.name === current.value);
   document.title = page ? `${t(page.text)} · ${t('app.name')}` : t('app.name');
 });
-watch(() => session.state, (state) => state === 'ready' && may('edit') && refreshOpenReports());
+watch(() => session.state, (state) => {
+  if (state === 'ready' && may('edit')) void refreshOpenReports();
+  // An open dialog would lie over the sign-in page and keep the keyboard to itself.
+  if (state === 'signed_out') overlays.closeAll();
+});
 </script>
 
 <template>
   <a class="visually-hidden" href="#content">{{ t('app.skip') }}</a>
   <div v-if="session.state === 'loading'" class="middle"><CoarSpinner size="l" :label="t('coar.ui.button.loading')" /></div>
+  <SignInView v-else-if="session.state === 'signed_out' && session.ownPage" />
   <main v-else-if="session.state !== 'ready'" class="middle">
-    <StateMessage v-if="session.state === 'signed_out'" icon="lock" :title="t('signIn.title')" :text="t('signIn.text')">
+    <StateMessage v-if="session.state === 'signed_out'" icon="lock" :title="t('signIn.title')" :text="t('signIn.needed')">
       <CoarButton icon-start="log-in" @click="signIn">{{ t('signIn.action') }}</CoarButton>
     </StateMessage>
     <StateMessage v-else icon="triangle-alert" :title="t('error.title')" :text="describe(session.error)">
       <CoarButton icon-start="refresh-cw" @click="loadSession">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
   </main>
-  <div v-else class="shell">
+  <!-- Stays as it is while somebody whose session ended signs in again. -->
+  <div v-if="session.me" v-show="session.state === 'ready'" class="shell">
     <CoarNavbar class="top" :elevated="false" bordered>
       <template #start>
         <RouterLink class="brand" :to="{ name: 'home' }"><FlareMark /><span>{{ t('app.name') }}</span></RouterLink>
