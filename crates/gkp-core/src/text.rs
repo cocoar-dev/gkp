@@ -244,6 +244,11 @@ const MOST_WORDS: usize = 6;
 /// How far the places of a city are from its middle, in metres.
 const CITY_REACH: f64 = 20_000.0;
 
+/// Whether one of the words of a text says which place or which street is meant. A letter alone is a word that is still being typed.
+fn tells(text: &str) -> bool {
+    fold(text).split(' ').any(|word| word.chars().nth(1).is_some() && tells_apart(word))
+}
+
 /// Folded words between a kind and where to look for it: `pubs near`, `Hotels im`.
 const BEFORE_A_PLACE: &[&str] = &[
     "in", "im", "am", "an", "at", "near", "nearby", "around", "by", "close", "next", "bei", "beim", "nahe", "naehe", "neben",
@@ -288,7 +293,6 @@ fn split(request: &QueryRequest) -> Vec<Split> {
     if words.len() > MOST_WORDS {
         return vec![];
     }
-    let tells = |text: &str| fold(text).split(' ').any(tells_apart);
     let mut splits = Vec::new();
     for i in 1..words.len() {
         let (left, right) = (words[..i].join(" "), words[i..].join(" "));
@@ -318,14 +322,14 @@ fn split_kinds(request: &QueryRequest) -> Vec<KindSplit> {
             let folded = fold(&place.join(" "));
             let is_city = |word: &str| word_weight(word) <= CITY;
             let city = !folded.is_empty() && folded.split(' ').all(is_city);
-            if place.len() > MOST_WORDS || !city && !folded.split(' ').any(tells_apart) {
+            if place.len() > MOST_WORDS || !city && !tells(&folded) {
                 continue;
             }
             // `Example Town London` is called Example Town.
             let own = place.iter().rposition(|word| !is_city(&fold(word))).map_or(place, |last| &place[..=last]);
             splits.push(KindSplit {
                 kind: to_keys(vec![kind.join(" ")]),
-                address: (!city).then(|| asked(place.join(" "), request.similar, |word| fold(word).split(' ').any(tells_apart))),
+                address: (!city).then(|| asked(place.join(" "), request.similar, tells)),
                 landmark: to_keys(vec![place.join(" "), own.join(" ")]),
                 metres: if city { CITY_REACH } else { NEARBY },
             });
@@ -473,8 +477,8 @@ mod tests {
         assert_eq!(splits("Muster 1060"), [pair("muster", "1060"), pair("1060", "Muster")]);
         assert_eq!(splits("Muster Beispielstraße 12")[0], pair("muster", "Beispielstraße 12"));
         assert!(!splits("Muster Beispiel Straße").contains(&pair("muster beispiel", "Straße")));
-        // The town alone, a kind of place alone and a number alone say nothing.
-        for text in ["", "muster", "muster wien", "hotel wien", "cafe beispielgasse", "muster 12", "muster street"] {
+        // The town alone, a kind of place alone, a number alone and a letter alone say nothing.
+        for text in ["", "muster", "muster wien", "hotel wien", "cafe beispielgasse", "muster 12", "muster street", "muster b"] {
             assert_eq!(splits(text), [], "{text}");
         }
         assert_eq!(splits("one two three four five six seven"), []);
@@ -520,9 +524,16 @@ mod tests {
             assert!(has(text, "bars", place, landmark), "{text}");
         }
         assert!(has("fast food Muster", "fast food", "Muster", "muster"));
-        for text in
-            ["", "bars", "bars in", "bars 12", "bars street", "museum of london", "bars in one two three four five six seven"]
-        {
+        for text in [
+            "",
+            "bars",
+            "bars in",
+            "bars 12",
+            "bars street",
+            "bars m",
+            "museum of london",
+            "bars in one two three four five six seven",
+        ] {
             assert!(split_kinds(&asking(text)).iter().all(|s| s.kind[0] != "bars" && s.kind[0] != "museum"), "{text}");
         }
     }

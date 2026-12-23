@@ -20,6 +20,11 @@ public sealed record SearchQuestion(
 {
     /// <summary>Places whose hours nobody knows are not wanted.</summary>
     public bool OnlyKnownHours => Opening?.Contains(PlaceSearch.UnknownState) == false;
+
+    /// <summary>How far the area goes from its middle, in metres.</summary>
+    public double Reach => Radius ?? (Box is { } box
+        ? 112_500 / 2 * double.Hypot(box.North - box.South, (box.East - box.West) * Math.Cos(double.DegreesToRadians(Math.Min(Math.Abs(box.South), Math.Abs(box.North)))))
+        : double.PositiveInfinity);
 }
 
 /// <summary>Selects candidates with the indexes of the database. Their order is up to the engine.</summary>
@@ -28,11 +33,17 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
     public const string UnknownState = "unknown";
-    private const string ClosedState = "closed";
+    internal const string ClosedState = "closed";
     private const int MaxCandidates = 300;
 
+    /// <summary>So many places with every word of the text are an answer without any whose name is only similar. So is one that is well known.</summary>
+    private const int Enough = 100;
+
+    /// <summary>The same for places of a kind or a name that are also where the text says.</summary>
+    private const int Answered = 2;
+
     /// <summary>How many times more candidates are read when most of them may drop out: at midnight few places are open.</summary>
-    private const int MoreWithKnownHours = 3;
+    internal const int MoreWithKnownHours = 3;
 
     /// <summary>Candidates whose name and address share the text. The name has to match as well, so they are few.</summary>
     private const int MaxAddressed = 100;
@@ -45,7 +56,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     private const int MaxOfKind = 100;
 
     /// <summary>The order of a place <c>p</c> when nothing else decides. The engine puts doubtful places last as well.</summary>
-    private const string BestKnown = "p.position_doubt is not null, p.prominence desc, p.id";
+    internal const string BestKnown = "p.position_doubt is not null, p.prominence desc, p.id";
 
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
@@ -114,8 +125,36 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
         {
             var named = Named(keys);
             (KindSplit Asked, Kind Kind)[] kinds = [.. asked.Kinds.Select(k => (k, Named(k.Kind))).Where(k => k.Item2.IsKnown)];
-            var landmarks = await Landmarks(snapshot, question, [.. asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
-            var (candidates, capped, incomplete) = await Candidates(snapshot, question, asked, named, kinds, landmarks, keys, categories, features);
+            var selected = new Candidates(snapshot, question, reference, keys, categories, features);
+            List<Landmark> landmarks = [];
+            if (keys.Length == 0)
+            {
+                await Around(selected);
+            }
+            else
+            {
+                await snapshot.Connection.Execute(
+                    "select set_config('pg_trgm.word_similarity_threshold', $1, true), set_config('pg_trgm.strict_word_similarity_threshold', $2, true)",
+                    snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture), SimilarWords.ToString(CultureInfo.InvariantCulture));
+                await Direct(selected, keys, named);
+                var known = selected.Found.Values.Where(c => !c.Doubtful && c.Prominence >= asked.Landmarks.Prominence).ToArray();
+                // One or two letters are only compared with the best known places, so one of them says nothing about the others.
+                var enough = (known.Length > 0 && keys.Any(k => k.Length > Prefix)) || selected.Found.Count >= Enough;
+                // `Example Museum` is this one, and not every museum in Example.
+                if (known.Any(c => c.Keys.Intersect(keys).Any()))
+                {
+                    kinds = [];
+                }
+
+                if (!enough || kinds.Length > 0)
+                {
+                    landmarks = await Landmarks(
+                        snapshot, question, [.. enough ? [] : asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
+                    await Further(selected, asked, kinds, landmarks, keys, similar: !enough);
+                }
+            }
+
+            var (candidates, capped, incomplete) = (selected.Found, selected.Capped, selected.Incomplete);
             Task<IReadOnlyDictionary<Guid, Opening>> Judge(IEnumerable<Guid> ids) =>
                 hours.At(snapshot, ids.ToDictionary(id => id, id => new Position(candidates[id].Position.Lat, candidates[id].Position.Lon)), question.At!);
             IReadOnlyDictionary<Guid, Opening>? opening = null;
@@ -169,149 +208,208 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
         return await command.Rows(r => new Landmark(r.GetString(0), r.GetDouble(1), r.GetDouble(2)), snapshot.CancellationToken);
     }
 
-    /// <returns>Whether there may be more candidates, and whether there are more that are an answer for sure.</returns>
-    private async Task<(Dictionary<Guid, Candidate> Candidates, bool Capped, bool Incomplete)> Candidates(
-        CatalogSnapshot snapshot, SearchQuestion question, TextQuery asked, Kind named, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks,
-        string[] keys, string[]? categories, string[]? features)
+    /// <summary>
+    /// The places whose name has every word of the text. Comparing names by their similarity takes many times longer, and is only
+    /// needed when these are not enough. A text that names a kind of place is about all of that kind as well.
+    /// </summary>
+    private static async Task Direct(Candidates candidates, string[] keys, Kind named)
     {
-        await using var command = snapshot.Connection.Command("");
-        var conditions = new List<string> { "p.merged_into is null", "not p.withdrawn" };
-        if (!question.IncludeClosed)
+        if (keys.All(k => k.Length <= Prefix))
         {
-            conditions.Add("p.operating_status <> 'permanently_closed'");
+            await using var known = candidates.Query();
+            known.SelectBestKnown($"({string.Join(" or ", keys.Select(k => StartsWord(known.Command, k)))})", MaxCandidates);
+            await known.Read();
+            // Less known ones start with it as well.
+            candidates.Incomplete |= candidates.Found.Count >= Enough;
+            return;
         }
 
-        if (question.OnlyKnownHours)
+        // Without a longer word there is nothing that an index finds.
+        var words = keys.Select(k => k.Split(' ')).Where(k => k.Any(w => w.Length > Prefix)).ToArray();
+        if (words.Length == 0)
         {
-            // There are many times more places without hours, and they would take the place of those that can be an answer.
-            conditions.Add("p.operating_status <> 'temporarily_closed'");
-            conditions.Add(question.IncludeClosed && question.Opening!.Contains(ClosedState)
-                ? "(p.facts ? 'opening_hours' or p.operating_status = 'permanently_closed')" : "p.facts ? 'opening_hours'");
+            return;
         }
 
-        var point = question.Near is { } near ? Point(command, near.Lat, near.Lon) : null;
-        conditions.AddRange(Area(command, question, byText: keys.Length > 0 && keys.All(k => k.Length > Prefix)));
-        if (features is not null)
+        await using var query = candidates.Query();
+        query.Select(
+            NameOrder(query, keys), MaxCandidates,
+            $"({string.Join(" or ", words.Select(k => $"({string.Join(" and ", k.Select(w => named.IsKnown ? IsWord(query.Command, w) : HasWord(query.Command, w)))})"))})");
+        if (named.IsKnown)
         {
-            conditions.Add(HasFeature(command, features));
+            query.SelectOfKind(named, MaxCandidates);
         }
 
-        if (categories is not null || (keys.Length == 0 && features is null))
-        {
-            conditions.Add($"p.category = any({command.Parameter(categories ?? [.. reference.Relevant])})");
-        }
-
-        var distance = point is null ? "null::float8" : $"st_distance(p.position, {point})";
-        // Only what the order depends on. The hits that make it into the answer are read as a whole afterwards.
-        var columns = $"""
-            p.id, p.name, p.category, p.facts #> '{"{features,value}"}', st_y(p.position::geometry), st_x(p.position::geometry), p.position_doubt is not null,
-            p.search_keys, p.prominence, {distance}, catalog.address_text(p.facts)
-            """;
-        var limits = new List<(int Rows, bool Answers)>();
-        string Select(string order, int limit, string? condition = null, bool answers = false)
-        {
-            limit *= question.OnlyKnownHours ? MoreWithKnownHours : 1;
-            limits.Add((limit, answers));
-            return $"""
-                (select {columns}, {limits.Count - 1} from catalog.place p
-                 where {string.Join(" and ", condition is null ? conditions : conditions.Append(condition))} order by {order} limit {limit})
-                """;
-        }
-
-        if (keys.Length == 0)
-        {
-            // Both the nearest and the most prominent places can end up in front.
-            var limit = point is null ? MaxCandidates : MaxCandidates / 2;
-            command.CommandText = point is null
-                ? Select(BestKnown, limit)
-                : $"{Select($"p.position <-> {point}", limit)} union all {Select(BestKnown, limit)}";
-        }
-        else
-        {
-            var matches = asked.Names.Select(n => n.Text.Length > Prefix
-                ? $"{command.Parameter(n.Lookup)} <% p.search_text"
-                : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
-            var similarity = string.Join(", ", asked.Names.Select(n => $"word_similarity({command.Parameter(n.Text)}, p.search_text)"));
-            var isNamed = named.IsKnown ? IsOfKind(command, named) : "false";
-            var tie = point is null ? BestKnown : $"p.position <-> {point}, p.id";
-            List<string> selects = [Select($"""
-                p.search_keys && {command.Parameter(keys)} desc, case when {isNamed} then 1 else greatest({similarity}) end desc, {tie}
-                """, MaxCandidates, $"({string.Join(" or ", named.IsKnown ? matches.Append(isNamed) : matches)})")];
-            // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
-            var splits = asked.Splits.Select(s => (Asked: s, Name: command.Parameter(s.Name.Text), Address: command.Parameter(s.Address.Text))).ToArray();
-            string HasName(TextSplit split, string similar) => split.Name.Text.Length <= Prefix
-                ? $"p.search_text ~ ('\\m' || {command.Parameter(split.Name.Text)} || '\\M')"
-                : $"{command.Parameter(split.Name.Lookup)} {similar} p.search_text";
-            if (splits.Length > 0)
-            {
-                selects.Add(Select(
-                    $"greatest({string.Join(", ", splits.Select(s => $"word_similarity({s.Name}, p.search_text) + word_similarity({s.Address}, catalog.address_text(p.facts))"))}) desc, {tie}",
-                    MaxAddressed,
-                    $"({string.Join(" or ", splits.Select(s => $"({HasName(s.Asked, "<%")} and {command.Parameter(s.Asked.Address.Lookup)} <% catalog.address_text(p.facts))"))})"));
-            }
-
-            // `Example Books Trafalgar Square`: what is next to a landmark does not have it in its address. There are so many places
-            // whose name is a little similar that comparing them takes longer than all the rest.
-            var atLandmark = splits.Select(s => (s.Asked, s.Name, Near: string.Join(" or ", landmarks.Where(l => s.Asked.Landmark.Contains(l.Key))
-                .Select(l => $"st_distance(p.position, {Point(command, l.Lat, l.Lon)}) <= {command.Parameter(asked.Landmarks.Metres)}"))))
-                .Where(s => s.Near.Length > 0).ToArray();
-            if (atLandmark.Length > 0)
-            {
-                selects.Add(Select(
-                    $"greatest({string.Join(", ", atLandmark.Select(s => $"strict_word_similarity({s.Name}, p.search_text)"))}) desc, {tie}",
-                    MaxAtLandmark,
-                    $"({string.Join(" or ", atLandmark.Select(s => $"({HasName(s.Asked, "<<%")} and ({s.Near}))"))})"));
-            }
-
-            // `Pubs in Example Town`, `Example Street hotels`
-            foreach (var (where, kind) in kinds)
-            {
-                var isOfKind = IsOfKind(command, kind);
-                var around = landmarks.Where(l => where.Landmark.Contains(l.Key)).Select(l => Point(command, l.Lat, l.Lon)).ToArray();
-                if (around.Length > 0)
-                {
-                    var metres = command.Parameter(where.Metres);
-                    var ofKindNear = $"({string.Join(" or ", around.Select(p => $"st_dwithin(p.position, {p}, {metres})"))}) and {isOfKind}";
-                    selects.Add(Select(BestKnown, MaxOfKind, ofKindNear, answers: true));
-                    // In a whole city nobody asks for what is next to its middle.
-                    if (where.Address is not null)
-                    {
-                        selects.Add(Select($"least({string.Join(", ", around.Select(p => $"st_distance(p.position, {p})"))}), p.id", MaxOfKind, ofKindNear, answers: true));
-                    }
-                }
-
-                if (where.Address is { } address)
-                {
-                    selects.Add(Select(
-                        $"word_similarity({command.Parameter(address.Text)}, catalog.address_text(p.facts)) desc, {tie}", MaxOfKind,
-                        $"{command.Parameter(address.Lookup)} <% catalog.address_text(p.facts) and {isOfKind}"));
-                }
-            }
-
-            command.CommandText = string.Join(" union all ", selects);
-        }
-
-        await snapshot.Connection.Execute(
-            "select set_config('pg_trgm.word_similarity_threshold', $1, true), set_config('pg_trgm.strict_word_similarity_threshold', $2, true)",
-            snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture), SimilarWords.ToString(CultureInfo.InvariantCulture));
-        var candidates = new Dictionary<Guid, Candidate>();
-        var rows = new int[limits.Count];
-        await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
-        while (await reader.ReadAsync(snapshot.CancellationToken))
-        {
-            rows[reader.GetInt32(11)]++;
-            candidates.TryAdd(reader.GetGuid(0), new(
-                reader.GetString(1), reader.GetString(2),
-                reader.IsDBNull(3) ? [] : [.. reader.GetFieldValue<JsonElement>(3).Deserialize<Feature[]>(CatalogEngine.Json)!.Select(f => f.Key)],
-                new(reader.GetDouble(4), reader.GetDouble(5)), reader.GetBoolean(6),
-                reader.GetFieldValue<string[]>(7), reader.GetFloat(8), reader.IsDBNull(9) ? null : Math.Round(reader.GetDouble(9), 1), reader.GetString(10)));
-        }
-
-        bool[] full = [.. rows.Zip(limits, (r, limit) => r >= limit.Rows)];
-        return (candidates, full.Contains(true), full.Zip(limits).Any(f => f.First && f.Second.Answers));
+        await query.Read();
+        candidates.Trim(MaxCandidates);
     }
 
-    private static string IsOfKind(NpgsqlCommand command, Kind kind) => (kind.Categories, kind.Features) switch
+    /// <summary>Both the nearest and the most prominent places can end up in front.</summary>
+    private static async Task Around(Candidates candidates)
+    {
+        await using var query = candidates.Query();
+        var limit = query.Point is null ? MaxCandidates : MaxCandidates / 2;
+        query.SelectBestKnown(null, limit);
+        if (query.Point is not null)
+        {
+            if (candidates.OfAllKinds)
+            {
+                query.SelectNearest(limit);
+            }
+            else
+            {
+                query.Select(query.Tie, limit, byText: false);
+            }
+        }
+
+        if ((await query.Read())[0].Full)
+        {
+            return;
+        }
+
+        // Too few of the best known places are here, so the others count as well.
+        await using var all = candidates.Query();
+        all.Select(BestKnown, limit, byText: false);
+        await all.Read();
+    }
+
+    /// <summary>Everything else that may be an answer to a text. Here as well, similar names are only compared without a better answer.</summary>
+    /// <param name="similar">Whether to look for names with an address and for similar names, too.</param>
+    private static async Task Further(
+        Candidates candidates, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks, string[] keys, bool similar)
+    {
+        var around = kinds.Select(k => landmarks.Where(l => k.Asked.Landmark.Contains(l.Key)).ToArray()).ToArray();
+        await using var query = candidates.Query();
+        // `Pubs in Example Town`
+        foreach (var ((where, kind), near) in kinds.Zip(around).Where(k => k.Second.Length > 0))
+        {
+            // In a whole city nobody asks for what is next to its middle.
+            query.SelectOfKind(kind, MaxOfKind, near, where.Metres, nearest: where.Address is not null);
+        }
+
+        // `Example Street hotels`
+        void SelectWithAddress(CandidateQuery query, Func<AskedText, string?> has)
+        {
+            foreach (var (where, kind) in kinds)
+            {
+                if (where.Address is { } address && has(address) is { } condition)
+                {
+                    query.Select(
+                        $"word_similarity({query.Command.Parameter(address.Text)}, catalog.address_text(p.facts)) desc, {query.Tie}", MaxOfKind,
+                        $"{condition} and {IsOfKind(query.Command, kind)}");
+                }
+            }
+        }
+
+        SelectWithAddress(query, address => HasAddress(query.Command, address));
+        if (similar)
+        {
+            SelectAddressed(query, asked, landmarks);
+        }
+
+        if ((await query.Read()).Sum(s => s.Rows) >= Answered)
+        {
+            return;
+        }
+
+        await using var further = candidates.Query();
+        if (similar)
+        {
+            SelectSimilar(further, asked, landmarks, keys);
+        }
+
+        SelectWithAddress(further, address => $"{further.Command.Parameter(address.Lookup)} <% catalog.address_text(p.facts)");
+        await further.Read();
+    }
+
+    /// <summary>Places with every word of the name, and at the landmark or with every word of the address that says where.</summary>
+    private static void SelectAddressed(CandidateQuery query, TextQuery asked, List<Landmark> landmarks)
+    {
+        var command = query.Command;
+        var splits = new List<string>();
+        foreach (var split in asked.Splits.Where(s => s.Name.Text.Split(' ').Any(w => w.Length > Prefix)))
+        {
+            string[] places = [
+                .. HasAddress(command, split.Address) is { } address ? [address] : Array.Empty<string>(),
+                .. AtLandmark(command, split, landmarks, asked.Landmarks.Metres)];
+            if (places.Length > 0)
+            {
+                splits.Add($"({string.Join(" and ", split.Name.Text.Split(' ').Select(w => HasWord(command, w)))} and ({string.Join(" or ", places)}))");
+            }
+        }
+
+        if (splits.Count > 0)
+        {
+            query.Select(query.Tie, MaxAddressed, $"({string.Join(" or ", splits)})");
+        }
+    }
+
+    /// <summary>Every word of an address that the index looks for, or null when they are too short for it.</summary>
+    private static string? HasAddress(NpgsqlCommand command, AskedText address)
+    {
+        string[] words = [.. address.Lookup.Split(' ').Where(w => w.Length > Prefix)
+            .Select(w => $"catalog.address_text(p.facts) ilike '%' || {command.Parameter(Escape(w))} || '%'")];
+        return words.Length > 0 ? $"({string.Join(" and ", words)})" : null;
+    }
+
+    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
+    private static IEnumerable<string> AtLandmark(NpgsqlCommand command, TextSplit split, List<Landmark> landmarks, double metres) => landmarks
+        .Where(l => split.Landmark.Contains(l.Key)).Select(l => $"st_distance(p.position, {Point(command, l.Lat, l.Lon)}) <= {command.Parameter(metres)}");
+
+    private static void SelectSimilar(CandidateQuery query, TextQuery asked, List<Landmark> landmarks, string[] keys)
+    {
+        var command = query.Command;
+        var matches = asked.Names.Select(n => n.Text.Length > Prefix
+            ? $"{command.Parameter(n.Lookup)} <% p.search_text"
+            : $"p.search_text like {command.Parameter(n.Text)} || '%' or p.search_text like '% ' || {command.Parameter(n.Text)} || '%'");
+        // A text of one or two letters is similar to nothing, and an area has fewer places than start with it.
+        query.Select(NameOrder(query, keys), MaxCandidates, $"({string.Join(" or ", matches)})", byText: keys.All(k => k.Length > Prefix));
+
+        // `Example Books High Street`: the name of some places has too little of it to be among the most similar.
+        var splits = asked.Splits.Select(s => (Asked: s, Name: command.Parameter(s.Name.Text), Address: command.Parameter(s.Address.Text))).ToArray();
+        string HasName(TextSplit split, string similar) => split.Name.Text.Length <= Prefix
+            ? IsWord(command, split.Name.Text)
+            : $"{command.Parameter(split.Name.Lookup)} {similar} p.search_text";
+        if (splits.Length > 0)
+        {
+            query.Select(
+                $"greatest({string.Join(", ", splits.Select(s => $"word_similarity({s.Name}, p.search_text) + word_similarity({s.Address}, catalog.address_text(p.facts))"))}) desc, {query.Tie}",
+                MaxAddressed,
+                $"({string.Join(" or ", splits.Select(s => $"({HasName(s.Asked, "<%")} and {command.Parameter(s.Asked.Address.Lookup)} <% catalog.address_text(p.facts))"))})");
+        }
+
+        // `Example Books Trafalgar Square`: what is next to a landmark does not have it in its address. There are so many places
+        // whose name is a little similar that comparing them takes longer than all the rest.
+        var atLandmark = splits.Select(s => (s.Asked, s.Name, Near: string.Join(" or ", AtLandmark(command, s.Asked, landmarks, asked.Landmarks.Metres))))
+            .Where(s => s.Near.Length > 0).ToArray();
+        if (atLandmark.Length > 0)
+        {
+            query.Select(
+                $"greatest({string.Join(", ", atLandmark.Select(s => $"strict_word_similarity({s.Name}, p.search_text)"))}) desc, {query.Tie}",
+                MaxAtLandmark,
+                $"({string.Join(" or ", atLandmark.Select(s => $"({HasName(s.Asked, "<<%")} and ({s.Near}))"))})");
+        }
+    }
+
+    private static string NameOrder(CandidateQuery query, string[] keys)
+    {
+        var similarity = string.Join(", ", keys.Select(k => $"word_similarity({query.Command.Parameter(k)}, p.search_text)"));
+        return $"p.search_keys && {query.Command.Parameter(keys)} desc, greatest({similarity}) desc, {query.Tie}";
+    }
+
+    /// <summary>Also inside of a word: a `Hauptbahnhof` is a `Bahnhof`. One or two letters have to start one.</summary>
+    private static string HasWord(NpgsqlCommand command, string word) => word.Length > Prefix
+        ? $"p.search_text like '%' || {command.Parameter(word)} || '%'"
+        : StartsWord(command, word);
+
+    /// <summary>For the name of a kind: a `Publisher` is no `Pub`.</summary>
+    private static string IsWord(NpgsqlCommand command, string word) => $"p.search_text ~ ('\\m' || {command.Parameter(word)} || '\\M')";
+
+    /// <summary>Written so that no index is asked: a letter or two are in most names.</summary>
+    private static string StartsWord(NpgsqlCommand command, string word) => $"' ' || p.search_text like '% ' || {command.Parameter(word)} || '%'";
+
+    internal static string IsOfKind(NpgsqlCommand command, Kind kind) => (kind.Categories, kind.Features) switch
     {
         ({ Length: > 0 }, { Length: > 0 }) => $"(p.category = any({command.Parameter(kind.Categories)}) or {HasFeature(command, kind.Features)})",
         ({ Length: > 0 }, _) => $"p.category = any({command.Parameter(kind.Categories)})",
@@ -319,26 +417,45 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     };
 
     /// <summary>Whether a place has one of the features, as the index of them compares it.</summary>
-    private static string HasFeature(NpgsqlCommand command, string[] features) =>
+    internal static string HasFeature(NpgsqlCommand command, string[] features) =>
         $"(p.facts ? 'features' and ({string.Join(" or ", features.Select(f =>
             $"(p.facts #> '{{features,value}}') @> {command.Parameter(JsonSerializer.Serialize(new[] { new { key = f } }))}::jsonb"))}))";
 
-    private static IEnumerable<string> Area(NpgsqlCommand command, SearchQuestion question, bool byText)
+    internal static IEnumerable<string> Area(NpgsqlCommand command, SearchQuestion question, bool byText)
     {
         // The planner does not know that comparing a text takes longer than reading a row. With the index of the area it would
         // compare the names of a whole city, so with a text long enough for its own index the area has none.
         if (question is { Near: { } near, Radius: { } radius })
         {
             var (point, metres) = (Point(command, near.Lat, near.Lon), command.Parameter(radius));
+            if (byText && Around(near, radius) is { } around)
+            {
+                // Comparing numbers takes much less time than the distance.
+                yield return Between(command, around);
+            }
+
             yield return byText ? $"st_distance(p.position, {point}) <= {metres}" : $"st_dwithin(p.position, {point}, {metres})";
         }
 
         if (question.Box is { } box)
         {
             yield return byText
-                ? $"st_x(p.position::geometry) between {command.Parameter(box.West)} and {command.Parameter(box.East)} and st_y(p.position::geometry) between {command.Parameter(box.South)} and {command.Parameter(box.North)}"
+                ? Between(command, box)
                 : $"p.position::geometry && {Envelope(command, box)}";
         }
+    }
+
+    private static string Between(NpgsqlCommand command, (double West, double South, double East, double North) box) =>
+        $"st_x(p.position::geometry) between {command.Parameter(box.West)} and {command.Parameter(box.East)} and st_y(p.position::geometry) between {command.Parameter(box.South)} and {command.Parameter(box.North)}";
+
+    /// <summary>A box with a whole circle, or none at the poles and at the date line.</summary>
+    private static (double West, double South, double East, double North)? Around(Position point, double radius)
+    {
+        var north = radius / 110_000;
+        var east = north / Math.Cos(double.DegreesToRadians(Math.Min(Math.Abs(point.Lat) + north, 89)));
+        return Math.Abs(point.Lat) + north < 89 && Math.Abs(point.Lon) + east < 180
+            ? (point.Lon - east, point.Lat - north, point.Lon + east, point.Lat + north)
+            : null;
     }
 
     private static async Task<Coverage> Coverage(CatalogSnapshot snapshot, SearchQuestion question)
@@ -374,10 +491,10 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
         };
     }
 
-    private static string Point(NpgsqlCommand command, double lat, double lon) =>
+    internal static string Point(NpgsqlCommand command, double lat, double lon) =>
         $"st_setsrid(st_makepoint({command.Parameter(lon)}, {command.Parameter(lat)}), 4326)::geography";
 
-    private static string Envelope(NpgsqlCommand command, (double West, double South, double East, double North) box) =>
+    internal static string Envelope(NpgsqlCommand command, (double West, double South, double East, double North) box) =>
         $"st_makeenvelope({command.Parameter(box.West)}, {command.Parameter(box.South)}, {command.Parameter(box.East)}, {command.Parameter(box.North)}, 4326)";
 
     private static string[]? States(string? opening)
@@ -407,13 +524,10 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     }
 
     /// <summary>The categories and features that a text is the name of.</summary>
-    private sealed record Kind(string[] Categories, string[] Features)
+    internal sealed record Kind(string[] Categories, string[] Features)
     {
         public bool IsKnown => Categories.Length > 0 || Features.Length > 0;
 
         public bool Has(Candidate place) => Categories.Contains(place.Category) || place.Features.Any(Features.Contains);
     }
-
-    private sealed record Candidate(
-        string Name, string Category, string[] Features, GeoPosition Position, bool Doubtful, string[] Keys, double Prominence, double? Metres, string Address);
 }
