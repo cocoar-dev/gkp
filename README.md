@@ -18,15 +18,30 @@ The service answers a limited number of requests at the same time and refuses th
 
 The streets on the map come from [OpenFreeMap](https://openfreemap.org), so the browser of a user asks its server for them. `Map__TilesUrl` and `Map__GlyphsUrl` change the source: a TileJSON with vector tiles in the [schema of OpenMapTiles](https://openmaptiles.org/schema/), and the letters of its names with `{fontstack}` and `{range}`. The fonts are Noto Sans Regular and Noto Sans Italic.
 
+## Search what is open
+
+`GET /api/v1/places` finds places, and `GET /api/v1/places/{id}/hours` tells the hours of one. Both take a moment, so that "which pubs near here are open at 18:00?" is one question:
+
+```
+/api/v1/places?category=pub&lat=48.2&lon=16.37&radius=800&at=2026-12-26T18:00&opening=open
+```
+
+| Parameter | Meaning |
+|---|---|
+| `at` | `now`, or a date and time without a zone, which is local to each place. Every hit then has `opening`. |
+| `opening` | Only for the search: the states to keep, of `open`, `closed` and `unknown`, separated by commas. Without `at` it means now. |
+
+`opening` has the local time `at`, the `status`, and `changesAt`: when an open place closes or a closed one opens. `changesAt` is missing when nobody can say, for example because a day without known hours lies in between, and when nothing changes within the next 7 days. The hours of most places are not known. They are `unknown`, never `closed`, and `opening=open` leaves them out.
+
 ## Agents
 
 Agents ask the catalog through the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp` (Streamable HTTP, without sessions), with the rights and the limits of the HTTP API. They only read:
 
 | Tool | Answer |
 |---|---|
-| `search_places` | Places by name, kind, address or area |
+| `search_places` | Places by name, kind, address or area, and which of them are open at a moment |
 | `get_place` | What is known about a place, and what is not |
-| `get_opening_hours` | When a place is open, day by day |
+| `get_opening_hours` | When a place is open, day by day, and whether it is at a moment |
 | `list_categories` | The categories, groups and features that the search accepts |
 | `get_coverage` | The regions and sources of the catalog, and how old they are |
 

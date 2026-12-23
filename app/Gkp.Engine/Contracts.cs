@@ -140,6 +140,21 @@ public sealed record FactClaim(JsonElement Value, FactOrigin Origin);
 /// <param name="Calendar">Null when nobody knows the holidays at the place.</param>
 public sealed record HoursRequest(JsonElement Schedule, string From, string Until, HoursCalendar? Calendar, string? OperatingStatus = null);
 
+/// <param name="At">Local date and time such as <c>2026-12-26T18:00</c>.</param>
+/// <param name="Calendar">From <see cref="DaysBefore"/> the moment until <see cref="DaysAfter"/> it. Null when nobody knows the holidays at the place.</param>
+public sealed record OpeningRequest(JsonElement Schedule, string At, HoursCalendar? Calendar, string? OperatingStatus = null)
+{
+    /// <summary>A night may have started the day before.</summary>
+    public const int DaysBefore = 1;
+
+    /// <summary>So far the engine looks for the end of the state.</summary>
+    public const int DaysAfter = 7;
+}
+
+/// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>.</param>
+/// <param name="ChangesAt">When an open place closes or a closed one opens. Null when nobody can say.</param>
+public sealed record Opening(string Status, string? ChangesAt);
+
 /// <param name="SpecialDays">No holidays, but many places have other hours: Christmas Eve.</param>
 public sealed record HoursCalendar(IReadOnlyList<string> Holidays, IReadOnlyList<string> SpecialDays);
 

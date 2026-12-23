@@ -57,6 +57,9 @@ public sealed record PlaceSummary
 
     /// <summary>Distance to the point asked for.</summary>
     public double? Metres { get; init; }
+
+    /// <summary>Only in the answer to a search with <c>at</c> or <c>opening</c>.</summary>
+    public Opening? Opening { get; init; }
 }
 
 public enum Coverage
@@ -70,7 +73,7 @@ public enum Coverage
     Covered,
 }
 
-/// <param name="Truncated">More places match than the limit allows.</param>
+/// <param name="Truncated">There are more places that match, or may be.</param>
 public sealed record SearchAnswer(long Revision, Coverage Coverage, bool Truncated, IReadOnlyList<PlaceSummary> Items);
 
 /// <summary>What became of an identifier, independent of whether the business still exists.</summary>
@@ -175,6 +178,7 @@ public sealed record FactSource
 /// <param name="Known">Whether the catalog has opening hours for the place at all.</param>
 /// <param name="State">Conflicting hours are no basis for a promise that a place is open.</param>
 /// <param name="HolidaysKnown">Otherwise a public holiday looks like any other day.</param>
+/// <param name="Opening">Only when asked for with <c>at</c>. Does not depend on the days.</param>
 public sealed record HoursAnswer(
     Guid Id,
     long Revision,
@@ -183,7 +187,17 @@ public sealed record HoursAnswer(
     string? TimeZone,
     bool HolidaysKnown,
     FactSource? Source,
-    IReadOnlyList<HoursDay> Days);
+    IReadOnlyList<HoursDay> Days,
+    Opening? Opening = null);
+
+/// <summary>Whether a place is open at a moment. All times are local to it, such as <c>2026-12-26T18:00</c>.</summary>
+/// <param name="At">The moment.</param>
+/// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>, which does not mean closed.</param>
+/// <param name="ChangesAt">
+/// When an open place closes or a closed one opens. Missing when nobody can say, for example because a day without known hours lies in between,
+/// and when it does not change within the next 7 days.
+/// </param>
+public sealed record Opening(string At, string Status, string? ChangesAt);
 
 /// <param name="Status"><c>open</c>, <c>closed</c> or <c>unknown</c>.</param>
 /// <param name="Reason">

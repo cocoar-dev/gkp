@@ -19,6 +19,7 @@ internal static class AgentEndpoint
     private const string Instructions = """
         A catalog of places for travellers, such as sights, museums, restaurants and stations. It knows only the regions that get_coverage lists.
         Start with search_places. Its hits have an id, with which get_place tells everything about a place and get_opening_hours when it is open.
+        What is open at a moment is one search, with at and opening.
         A field that is missing is not known, which never means no. Read the notes of an answer before you use it.
         When you pass data on, name the sources of the answer with their attribution, and for a picture its author and license.
         """;

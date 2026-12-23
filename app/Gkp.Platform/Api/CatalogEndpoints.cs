@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.Claims;
 using Gkp.Platform.Catalog;
 using Gkp.Platform.Editing;
@@ -12,6 +13,7 @@ namespace Gkp.Platform.Api;
 internal static class CatalogEndpoints
 {
     private const int MaxReferences = 200;
+    private const string AtForm = "'now', or a date and time without a zone, such as 2026-12-26T18:00, which is local to each place.";
 
     public static void MapCatalog(this IEndpointRouteBuilder app)
     {
@@ -36,8 +38,11 @@ internal static class CatalogEndpoints
         read.MapGet("/overview", (CatalogOverview overview, CancellationToken cancellationToken) => overview.Read(cancellationToken));
 
         read.MapGet("/places", (PlaceSearch search, string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox,
-            int? limit, bool? includeClosed, CancellationToken cancellationToken) =>
-            search.Search(PlaceSearch.Question(q, category, feature, lat, lon, radius, bbox, limit, includeClosed), cancellationToken));
+            int? limit, bool? includeClosed,
+            [Description($"Says of every hit whether it is open then. {AtForm}")] string? at,
+            [Description("Only places in one of these states at that moment, or now without 'at': open, closed and unknown, separated by commas.")] string? opening,
+            CancellationToken cancellationToken) =>
+            search.Search(PlaceSearch.Question(q, category, feature, lat, lon, radius, bbox, limit, includeClosed, at, opening), cancellationToken));
 
         read.MapGet("/places/{id:guid}", async (
             Guid id, long? revision, ClaimsPrincipal user, Permissions permissions, CatalogReader catalog, PlaceReader places, CancellationToken cancellationToken) =>
@@ -59,8 +64,9 @@ internal static class CatalogEndpoints
             return catalog.Read(async s => new ResolveAnswer(s.Revision, await places.Resolve(s, question.Items, editor)), cancellationToken);
         });
 
-        read.MapGet("/places/{id:guid}/hours", (Guid id, DateOnly? from, DateOnly? until, OpeningHours hours, CancellationToken cancellationToken) =>
-            hours.Read(id, from, until, cancellationToken));
+        read.MapGet("/places/{id:guid}/hours", (
+            Guid id, DateOnly? from, DateOnly? until, [Description($"Also says whether the place is open then. {AtForm}")] string? at,
+            OpeningHours hours, CancellationToken cancellationToken) => hours.Read(id, from, until, Moment.Parse(at), cancellationToken));
     }
 
     private static void MapInspecting(RouteGroupBuilder api)

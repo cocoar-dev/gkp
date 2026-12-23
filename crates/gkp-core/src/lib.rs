@@ -34,6 +34,9 @@ pub fn call(operation: &str, request: &[u8]) -> Result<Vec<u8>, InvalidRequest> 
         "called" => run(request, |r: Batch<doubt::CalledRequest>| each(r, doubt::called)),
         "doubt" => run(request, |r: Batch<doubt::Request>| each(r, doubt::judge)),
         "hours" => run(request, |r: hours::Request| hours::evaluate(&r)),
+        "opening" => run(request, |r: Batch<hours::MomentRequest>| {
+            Ok(Results { items: r.items.iter().map(hours::opening).collect::<Result<_, _>>()? })
+        }),
         "rank" => run(request, |r: rank::Request| Ok(rank::rank(&r))),
         _ => Err(InvalidRequest(format!("unknown operation '{operation}'"))),
     }
