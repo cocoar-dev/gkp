@@ -26,7 +26,7 @@ public sealed class SettingsTests : IDisposable
     {
         Write("configuration.json", """
             {
-              "Auth": { "Authority": "https://id.example", "Audience": "gkp", "Permissions": { "Edit": "editor" } },
+              "Auth": { "Authority": "https://id.example", "Audience": "gkp", "Permissions": { "Suggest": "member", "Edit": "editor" } },
               "Logging": { "LogLevel": { "Default": "Warning", "Microsoft.AspNetCore": "Error" } }
             }
             """);
@@ -34,7 +34,7 @@ public sealed class SettingsTests : IDisposable
         using var settings = Settings.Load(_folder);
         var auth = settings.GetConfig<AuthSettings>()!;
         Assert.Equal(("https://id.example", "local", "12345"), (auth.Authority, auth.Audience, auth.ClientSecret));
-        Assert.Equal(("gkp:read", "editor"), (auth.Permissions.Read, auth.Permissions.Edit));
+        Assert.Equal(("gkp:read", "member", "editor"), (auth.Permissions.Read, auth.Permissions.Suggest, auth.Permissions.Edit));
         var levels = settings.GetConfig<LoggingSettings>()!.LogLevel;
         Assert.Equal((LogEventLevel.Debug, LogEventLevel.Error), (levels["Default"], levels["Microsoft.AspNetCore"]));
     }

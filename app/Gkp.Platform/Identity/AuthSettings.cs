@@ -81,6 +81,7 @@ public sealed record AgentSettings
 public sealed record PermissionValues
 {
     public string Read { get; init; } = "gkp:read";
+    public string Suggest { get; init; } = "gkp:suggest";
     public string Edit { get; init; } = "gkp:edit";
     public string Publish { get; init; } = "gkp:publish";
 }

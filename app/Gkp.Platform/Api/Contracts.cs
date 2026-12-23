@@ -222,7 +222,9 @@ public sealed record CreatePlace(IReadOnlyList<EntryInput> Entries);
 
 /// <summary>Applied together or not at all. An entry replaces the current one of its attribute.</summary>
 /// <param name="Retract">Attributes whose entry no longer counts, so that the sources decide again.</param>
-public sealed record EditPlace(long ExpectedRevision, IReadOnlyList<EntryInput>? Entries, IReadOnlyList<string>? Retract, string? Note);
+/// <param name="Report">An open report about the place that the change settles.</param>
+public sealed record EditPlace(
+    long ExpectedRevision, IReadOnlyList<EntryInput>? Entries, IReadOnlyList<string>? Retract, string? Note, long? Report);
 
 /// <param name="ExpectedRevision">For <c>unmerge</c> the revision of the place it was merged into, which is the one a client gets.</param>
 public sealed record ChangePlaceState(long ExpectedRevision, string? Note);
@@ -354,6 +356,53 @@ public enum ReviewDecision
 
 public sealed record DecideReview(ReviewDecision Decision, Guid? PlaceId, string? Note);
 
+// Reports
+
+public enum ReportTopic
+{
+    /// <summary>Closed for good.</summary>
+    Closed,
+    OpeningHours,
+    Position,
+
+    /// <summary>Needs a text.</summary>
+    Other,
+}
+
+public enum ReportStatus
+{
+    Open,
+    Done,
+    Declined,
+}
+
+public sealed record CreateReport(ReportTopic Topic, string? Text);
+
+/// <param name="Status">Only an open report can be done or declined, and only a decided one opened again.</param>
+/// <param name="Note">The answer to whoever reported it.</param>
+public sealed record DecideReport(ReportStatus Status, string? Note);
+
+/// <param name="Place">The one that counts today. When the place was merged, the one it redirects to.</param>
+/// <param name="PlaceChanged">The place changed since the report. Maybe it is right already.</param>
+/// <param name="Decisions">In the order they were made.</param>
+public sealed record ReportInfo(
+    long Id,
+    PlaceSummary Place,
+    ReportTopic Topic,
+    string? Text,
+    string ReportedBy,
+    DateTimeOffset ReportedAt,
+    bool PlaceChanged,
+    ReportStatus Status,
+    IReadOnlyList<ReportDecision> Decisions);
+
+/// <param name="By">Who decided, only for editors.</param>
+/// <param name="Revision">The change of the place that settled the report, only for editors.</param>
+public sealed record ReportDecision(ReportStatus Status, string? Note, DateTimeOffset At, string? By, long? Revision);
+
+/// <param name="Open">All open reports that the caller may see, whatever the question was.</param>
+public sealed record ReportList(int Open, IReadOnlyList<ReportInfo> Items);
+
 // Overview
 
 public sealed record QualityAnswer(
@@ -401,7 +450,7 @@ public sealed record FeatureInfo(string Key, string En, string De);
 /// <param name="License">Missing for <c>editorial</c>: what a person entered here needs no license.</param>
 public sealed record SourceInfo(string Key, string Name, string? License, string? LicenseUrl, string? Attribution);
 
-/// <param name="Permissions">Some of <c>read</c>, <c>edit</c> and <c>publish</c>.</param>
+/// <param name="Permissions">Some of <c>read</c>, <c>suggest</c>, <c>edit</c> and <c>publish</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
 /// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
 public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
