@@ -80,6 +80,108 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NoContent, (await _browser.PostAsync("/auth/sign-out", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _browser.GetAsync("/api/v1/me")).StatusCode);
+
+        // Whoever kept the cookie gets nothing for it any more.
+        using var thief = _host.CreateClient(new() { HandleCookies = false, BaseAddress = new("https://localhost") });
+        thief.DefaultRequestHeaders.Add("Cookie", cookie.Split(';')[0]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    private async Task<string> May() =>
+        string.Join(' ', JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+
+    private static object Person(params string[] permissions) => new { sub = "u2", name = "Browser User", permission = permissions };
+
+    [Fact]
+    public async Task Changed_permissions_hold_after_a_minute()
+    {
+        _provider.Refresh = "first";
+        await SignIn();
+        _provider.User = Person("gkp:read");
+        _host.Clock.Ahead += TimeSpan.FromSeconds(50);
+        Assert.Equal(("read suggest edit", 0), (await May(), _provider.Refreshed));
+
+        // All at once, as a page asks. The provider takes a refresh token only once.
+        _host.Clock.Ahead += TimeSpan.FromSeconds(15);
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => May())), may => Assert.Equal("read", may));
+        Assert.Equal(1, _provider.Refreshed);
+
+        _provider.User = Person("gkp:publish");
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal(("read publish", 2), (await May(), _provider.Refreshed));
+    }
+
+    [Fact]
+    public async Task The_session_of_a_locked_account_ends()
+    {
+        _provider.Refresh = "first";
+        await SignIn();
+        _provider.Failure = (HttpStatusCode.BadRequest, "invalid_grant");
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _browser.GetAsync("/api/v1/me")).StatusCode);
+        _provider.Failure = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _browser.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_session_of_somebody_else_ends()
+    {
+        _provider.Refresh = "first";
+        await SignIn();
+        _provider.User = new { sub = "u3", name = "Somebody Else", permission = new[] { "gkp:admin" } };
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _browser.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "")]
+    [InlineData(HttpStatusCode.Unauthorized, "invalid_client")]
+    public async Task The_last_permissions_hold_while_the_provider_does_not_answer(HttpStatusCode status, string error)
+    {
+        _provider.Refresh = "first";
+        await SignIn();
+        (_provider.User, _provider.Failure) = (Person("gkp:read"), (status, error));
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal("read suggest edit", await May());
+        Assert.Contains("The last permissions hold.", _host.Log.All);
+        Assert.DoesNotContain("not-a-secret", _host.Log.All);
+
+        // It is asked again only after the next minute.
+        _provider.Failure = null;
+        Assert.Equal("read suggest edit", await May());
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal("read", await May());
+    }
+
+    [Fact]
+    public async Task A_slow_answer_of_the_provider_still_counts()
+    {
+        _provider.Refresh = "first";
+        await SignIn();
+        var turn = new TaskCompletionSource();
+        (_provider.User, _provider.Turn) = (Person("gkp:read"), turn.Task);
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal("read suggest edit", await May());
+
+        turn.SetResult();
+        var end = DateTime.UtcNow.AddSeconds(10);
+        while (await May() != "read" && DateTime.UtcNow < end)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(("read", 1), (await May(), _provider.Refreshed));
+    }
+
+    [Fact]
+    public async Task Without_a_refresh_token_the_permissions_stay_until_the_session_ends()
+    {
+        await SignIn();
+        _provider.User = Person("gkp:read");
+        _host.Clock.Ahead += TimeSpan.FromHours(7);
+        Assert.Equal(("read suggest edit", 0), (await May(), _provider.Refreshed));
+        _host.Clock.Ahead += TimeSpan.FromHours(2);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _browser.GetAsync("/api/v1/me")).StatusCode);
     }
 
     [Fact]
@@ -159,6 +261,17 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
 
         public object User { get; set; } = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } };
 
+        /// <summary>The refresh token that counts now. Each one counts once.</summary>
+        public string? Refresh { get; set; }
+
+        public int Refreshed { get; private set; }
+
+        /// <summary>New tokens come only after this.</summary>
+        public Task Turn { get; set; } = Task.CompletedTask;
+
+        /// <summary>What the token endpoint answers instead of new tokens.</summary>
+        public (HttpStatusCode Status, string Error)? Failure { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.AbsolutePath == "/me")
@@ -167,6 +280,19 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
             }
 
             var form = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (form["grant_type"] == "refresh_token")
+            {
+                if (Failure is { } failure)
+                {
+                    return new(failure.Status) { Content = JsonContent.Create(new { error = failure.Error }) };
+                }
+
+                await Turn;
+                Assert.Equal((Refresh, "gkp-ui", "not-a-secret"), (form["refresh_token"], form["client_id"], form["client_secret"]));
+                Refresh = $"after {++Refreshed}";
+                return Answer(new { access_token = "opaque", token_type = "Bearer", expires_in = 300, refresh_token = Refresh });
+            }
+
             Assert.Equal(Challenge, Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"]!))));
             var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
@@ -176,7 +302,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
                 Claims = new Dictionary<string, object> { ["sub"] = "u2", ["nonce"] = Nonce },
                 SigningCredentials = new(_key, SecurityAlgorithms.EcdsaSha256),
             });
-            return Answer(new { id_token = token, access_token = "opaque", token_type = "Bearer", expires_in = 300 });
+            return Answer(new { id_token = token, access_token = "opaque", token_type = "Bearer", expires_in = 300, refresh_token = Refresh });
         }
 
         private static HttpResponseMessage Answer(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };

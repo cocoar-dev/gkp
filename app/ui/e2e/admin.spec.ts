@@ -56,6 +56,12 @@ test('the activities can be narrowed to a topic and to a person', async ({ page 
   await expect(page).toHaveURL(/topic=reports/);
 });
 
+test('without anybody the page says when somebody is shown', async ({ page }) => {
+  await page.route('**/api/v1/admin/callers', (route) => route.fulfill({ json: [] }));
+  await page.goto('/admin/callers');
+  await expect(page.getByText('Wer den Katalog benutzt, steht hier nach etwa einer Minute.')).toBeVisible();
+});
+
 test('the people and services are shown with what they may do', async ({ page }) => {
   await page.goto('/admin/callers');
   const kim = page.getByRole('row', { name: /Kim Beispiel/ });

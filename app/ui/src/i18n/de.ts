@@ -461,6 +461,8 @@ export const de = {
     callers: {
       text: 'Wer den Katalog benutzt und was die Anmeldung dabei erlaubt hat. Die Zahlen sind von den letzten 30 Tagen.',
       manage: 'Benutzer und Gruppen verwalten',
+      none: 'Noch niemand gezählt',
+      noneText: 'Wer den Katalog benutzt, steht hier nach etwa einer Minute.',
       kind: { person: 'Menschen', service: 'Dienste' },
       name: 'Name',
       days: 'Tage',
