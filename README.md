@@ -64,6 +64,18 @@ Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENA
 npx @modelcontextprotocol/inspector --cli http://localhost:5180/mcp --transport http --header "X-GKP-Request: 1" --method tools/list
 ```
 
+## Sign-in
+
+`Auth__ClientId` and `Auth__ClientSecret` name the client with which people sign in to the user interface. They do so on the page of the identity provider, which leads back to `/auth/callback`.
+
+With [Modgud](https://github.com/cocoar-dev/modgud) as the provider and `Auth__OwnPage=true`, the user interface asks for a code by e-mail or a passkey itself. Its page still leads to the one of the provider, for a password and everything else. The service passes the code or the passkey on, and the browser never gets a token. In Modgud this needs the native passwordless grants of the realm, and for the client:
+
+- the grants `authorization_code`, `refresh_token`, `urn:cocoar:otp` and `urn:cocoar:passkey`,
+- the capability `cap:trusted-forwarder`. Modgud limits the attempts of each address, and the service tells it which one the browser has. Behind a proxy it knows that only with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+- the host name of the user interface as the RP ID for passkeys.
+
+A session ends when nobody has used it for 30 days, or after 8 hours when the provider gives no refresh token (`offline_access` in `Auth__Scope`). It survives a restart: the database keeps it, sealed with a key that only the cookie of the browser holds.
+
 ## Permissions
 
 The identity provider grants them, in the claim that `Auth__PermissionClaim` names (`permission`) or in `resource_access` for `Auth__Audience`:
@@ -76,7 +88,7 @@ The identity provider grants them, in the claim that `Auth__PermissionClaim` nam
 | `publish` | `gkp:publish` | `Auth__Permissions__Publish` | To check and publish imports |
 | `admin` | `gkp:admin` | `Auth__Permissions__Admin` | To see how the service is, who uses it and what was done. It changes no place, and no other permission includes it. |
 
-A change at the provider holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens to `Auth__ClientId`: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends, after 8 hours at most.
+A change at the provider holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends, after 8 hours at most.
 
 ## Administration
 
@@ -95,7 +107,7 @@ The service counts the requests of each caller by day and deletes the numbers af
 | Setting | Meaning |
 |---|---|
 | `Auth__PeopleAddress` | The page of the identity provider on which people, groups and permissions are managed. The user interface links to it. |
-| `Auth__Directory__App` | With [Modgud](https://github.com/cocoar-dev/modgud) as the provider: the identifier of the application there. Without it the administration only knows who used the service. |
+| `Auth__Directory__App` | With Modgud as the provider: the identifier of the application there. Without it the administration only knows who used the service. |
 | `Auth__Directory__ClientId`, `Auth__Directory__ClientSecret` | A service account for its management API with the permissions `app-scope:read`, `oauth-authorization:read` and `oauth-authorization:revoke`. Its client has to be bound to the application. |
 | `Health__MaxAgeDays` | Beyond this age (60) the data of a region should be imported again. |
 | `Health__MaxBackupAgeHours` | Beyond this age (26) the last good backup is too old. |
