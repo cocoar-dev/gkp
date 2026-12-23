@@ -6,7 +6,7 @@ import type { CallerInfo, CallerUse, Permission } from '../api/contracts';
 import AccessSections from '../components/AccessSections.vue';
 import DayBars from '../components/DayBars.vue';
 import StateMessage from '../components/StateMessage.vue';
-import { initials } from '../domain/names';
+import { clientName, initials } from '../domain/names';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
@@ -26,7 +26,7 @@ const kinds = computed(() =>
 const nameOf = (caller: CallerInfo) => caller.name ?? caller.uses[0]?.client ?? caller.id;
 function wayOf(caller: CallerInfo, use: CallerUse): string {
   const way = t(`admin.callers.way.${use.way}`);
-  return use.client && use.client !== nameOf(caller) ? t('admin.callers.with', { way, client: use.client }) : way;
+  return use.client && use.client !== nameOf(caller) ? t('admin.callers.with', { way, client: clientName(use.client) }) : way;
 }
 const permissionsOf = (caller: CallerInfo) => permissions.filter((p) => caller.permissions.includes(p)).map((p) => t(`admin.permission.${p}`)).join(', ');
 const requests = (caller: CallerInfo) => caller.uses.reduce((sum, use) => sum + use.requests, 0);

@@ -90,7 +90,7 @@ With the permission `admin`, these endpoints say what somebody who looks after t
 | `GET /api/v1/admin/directory` | Who has access, in which groups, and which assistants people connected. Only with Modgud. |
 | `DELETE /api/v1/admin/connections/{id}` | Ends the connection of an assistant. Its tokens stop to count at once. |
 
-The service counts the requests of each caller by day and deletes the numbers after 90 days. It keeps no IP address, no path and nothing of what somebody looked for.
+The service counts the requests of each caller by day and deletes the numbers after 90 days. Of a connected assistant it keeps the name of the client and when it was last used, for as long. It keeps no IP address, no path and nothing of what somebody looked for.
 
 | Setting | Meaning |
 |---|---|

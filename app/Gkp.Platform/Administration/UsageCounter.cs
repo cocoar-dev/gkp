@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Authorization;
 namespace Gkp.Platform.Administration;
 
 /// <param name="Day">In UTC.</param>
-internal sealed record UsageKey(string Identifier, string Way, string? Client, DateOnly Day);
+/// <param name="Connection">What the token was issued for, when it says so.</param>
+internal sealed record UsageKey(string Identifier, string Way, string? Client, DateOnly Day, string? Connection = null);
 
 /// <summary>What is known about some requests with the same key. The name and the permissions are those of the last one.</summary>
 internal sealed record Usage(string? Name, IReadOnlyList<string> Permissions, DateTimeOffset FirstAt, DateTimeOffset LastAt, long Requests)
@@ -112,7 +113,9 @@ internal static class UsageCount
                     : UsageCounter.Api;
                 var now = clock.GetUtcNow();
                 counter.Count(
-                    new(identifier, way, way == UsageCounter.Web ? null : http.User.Find("client_id", "azp"), DateOnly.FromDateTime(now.UtcDateTime)),
+                    way == UsageCounter.Web
+                        ? new(identifier, way, null, DateOnly.FromDateTime(now.UtcDateTime))
+                        : new(identifier, way, http.User.Find("client_id", "azp"), DateOnly.FromDateTime(now.UtcDateTime), http.User.Find(AccessDirectory.ConnectionClaim)),
                     new(http.User.Find("name", "preferred_username"), permissions.Of(http.User), now, now, 1));
             }
 

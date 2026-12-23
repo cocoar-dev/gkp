@@ -32,4 +32,17 @@ public sealed class CallerReader(CatalogReader catalog, TimeProvider clock)
                 row.GetFieldValue<DateTimeOffset>(4), row.GetFieldValue<DateTimeOffset>(5), [.. uses[row.GetString(0)]], [.. days[row.GetString(0)]]),
             snapshot.CancellationToken);
     }, cancellationToken);
+
+    /// <summary>Adds to what the provider says which client a connection has and when it was used.</summary>
+    public Task<DirectoryAnswer> Complete(DirectoryAnswer directory, CancellationToken cancellationToken) => catalog.Read(async snapshot =>
+    {
+        var used = (await snapshot.Connection.Query(
+            "select id, client, last_at from access.connection where id = any($1)",
+            row => (Id: row.GetString(0), Client: row.Optional<string>(1), LastAt: row.GetFieldValue<DateTimeOffset>(2)),
+            snapshot.CancellationToken, (object)directory.Connections.Select(c => c.Id).ToArray())).ToDictionary(c => c.Id);
+        return directory with
+        {
+            Connections = [.. directory.Connections.Select(c => used.TryGetValue(c.Id, out var use) ? c with { Client = c.Client ?? use.Client, LastAt = use.LastAt } : c)],
+        };
+    }, cancellationToken);
 }

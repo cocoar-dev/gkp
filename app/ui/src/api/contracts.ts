@@ -647,9 +647,11 @@ export interface Connection {
   id: string;
   /** The `id` of a caller or a member. */
   caller: string;
-  /** Null when the provider does not know its name. */
+  /** Null when neither the provider nor a request named it. */
   client: string | null;
   createdAt: string;
+  /** Null when it was not used, or not in the last 90 days. */
+  lastAt: string | null;
 }
 
 /** Where the street map is from. */

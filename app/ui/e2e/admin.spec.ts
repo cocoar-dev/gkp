@@ -74,14 +74,14 @@ test('the people and services are shown with what they may do', async ({ page })
 
 test('the administration shows who has access and ends a connection', async ({ page }) => {
   await page.goto('/admin/callers');
-  await expect(page.getByRole('region', { name: 'Zugang, aber noch nie hier' }).getByRole('listitem')).toContainText(['Alex Muster']);
+  await expect(page.getByRole('region', { name: 'Zugang, aber noch nicht gesehen' }).getByRole('listitem')).toContainText(['Alex Muster']);
   await expect(page.getByRole('region', { name: 'Gruppen' }).getByRole('listitem')).toHaveText(['Ortskatalog Pflege', 'Ortskatalog Tester', 'Verteiler (gibt keine Rechte)']);
 
   const connections = page.getByRole('region', { name: 'Verbundene Assistenten' });
   await expect(connections.getByRole('row', { name: /code-assistant/ })).toBeVisible();
-  await connections.getByRole('button', { name: 'Ohne Namen von Kim Beispiel trennen' }).click();
+  await connections.getByRole('button', { name: 'assistant.example von Kim Beispiel trennen' }).click();
   const sure = page.getByRole('dialog', { name: 'Verbindung trennen?' });
-  await expect(sure).toContainText('„Ohne Namen“ von Kim Beispiel');
+  await expect(sure).toContainText('„assistant.example“ von Kim Beispiel');
   await sure.getByRole('button', { name: 'Trennen' }).click();
   await expect(page.getByText('Verbindung getrennt')).toBeVisible();
   await expect(connections.getByRole('row', { name: /Kim Beispiel/ })).toHaveCount(0);

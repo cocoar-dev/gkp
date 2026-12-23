@@ -3,7 +3,7 @@ import { CoarAvatar, CoarButton, CoarIcon, CoarSpinner, CoarTable, useDialog } f
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api/client';
 import type { CallerInfo, Connection } from '../api/contracts';
-import { initials } from '../domain/names';
+import { clientName, initials } from '../domain/names';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
@@ -12,7 +12,7 @@ import StateMessage from './StateMessage.vue';
 
 /** Who has access, as the provider of the sign-in says it, beside those who already used it. */
 const props = defineProps<{ callers: CallerInfo[] }>();
-const { t, ago, moment } = useText();
+const { t, ago, day, moment } = useText();
 const { describe, done, fail } = useFeedback();
 const dialog = useDialog();
 const { data, error, loading, reload } = useLoad(api.directory);
@@ -21,7 +21,10 @@ onMounted(reload);
 const waiting = computed(() => data.value?.members.filter((member) => !props.callers.some((caller) => caller.id === member.id)) ?? []);
 const names = computed(() => new Map([...props.callers.map((caller) => [caller.id, caller.name] as const), ...(data.value?.members.map((member) => [member.id, member.name] as const) ?? [])]));
 const nameOf = (connection: Connection) => names.value.get(connection.caller) ?? connection.caller;
-const clientOf = (connection: Connection) => connection.client ?? t('admin.access.unnamed');
+const clientOf = (connection: Connection) => (connection.client ? clientName(connection.client) : t('admin.access.unnamed'));
+const lastOf = (connection: Connection) => (connection.lastAt ? ago(connection.lastAt) : t('admin.access.unused'));
+/** The service only knows who was here since it counts. That began before the first one it saw. */
+const since = computed(() => props.callers.map((caller) => caller.firstAt).sort()[0]);
 
 const ending = ref<string | null>(null);
 async function disconnect(connection: Connection): Promise<void> {
@@ -55,7 +58,7 @@ async function disconnect(connection: Connection): Promise<void> {
   <template v-else-if="data">
     <section v-if="waiting.length" class="group" aria-labelledby="access-waiting">
       <h2 id="access-waiting" class="section">{{ t('admin.access.waiting') }}</h2>
-      <p class="muted">{{ t('admin.access.waitingText') }}</p>
+      <p class="muted">{{ since ? t('admin.access.waitingSince', { day: day(since) }) : t('admin.access.waitingText') }}</p>
       <ul class="who">
         <li v-for="member in waiting" :key="member.id">
           <CoarAvatar v-if="member.kind === 'person'" :name="member.name" :initials="initials(member.name)" size="s" />
@@ -73,7 +76,8 @@ async function disconnect(connection: Connection): Promise<void> {
           <tr>
             <th scope="col">{{ t('admin.access.client') }}</th>
             <th v-if="!narrow" scope="col">{{ t('admin.access.caller') }}</th>
-            <th scope="col">{{ t('admin.access.since') }}</th>
+            <th v-if="!narrow" scope="col">{{ t('admin.access.since') }}</th>
+            <th v-if="!narrow" scope="col">{{ t('admin.callers.last') }}</th>
             <th scope="col"><span class="visually-hidden">{{ t('admin.access.disconnect') }}</span></th>
           </tr>
         </thead>
@@ -82,11 +86,12 @@ async function disconnect(connection: Connection): Promise<void> {
             <th scope="row">
               <span class="client">
                 <CoarIcon name="bot" size="m" />
-                <span>{{ clientOf(connection) }}<span v-if="narrow" class="muted caller">{{ nameOf(connection) }}</span></span>
+                <span :title="connection.client ?? undefined">{{ clientOf(connection) }}<span v-if="narrow" class="muted caller">{{ nameOf(connection) }}, {{ lastOf(connection) }}</span></span>
               </span>
             </th>
             <td v-if="!narrow">{{ nameOf(connection) }}</td>
-            <td><time :datetime="connection.createdAt" :title="moment(connection.createdAt)">{{ ago(connection.createdAt) }}</time></td>
+            <td v-if="!narrow"><time :datetime="connection.createdAt" :title="moment(connection.createdAt)">{{ ago(connection.createdAt) }}</time></td>
+            <td v-if="!narrow" :title="connection.lastAt ? moment(connection.lastAt) : undefined">{{ lastOf(connection) }}</td>
             <td class="end">
               <CoarButton
                 variant="tertiary" size="s" icon-start="unplug" :loading="ending === connection.id"

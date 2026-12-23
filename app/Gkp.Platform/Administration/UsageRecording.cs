@@ -9,7 +9,7 @@ namespace Gkp.Platform.Administration;
 internal sealed class UsageRecording(
     NpgsqlDataSource database, DatabaseState state, UsageCounter counter, TimeProvider clock, ILogger<UsageRecording> log) : BackgroundService
 {
-    /// <summary>How long the numbers of a day are kept.</summary>
+    /// <summary>How long the numbers of a day are kept, and a connection that nobody uses.</summary>
     internal const int KeptDays = 90;
 
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -75,8 +75,9 @@ internal sealed class UsageRecording(
                     written++;
                 }
 
-                await connection.Execute(
-                    "delete from access.use where day < $1", default, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-KeptDays));
+                var kept = clock.GetUtcNow().AddDays(-KeptDays);
+                await connection.Execute("delete from access.use where day < $1", default, DateOnly.FromDateTime(kept.UtcDateTime));
+                await connection.Execute("delete from access.connection where last_at < $1", default, kept);
             }
             finally
             {
@@ -101,12 +102,15 @@ internal sealed class UsageRecording(
                     permissions = case when excluded.last_at >= c.last_at then excluded.permissions else c.permissions end,
                     interactive = c.interactive or excluded.interactive,
                     first_at = least(c.first_at, excluded.first_at),
-                    last_at = greatest(c.last_at, excluded.last_at))
+                    last_at = greatest(c.last_at, excluded.last_at)),
+                connection as (
+                  insert into access.connection as n (id, client, last_at) select $10, $7, $6 where $10::text is not null
+                  on conflict (id) do update set client = coalesce(excluded.client, n.client), last_at = greatest(n.last_at, excluded.last_at))
                 insert into access.use as u (identifier, way, client, day, requests, last_at) values ($1, $4, $7::text, $8, $9, $6)
                 on conflict (identifier, way, client, day) do update set
                   requests = u.requests + excluded.requests, last_at = greatest(u.last_at, excluded.last_at)
                 """, default,
-                key.Identifier, usage.Name, usage.Permissions.ToArray(), key.Way, usage.FirstAt, usage.LastAt, key.Client, key.Day, usage.Requests);
+                key.Identifier, usage.Name, usage.Permissions.ToArray(), key.Way, usage.FirstAt, usage.LastAt, key.Client, key.Day, usage.Requests, key.Connection);
         }
         catch (PostgresException exception) when (!ApiErrors.IsUnavailable(exception))
         {
