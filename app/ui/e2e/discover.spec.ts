@@ -171,6 +171,11 @@ test('the page about assistants gives the address of the service', async ({ page
   await expect(page.getByRole('button', { name: 'Kopiert' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://places.example/mcp');
   await expect(page.getByText('claude mcp add --transport http gkp https://places.example/mcp')).toBeVisible();
+
+  // A long command scrolls in its card.
+  await page.setViewportSize({ width: 960, height: 800 });
+  const inside = page.locator('.sheet').evaluate((sheet) => [...sheet.children].every((part) => part.getBoundingClientRect().right <= sheet.getBoundingClientRect().right));
+  expect(await inside).toBe(true);
 });
 
 test.describe('on a phone', () => {
