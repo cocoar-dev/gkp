@@ -509,8 +509,14 @@ public sealed record DirectoryGroup(string Name, bool HasPermissions);
 public sealed record DirectoryMember(string Id, string Name, CallerKind Kind);
 
 /// <param name="Caller">Who made it. The same as in <see cref="CallerInfo"/>.</param>
-/// <param name="Client">Null when the provider does not know its name.</param>
-public sealed record Connection(string Id, string Caller, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Client, DateTimeOffset CreatedAt);
+/// <param name="Client">Null when neither the provider nor a request named it.</param>
+/// <param name="LastAt">Null when it was not used, or not in the last 90 days.</param>
+public sealed record Connection(
+    string Id,
+    string Caller,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Client,
+    DateTimeOffset CreatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? LastAt = null);
 
 /// <param name="Next">For <c>before</c>, to go on. Null at the end.</param>
 public sealed record ActivityAnswer(

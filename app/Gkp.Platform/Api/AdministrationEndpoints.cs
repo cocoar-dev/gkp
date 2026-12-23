@@ -14,7 +14,8 @@ internal static class AdministrationEndpoints
         var all = app.MapGroup("/api/v1/admin").RequireAuthorization(Permissions.Admin);
 
         // They wait for the provider and not for the catalog, so they take none of its turns.
-        all.MapGet("/directory", (AccessDirectory directory, CancellationToken cancellationToken) => directory.Read(cancellationToken));
+        all.MapGet("/directory", async (AccessDirectory directory, CallerReader callers, CancellationToken cancellationToken) =>
+            await callers.Complete(await directory.Read(cancellationToken), cancellationToken));
         all.MapDelete("/connections/{id:guid}", async (Guid id, ClaimsPrincipal user, AccessDirectory directory, CancellationToken cancellationToken) =>
         {
             await directory.Disconnect(id, user, cancellationToken);

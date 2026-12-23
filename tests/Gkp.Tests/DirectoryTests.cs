@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Web;
+using Gkp.Platform.Administration;
 using Gkp.Platform.Api;
 using Gkp.Platform.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,6 +56,33 @@ public sealed class DirectoryTests(DatabaseServer server) : IAsyncLifetime
         Assert.Equal(
             [(Assistant, Kim.ToString(), null), ("0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c12", "somebody", "notes")],
             answer.Connections.Select(c => (c.Id, c.Caller, c.Client)));
+    }
+
+    [Fact]
+    public async Task Names_the_assistant_after_its_first_request()
+    {
+        async Task<Connection> Connection() => (await _admin.GetFromJsonAsync<DirectoryAnswer>("/api/v1/admin/directory", PlatformTests.Json))!.Connections.Single(c => c.Id == Assistant);
+        async Task Ask(string? client)
+        {
+            using var assistant = _host.WithToken(PlatformHost.Token(["read"], user: Kim.ToString(), client: client, connection: Assistant));
+            await assistant.GetAsync("/api/v1/me");
+            await _host.Services.GetRequiredService<UsageRecording>().Write();
+        }
+
+        Assert.Null((await Connection()).LastAt);
+        await Ask("https://assistant.example/client.json");
+        var first = await Connection();
+        Assert.Equal("https://assistant.example/client.json", first.Client);
+
+        // A token without a client does not take the name away.
+        await Ask(null);
+        var second = await Connection();
+        Assert.Equal(first.Client, second.Client);
+        Assert.True(second.LastAt > first.LastAt);
+
+        _host.Clock.Ahead = TimeSpan.FromDays(91);
+        await _host.Services.GetRequiredService<UsageRecording>().Write();
+        Assert.Equal((null, null), await Connection() is { } gone ? (gone.Client, gone.LastAt) : default);
     }
 
     [Fact]

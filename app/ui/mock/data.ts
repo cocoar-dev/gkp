@@ -312,8 +312,8 @@ export const directory: DirectoryAnswer = {
     { id: 'timetable-service', name: 'timetable-service', kind: 'service' },
   ],
   connections: [
-    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c11', caller: 'a1', client: 'code-assistant', createdAt: daysAgo(9) },
-    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c12', caller: 'c3', client: null, createdAt: daysAgo(4) },
+    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c11', caller: 'a1', client: 'code-assistant', createdAt: daysAgo(9), lastAt: hoursAgo(5) },
+    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c12', caller: 'c3', client: 'https://assistant.example/oauth/client.json', createdAt: daysAgo(4), lastAt: null },
   ],
 };
 
