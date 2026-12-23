@@ -73,7 +73,9 @@ public sealed class LoadTests(DatabaseServer server)
     {
         await using var database = await NewDatabase();
         await using var host = await Start(database.ConnectionString, new() { Parallel = 1, Waiting = 0, TimeoutSeconds = 5 });
-        using var client = host.User("read");
+        // Nothing may wait here, so each request has to come after the end of the one before.
+        using var client = host.CreateDefaultClient(new Uri("https://localhost"), new WholeAnswers());
+        client.DefaultRequestHeaders.Authorization = new("Bearer", PlatformHost.Token(["read"]));
         await using var agent = await host.Agent(client, version);
         var question = new Dictionary<string, object?> { ["q"] = "anything" };
         await using (await Block(database))
@@ -153,6 +155,20 @@ public sealed class LoadTests(DatabaseServer server)
         await using var command = new NpgsqlCommand("begin; lock table catalog.place in access exclusive mode", connection);
         await command.ExecuteNonQueryAsync();
         return connection;
+    }
+
+    /// <summary>
+    /// Hands out an answer once the service is done with the request. An agent reads its answer as it comes, and its next request would
+    /// otherwise meet the turn that the one before is about to give back.
+    /// </summary>
+    private sealed class WholeAnswers : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var answer = await base.SendAsync(request, cancellationToken);
+            await answer.Content.LoadIntoBufferAsync(cancellationToken);
+            return answer;
+        }
     }
 
     /// <summary>A line to the database that can stop to carry anything, without being closed.</summary>
