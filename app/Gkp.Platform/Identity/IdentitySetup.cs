@@ -31,9 +31,10 @@ internal static class IdentitySetup
     {
         settings.Validate(builder.Environment);
         var permissions = new Permissions(settings);
-        builder.Services.AddSingleton(permissions).AddSingleton<SignInProbe>();
+        builder.Services.AddSingleton(permissions).AddSingleton<SignInProbe>().AddSingleton<AccessDirectory>();
         // The log would name the provider.
         builder.Services.AddHttpClient(SignInProbe.Client).RemoveAllLoggers();
+        builder.Services.AddHttpClient(AccessDirectory.Client).RemoveAllLoggers();
         // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
@@ -66,11 +67,16 @@ internal static class IdentitySetup
 
         var authentication = builder.Services.AddAuthentication(Any)
             .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) ? Cookie : Bearer)
-            .AddJwtBearer(Bearer, o => AcceptTokens(o, settings.Authority, settings.Audience))
+            .AddJwtBearer(Bearer, o =>
+            {
+                AcceptTokens(o, settings.Authority, settings.Audience);
+                o.Events = new() { OnTokenValidated = RefuseEnded };
+            })
             .AddJwtBearer(Agent, o =>
             {
                 AcceptTokens(o, settings.Authority, settings.Audience, settings.Agents.Address);
                 o.Events = AgentSignIn.Answers(settings);
+                o.Events.OnTokenValidated = RefuseEnded;
             });
         if (settings.HasSignIn)
         {
@@ -139,6 +145,16 @@ internal static class IdentitySetup
 
     private static bool HasToken(HttpContext http) =>
         http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+
+    private static Task RefuseEnded(Microsoft.AspNetCore.Authentication.JwtBearer.TokenValidatedContext context)
+    {
+        if (context.HttpContext.RequestServices.GetRequiredService<AccessDirectory>().HasEnded(context.Principal))
+        {
+            context.Fail("The connection was ended.");
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static void AcceptTokens(JwtBearerOptions options, string? authority, params string?[] audiences)
     {

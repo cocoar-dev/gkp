@@ -137,6 +137,16 @@ public sealed class HostingTests(DatabaseServer server)
         Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => host.Server).Message);
     }
 
+    [Fact]
+    public async Task Does_not_start_with_half_a_directory()
+    {
+        await using var host = new PlatformHost("Host=localhost")
+        {
+            Auth = new() { Authority = "https://id.example", Audience = "gkp", Directory = new() { App = "app-1", ClientId = "directory" } },
+        };
+        Assert.Contains("Auth:Directory:ClientSecret", Assert.Throws<InvalidOperationException>(() => host.Server).Message);
+    }
+
     [Theory]
     [InlineData("https://catalog.example/mcp", true)]
     [InlineData("https://example.org/catalog/mcp", true)]

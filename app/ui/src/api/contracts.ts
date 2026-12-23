@@ -630,6 +630,26 @@ export interface MeAnswer {
   agentAddress?: Optional<string>;
   /** Where people and their permissions are managed. Only for administrators, and missing when it is not configured. */
   peopleAddress?: Optional<string>;
+  /** Whether the identity provider says who has access. Only for administrators. */
+  hasDirectory: boolean;
+}
+
+/** Who has access, as the identity provider says it. */
+export interface DirectoryAnswer {
+  groups: { name: string; hasPermissions: boolean }[];
+  /** Who is in one of the groups, also through another group. */
+  members: { id: string; name: string; kind: CallerInfo['kind'] }[];
+  /** What people connected with the catalog, such as an assistant. The newest first. */
+  connections: Connection[];
+}
+
+export interface Connection {
+  id: string;
+  /** The `id` of a caller or a member. */
+  caller: string;
+  /** Null when the provider does not know its name. */
+  client: string | null;
+  createdAt: string;
 }
 
 /** Where the street map is from. */

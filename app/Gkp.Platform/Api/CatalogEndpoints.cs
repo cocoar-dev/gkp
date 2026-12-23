@@ -28,7 +28,7 @@ internal static class CatalogEndpoints
         api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth, MapSettings map) =>
             new MeAnswer(
                 user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map, auth.Agents.Address,
-                permissions.Has(user, Permissions.Admin) ? auth.PeopleAddress : null))
+                permissions.Has(user, Permissions.Admin) ? auth.PeopleAddress : null, permissions.Has(user, Permissions.Admin) && auth.HasDirectory))
             .RequireAuthorization();
 
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();

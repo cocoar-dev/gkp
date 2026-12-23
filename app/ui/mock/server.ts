@@ -3,7 +3,7 @@ import reference from '../../../database/reference/categories.json' with { type:
 import type * as C from '../src/api/contracts';
 import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
-import { type MockPlace, type MockReport, ambiguous, batches, callers, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
+import { type MockPlace, type MockReport, ambiguous, batches, callers, directory, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
 import { description, tile } from './town';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
@@ -459,6 +459,7 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
     map: { tilesUrl: `${origin}/mock-map.json`, glyphsUrl: `${origin}/mock-map/letters/{fontstack}/{range}.pbf` },
     agentAddress: 'https://places.example/mcp',
     peopleAddress: users[user]!.permissions.includes('admin') ? 'https://id.example/people' : null,
+    hasDirectory: users[user]!.permissions.includes('admin'),
   })],
   ['GET', /^\/overview$/, overview],
   ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources: [{ key: 'editorial', name: 'Editorial' }, ...sources], attributes: [...ATTRIBUTES], coverage: regions })],
@@ -489,6 +490,13 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['POST', /^\/reports\/(\d+)\/decide$/, ({ params, body, user }) => reportInfo(decideReport(Number(params[0]), body, users[user]!.name), user)],
   ['GET', /^\/admin\/state$/, state],
   ['GET', /^\/admin\/callers$/, () => callers],
+  ['GET', /^\/admin\/directory$/, () => directory],
+  ['DELETE', /^\/admin\/connections\/([^/]+)$/, ({ params }) => {
+    const index = directory.connections.findIndex((c) => c.id === params[0]);
+    if (index < 0) throw new Problem(404, 'not_found', 'There is no such connection.');
+    directory.connections.splice(index, 1);
+    return null;
+  }],
   ['GET', /^\/admin\/activity$/, ({ query }) => activity(query)],
   ['GET', /^\/intake$/, () => intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],

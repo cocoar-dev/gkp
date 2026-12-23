@@ -13,7 +13,7 @@ public sealed class Permissions(AuthSettings settings)
     public const string Edit = "edit";
     public const string Publish = "publish";
 
-    /// <summary>To see who uses the service, how it is and what was done. It changes nothing.</summary>
+    /// <summary>To see who uses the service, how it is and what was done, and to end the connection of an agent. It changes no place.</summary>
     public const string Admin = "admin";
 
     /// <summary>What a user may do in each service, by its audience: <c>{"gkp": {"permissions": ["gkp:read"]}}</c>.</summary>

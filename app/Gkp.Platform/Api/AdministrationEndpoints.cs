@@ -6,12 +6,22 @@ using Gkp.Platform.Identity;
 
 namespace Gkp.Platform.Api;
 
-/// <summary>The endpoints for whoever looks after the service. They only read.</summary>
+/// <summary>The endpoints for whoever looks after the service. They change nothing in the catalog.</summary>
 internal static class AdministrationEndpoints
 {
     public static void MapAdministration(this IEndpointRouteBuilder app)
     {
-        var admin = app.MapGroup("/api/v1/admin").RequireAuthorization(Permissions.Admin).LimitQuestions();
+        var all = app.MapGroup("/api/v1/admin").RequireAuthorization(Permissions.Admin);
+
+        // They wait for the provider and not for the catalog, so they take none of its turns.
+        all.MapGet("/directory", (AccessDirectory directory, CancellationToken cancellationToken) => directory.Read(cancellationToken));
+        all.MapDelete("/connections/{id:guid}", async (Guid id, ClaimsPrincipal user, AccessDirectory directory, CancellationToken cancellationToken) =>
+        {
+            await directory.Disconnect(id, user, cancellationToken);
+            return Results.NoContent();
+        }).Produces(StatusCodes.Status204NoContent);
+
+        var admin = all.MapGroup("").LimitQuestions();
 
         admin.MapGet("/state", (StateReader state, HealthSettings health, CancellationToken cancellationToken) => state.Read(health, cancellationToken));
 
