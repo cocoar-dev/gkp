@@ -590,13 +590,16 @@ public sealed record FeatureInfo(string Key, string En, string De);
 /// <param name="License">Missing for <c>editorial</c>: what a person entered here needs no license.</param>
 public sealed record SourceInfo(string Key, string Name, string? License, string? LicenseUrl, string? Attribution);
 
+/// <param name="Id">Tells apart people of the same name.</param>
 /// <param name="Permissions">Some of <c>read</c>, <c>suggest</c>, <c>edit</c>, <c>publish</c> and <c>admin</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
+/// <param name="Passkeys">Whether this person can set up a passkey here, for <c>/auth/passkeys</c>.</param>
 /// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
 /// <param name="PeopleAddress">Where people and their permissions are managed. Only for <c>admin</c>, and missing when it is not configured.</param>
 /// <param name="HasDirectory">Whether <c>/admin/directory</c> says who has access. Only for <c>admin</c>.</param>
 public sealed record MeAnswer(
-    string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress, string? PeopleAddress, bool HasDirectory);
+    string Id, string Name, IReadOnlyList<string> Permissions, string SignIn, bool Passkeys, MapSettings Map, string? AgentAddress,
+    string? PeopleAddress, bool HasDirectory);
 
 /// <summary>The section <c>Map</c> of the configuration: where the browser gets the street map from.</summary>
 /// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>

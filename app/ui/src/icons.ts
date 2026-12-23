@@ -2,7 +2,7 @@ import { CoarIconMapSource } from '@cocoar/vue-ui';
 
 /** Line icons of Lucide (ISC): the signs of the categories, and what the components do not have themselves. */
 const files = import.meta.glob<string>(
-  '/node_modules/lucide-static/icons/{activity,badge-info,banknote,bed,beer,bot,book-open,briefcase-business,bus,castle,church,circle-parking,clapperboard,coffee,combine,compass,cross,drama,ferris-wheel,flag,flower,fuel,graduation-cap,heart-pulse,history,hospital,landmark,locate-fixed,luggage,map,map-pin,map-pinned,martini,moon-star,mountain,music,navigation,palette,paw-print,phone,pill,plane,plug,sandwich,shapes,shopping-bag,shopping-basket,shopping-cart,sliders-horizontal,sparkles,split,stethoscope,tent,ticket,tower-control,train-front,trees,trophy,umbrella,unplug,utensils,washing-machine,waves,waves-ladder,dumbbell}.svg',
+  '/node_modules/lucide-static/icons/{activity,badge-info,banknote,bed,beer,bot,book-open,briefcase-business,bus,castle,church,circle-parking,clapperboard,coffee,combine,compass,cross,drama,ferris-wheel,fingerprint-pattern,flag,flower,fuel,graduation-cap,heart-pulse,history,hospital,landmark,locate-fixed,luggage,map,map-pin,map-pinned,mail,martini,moon-star,mountain,music,navigation,palette,paw-print,phone,pill,plane,plug,sandwich,shapes,shopping-bag,shopping-basket,shopping-cart,sliders-horizontal,sparkles,split,stethoscope,tent,ticket,tower-control,train-front,trees,trophy,umbrella,unplug,utensils,washing-machine,waves,waves-ladder,dumbbell}.svg',
   { eager: true, query: '?raw', import: 'default' },
 );
 

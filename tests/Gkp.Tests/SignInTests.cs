@@ -1,23 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Web;
 using Gkp.Platform.Administration;
 using Gkp.Platform.Api;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Gkp.Tests;
 
 /// <summary>The session of the user interface, with an identity provider that exists only in this process.</summary>
 public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
 {
-    private readonly Provider _provider = new();
+    private readonly IdentityProvider _provider = new();
     private PlatformHost _host = null!;
     private HttpClient _browser = null!;
 
@@ -28,11 +22,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         _host = new(server.Name(name))
         {
             Auth = new() { Authority = PlatformHost.Issuer, Audience = PlatformHost.Audience, ClientId = "gkp-ui", ClientSecret = "not-a-secret" },
-            Configure = services => services.Configure<OpenIdConnectOptions>("oidc", o =>
-            {
-                o.Configuration = _provider.Configuration;
-                o.BackchannelHttpHandler = _provider;
-            }),
+            Configure = _provider.Serve,
         };
         await _host.WaitUntilReady();
         _browser = _host.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = true, BaseAddress = new("https://localhost") });
@@ -67,6 +57,9 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
             Assert.Contains(attribute, cookie, StringComparison.OrdinalIgnoreCase);
         }
 
+        // Without a refresh token it is gone with the browser.
+        Assert.DoesNotContain("expires", cookie, StringComparison.OrdinalIgnoreCase);
+
         var me = JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement;
         Assert.Equal("Browser User", me.GetProperty("name").GetString());
         Assert.Equal(["read", "suggest", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
@@ -84,6 +77,19 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         // Whoever kept the cookie gets nothing for it any more.
         using var thief = _host.CreateClient(new() { HandleCookies = false, BaseAddress = new("https://localhost") });
         thief.DefaultRequestHeaders.Add("Cookie", cookie.Split(';')[0]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_sign_in_has_a_session_of_its_own()
+    {
+        static string Key(HttpResponseMessage back) =>
+            Assert.Single(back.Headers.GetValues("Set-Cookie"), c => c.StartsWith("__Host-gkp=", StringComparison.Ordinal)).Split(';')[0];
+        var before = Key(await SignIn());
+        Assert.NotEqual(before, Key(await SignIn()));
+        Assert.Equal("read suggest edit", await May());
+        using var thief = _host.CreateClient(new() { HandleCookies = false, BaseAddress = new("https://localhost") });
+        thief.DefaultRequestHeaders.Add("Cookie", before);
         Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
     }
 
@@ -238,73 +244,5 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         var answer = await _browser.GetAsync("/auth/callback?code=c&state=forged");
         Assert.Equal((HttpStatusCode.Redirect, "/?signIn=failed"), (answer.StatusCode, answer.Headers.Location!.OriginalString));
         Assert.DoesNotContain("not-a-secret", _host.Log.All);
-    }
-
-    private sealed class Provider : HttpMessageHandler
-    {
-        private readonly ECDsaSecurityKey _key = new(ECDsa.Create(ECCurve.NamedCurves.nistP256)) { KeyId = "ec" };
-
-        public Provider() => Configuration = new()
-        {
-            Issuer = PlatformHost.Issuer,
-            AuthorizationEndpoint = $"{PlatformHost.Issuer}/authorize",
-            TokenEndpoint = $"{PlatformHost.Issuer}/token",
-            UserInfoEndpoint = $"{PlatformHost.Issuer}/me",
-            SigningKeys = { _key },
-        };
-
-        public OpenIdConnectConfiguration Configuration { get; }
-
-        public string Nonce { get; set; } = "";
-
-        public string Challenge { get; set; } = "";
-
-        public object User { get; set; } = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } };
-
-        /// <summary>The refresh token that counts now. Each one counts once.</summary>
-        public string? Refresh { get; set; }
-
-        public int Refreshed { get; private set; }
-
-        /// <summary>New tokens come only after this.</summary>
-        public Task Turn { get; set; } = Task.CompletedTask;
-
-        /// <summary>What the token endpoint answers instead of new tokens.</summary>
-        public (HttpStatusCode Status, string Error)? Failure { get; set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (request.RequestUri!.AbsolutePath == "/me")
-            {
-                return Answer(User);
-            }
-
-            var form = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));
-            if (form["grant_type"] == "refresh_token")
-            {
-                if (Failure is { } failure)
-                {
-                    return new(failure.Status) { Content = JsonContent.Create(new { error = failure.Error }) };
-                }
-
-                await Turn;
-                Assert.Equal((Refresh, "gkp-ui", "not-a-secret"), (form["refresh_token"], form["client_id"], form["client_secret"]));
-                Refresh = $"after {++Refreshed}";
-                return Answer(new { access_token = "opaque", token_type = "Bearer", expires_in = 300, refresh_token = Refresh });
-            }
-
-            Assert.Equal(Challenge, Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"]!))));
-            var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-            {
-                Issuer = PlatformHost.Issuer,
-                Audience = "gkp-ui",
-                Expires = DateTime.UtcNow.AddMinutes(5),
-                Claims = new Dictionary<string, object> { ["sub"] = "u2", ["nonce"] = Nonce },
-                SigningCredentials = new(_key, SecurityAlgorithms.EcdsaSha256),
-            });
-            return Answer(new { id_token = token, access_token = "opaque", token_type = "Bearer", expires_in = 300, refresh_token = Refresh });
-        }
-
-        private static HttpResponseMessage Answer(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
     }
 }

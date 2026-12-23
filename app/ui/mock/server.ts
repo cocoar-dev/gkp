@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import reference from '../../../database/reference/categories.json' with { type: 'json' };
 import type * as C from '../src/api/contracts';
@@ -20,6 +21,7 @@ class Problem extends Error {
     readonly status: number,
     readonly code: string,
     detail: string,
+    readonly retryAfter?: number,
   ) {
     super(detail);
   }
@@ -440,7 +442,46 @@ function state(): C.StateAnswer {
   };
 }
 
-type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string; user: string }) => unknown;
+type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string; user: string; signedIn: boolean }) => unknown;
+
+/** Signs in as the user, or out with `nobody`. */
+class Session {
+  constructor(readonly user: string) {}
+}
+
+const CODE = '123456';
+const challenge = () => randomBytes(32).toString('base64url');
+
+/** The sign-in. `123456` is the code of everybody, and any passkey will do. */
+const steps: Record<string, (body: { email?: string; code?: string }) => unknown> = {
+  'GET /auth/options': (): C.SignInOptions => ({ ownPage: true }),
+  'POST /auth/code': ({ email }) => {
+    if (email!.startsWith('often@')) throw new Problem(429, 'rate_limited', 'Too many attempts. Try again later.', 720);
+    return null;
+  },
+  'POST /auth/code/redeem': ({ email, code }) => {
+    if (code !== CODE) throw new Problem(400, 'code_invalid', 'The provider did not accept this. It may be used or too old.');
+    if (email!.startsWith('careful@')) throw new Problem(400, 'second_factor', 'This account needs a second factor. The page of the provider asks for it.');
+    return new Session(email!.split('@')[0]! in users ? email!.split('@')[0]! : 'reader');
+  },
+  'POST /auth/passkey/begin': (): C.PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON> => ({
+    ceremonyId: 'use',
+    options: { challenge: challenge(), rpId: 'localhost', userVerification: 'required', allowCredentials: [] },
+  }),
+  'POST /auth/passkey': () => new Session('carer'),
+  'POST /auth/passkeys/begin': (): C.PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON> => ({
+    ceremonyId: 'new',
+    options: {
+      challenge: challenge(),
+      rp: { id: 'localhost', name: 'Samples' },
+      user: { id: randomBytes(16).toString('base64url'), name: 'sam@example.org', displayName: 'Sam Probe' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    },
+  }),
+  'POST /auth/passkeys': () => null,
+  'POST /auth/sign-out': () => new Session('nobody'),
+};
 
 const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.MergePlace) => void): Handler =>
   ({ params, body }) => {
@@ -453,9 +494,11 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
   };
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
-  ['GET', /^\/me$/, ({ origin, user }): C.MeAnswer => ({
+  ['GET', /^\/me$/, ({ origin, user, signedIn }): C.MeAnswer => ({
+    id: user,
     ...users[user]!,
-    signIn: 'development',
+    signIn: signedIn ? 'oidc' : 'development',
+    passkeys: signedIn,
     map: { tilesUrl: `${origin}/mock-map.json`, glyphsUrl: `${origin}/mock-map/letters/{fontstack}/{range}.pbf` },
     agentAddress: 'https://places.example/mcp',
     peopleAddress: users[user]!.permissions.includes('admin') ? 'https://id.example/people' : null,
@@ -524,7 +567,8 @@ async function respond(request: IncomingMessage, response: ServerResponse, next:
     response.setHeader('Content-Type', 'application/x-protobuf').end(tile(Number(z), Number(x), Number(y)));
     return;
   }
-  if (!url.pathname.startsWith('/api/v1/')) return next();
+  const answerStep = steps[`${request.method} ${url.pathname}`];
+  if (!answerStep && !url.pathname.startsWith('/api/v1/')) return next();
 
   const send = (status: number, body: unknown, type = 'application/json') => {
     response.statusCode = status;
@@ -532,18 +576,28 @@ async function respond(request: IncomingMessage, response: ServerResponse, next:
   };
   try {
     if (request.method !== 'GET' && request.headers['x-gkp-request'] !== '1') throw new Problem(403, 'forbidden', 'The header X-GKP-Request is missing.');
+    if (answerStep) {
+      const result = answerStep(await readBody(request));
+      if (!(result instanceof Session)) return send(result === null ? 204 : 200, result);
+      response.setHeader('Set-Cookie', `mock-user=${result.user}; Path=/`);
+      return send(204, null);
+    }
     const path = url.pathname.slice('/api/v1'.length);
-    const user = /mock-user=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'editor';
+    const cookie = /mock-user=(\w+)/.exec(request.headers.cookie ?? '')?.[1];
+    if (cookie === 'nobody') throw new Problem(401, 'unauthenticated', 'Nobody is signed in.');
+    // Without the cookie somebody is there who may do everything, as in development.
+    const user = cookie ?? 'editor';
     for (const [method, pattern, handler] of routes) {
       const match = pattern.exec(path);
       if (!match || method !== request.method) continue;
-      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request), origin, user });
+      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request), origin, user, signedIn: cookie !== undefined });
       const unknown = method === 'GET' && (result as C.PlaceAnswer | null)?.resolution === 'unknown_id';
       return send(result === null ? 204 : unknown ? 404 : 200, result);
     }
     throw new Problem(404, 'not_found', `${request.method} ${path} is not part of the API.`);
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
+    if (error.retryAfter) response.setHeader('Retry-After', error.retryAfter);
     send(error.status, { status: error.status, code: error.code, detail: error.message }, 'application/problem+json');
   }
 }
