@@ -84,4 +84,5 @@ public sealed record PermissionValues
     public string Suggest { get; init; } = "gkp:suggest";
     public string Edit { get; init; } = "gkp:edit";
     public string Publish { get; init; } = "gkp:publish";
+    public string Admin { get; init; } = "gkp:admin";
 }

@@ -8,7 +8,8 @@ namespace Gkp.Platform.Importing;
 
 /// <summary>Decides about sealed batches and publishes them, for the API and for the command line alike.</summary>
 public sealed class BatchPublisher(
-    NpgsqlDataSource database, CatalogWriter writer, CatalogEngine engine, Reference reference, RecordMatching matching, ILogger<BatchPublisher> log)
+    NpgsqlDataSource database, CatalogWriter writer, CatalogEngine engine, Reference reference, RecordMatching matching, TimeProvider clock,
+    ILogger<BatchPublisher> log)
 {
     private const int KeptBatches = 2;
     private const int MaxNote = 1_000;
@@ -33,9 +34,9 @@ public sealed class BatchPublisher(
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await Decide(connection, batch, """
-            update catalog.batch set status = 'rejected', decided_by = $2, decision_note = $3, failure = null
+            update catalog.batch set status = 'rejected', decided_by = $2, decision_note = $3, rejected_at = $4, failure = null
             where id = $1 and status in ('checked', 'blocked')
-            """, status => $"The batch is {status} already.", cancellationToken, actor, note);
+            """, status => $"The batch is {status} already.", cancellationToken, actor, note, clock.GetUtcNow());
         await connection.ExecuteLong("delete from catalog.batch_record where batch_id = $1", cancellationToken, batch);
         await transaction.CommitAsync(CancellationToken.None);
     }

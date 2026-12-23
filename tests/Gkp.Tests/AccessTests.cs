@@ -45,6 +45,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         using var stranger = Platform.Host.User("something");
         using var suggester = Platform.Host.User("suggest");
         using var publisher = Platform.Host.User("publish");
+        using var admin = Platform.Host.User("admin");
         foreach (var (method, path, endpoint) in Endpoints().Where(e => e.Path != "/api/v1/me"))
         {
             await Fails(await stranger.SendAsync(Request(method, path)), HttpStatusCode.Forbidden, "forbidden");
@@ -55,6 +56,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
                 (suggester, [Permissions.Read, Permissions.Suggest]),
                 (Editor, [Permissions.Read, Permissions.Suggest, Permissions.Edit]),
                 (publisher, [Permissions.Read, Permissions.Publish]),
+                (admin, [Permissions.Read, Permissions.Admin]),
             })
             {
                 var answer = await client.SendAsync(Request(method, path));
@@ -71,6 +73,8 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     [InlineData("edit", "read suggest edit")]
     [InlineData("publish", "read publish")]
     [InlineData("edit publish", "read suggest edit publish")]
+    [InlineData("admin", "read admin")]
+    [InlineData("edit publish admin", "read suggest edit publish admin")]
     [InlineData("other", "")]
     public async Task Says_who_somebody_is(string granted, string expected)
     {

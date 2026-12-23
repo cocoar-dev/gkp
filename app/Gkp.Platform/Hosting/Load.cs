@@ -30,6 +30,25 @@ public sealed record LoadSettings
         : throw new InvalidOperationException("Load:Parallel and Load:TimeoutSeconds must be at least 1, and Load:Waiting at least 0.");
 }
 
+/// <summary>How busy the service is.</summary>
+internal sealed class LoadCounter
+{
+    private int _running;
+    private long _refused;
+
+    /// <summary>Requests that have their turn now.</summary>
+    public int Running => Volatile.Read(ref _running);
+
+    /// <summary>Requests that got no turn, since the start.</summary>
+    public long Refused => Interlocked.Read(ref _refused);
+
+    public void Begin() => Interlocked.Increment(ref _running);
+
+    public void End() => Interlocked.Decrement(ref _running);
+
+    public void Refuse() => Interlocked.Increment(ref _refused);
+}
+
 /// <summary>Limits how much the service does at the same time. It refuses what it cannot do soon instead of doing everything too late.</summary>
 internal static class Load
 {
@@ -49,6 +68,7 @@ internal static class Load
     public static void UseLoadLimit(this WebApplication app)
     {
         var settings = app.Services.GetRequiredService<LoadSettings>().Validate();
+        var counter = app.Services.GetRequiredService<LoadCounter>();
         // First the caller and then all: who waits for its own requests does not hold a turn of the others.
         var turns = PartitionedRateLimiter.CreateChained(
             Limiter(caller => caller, settings.ParallelOfCaller, settings.WaitingOfCaller), Limiter(_ => "", settings.Parallel, settings.Waiting));
@@ -74,6 +94,7 @@ internal static class Load
                 using var turn = await turns.AcquireAsync(http.User.FindFirstValue("sub") ?? "", cancellationToken: end.Token);
                 if (!turn.IsAcquired)
                 {
+                    counter.Refuse();
                     throw ProblemException.Unavailable("Too many requests at the same time. Try again in a moment.");
                 }
 
@@ -86,7 +107,15 @@ internal static class Load
                     http.RequestAborted = end.Token;
                 }
 
-                await next(http);
+                counter.Begin();
+                try
+                {
+                    await next(http);
+                }
+                finally
+                {
+                    counter.End();
+                }
             }
             catch (Exception exception) when (deadline.Ended(exception))
             {

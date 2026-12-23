@@ -1,3 +1,4 @@
+using Gkp.Platform.Administration;
 using Gkp.Platform.Agents;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
@@ -47,6 +48,14 @@ builder.Services.AddLog()
     .AddSingleton<ReviewDecisions>()
     .AddSingleton<ReportInbox>()
     .AddSingleton<ReportReader>()
+    .AddSingleton(new ServiceStart(DateTimeOffset.UtcNow))
+    .AddSingleton<LoadCounter>()
+    .AddSingleton<UsageCounter>()
+    .AddSingleton<UsageRecording>()
+    .AddHostedService(provider => provider.GetRequiredService<UsageRecording>())
+    .AddSingleton<StateReader>()
+    .AddSingleton<CallerReader>()
+    .AddSingleton<ActivityReader>()
     .AddSingleton<CatalogOverview>()
     .AddSingleton<QualityReport>();
 
@@ -80,6 +89,7 @@ app.Use((http, next) => (http.Request.Path.StartsWithSegments("/api") || http.Re
     && !http.RequestServices.GetRequiredService<DatabaseState>().IsReady
     ? throw ProblemException.Unavailable("The database is not ready yet.")
     : next(http));
+app.UseUsageCount();
 app.UseLoadLimit();
 
 app.MapHealth();
@@ -87,6 +97,7 @@ app.MapIdentity();
 app.MapCatalog();
 app.MapImports();
 app.MapReports();
+app.MapAdministration();
 app.MapAgents();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
 app.MapUserInterface();

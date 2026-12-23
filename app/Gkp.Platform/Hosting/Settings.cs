@@ -91,4 +91,7 @@ public sealed record HealthSettings
 {
     /// <summary>Beyond this age the data of a region should be imported again.</summary>
     public int MaxAgeDays { get; init; } = 60;
+
+    /// <summary>Beyond this age the last good backup is too old. One a day has two hours to run.</summary>
+    public int MaxBackupAgeHours { get; init; } = 26;
 }

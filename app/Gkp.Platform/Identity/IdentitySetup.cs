@@ -31,7 +31,9 @@ internal static class IdentitySetup
     {
         settings.Validate(builder.Environment);
         var permissions = new Permissions(settings);
-        builder.Services.AddSingleton(permissions);
+        builder.Services.AddSingleton(permissions).AddSingleton<SignInProbe>();
+        // The log would name the provider.
+        builder.Services.AddHttpClient(SignInProbe.Client).RemoveAllLoggers();
         // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 

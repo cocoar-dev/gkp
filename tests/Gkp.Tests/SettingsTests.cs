@@ -18,7 +18,7 @@ public sealed class SettingsTests : IDisposable
         Assert.Null(settings.GetConfig<ConnectionStrings>()!.Catalog);
         Assert.False(settings.GetConfig<AuthSettings>()!.HasProvider);
         Assert.StartsWith("https://", settings.GetConfig<MapSettings>()!.TilesUrl);
-        Assert.Equal(60, settings.GetConfig<HealthSettings>()!.MaxAgeDays);
+        Assert.Equal((60, 26), settings.GetConfig<HealthSettings>() is { } health ? (health.MaxAgeDays, health.MaxBackupAgeHours) : default);
     }
 
     [Fact]
@@ -26,7 +26,7 @@ public sealed class SettingsTests : IDisposable
     {
         Write("configuration.json", """
             {
-              "Auth": { "Authority": "https://id.example", "Audience": "gkp", "Permissions": { "Suggest": "member", "Edit": "editor" } },
+              "Auth": { "Authority": "https://id.example", "Audience": "gkp", "Permissions": { "Suggest": "member", "Edit": "editor", "Admin": "caretaker" } },
               "Logging": { "LogLevel": { "Default": "Warning", "Microsoft.AspNetCore": "Error" } }
             }
             """);
@@ -34,7 +34,8 @@ public sealed class SettingsTests : IDisposable
         using var settings = Settings.Load(_folder);
         var auth = settings.GetConfig<AuthSettings>()!;
         Assert.Equal(("https://id.example", "local", "12345"), (auth.Authority, auth.Audience, auth.ClientSecret));
-        Assert.Equal(("gkp:read", "member", "editor"), (auth.Permissions.Read, auth.Permissions.Suggest, auth.Permissions.Edit));
+        Assert.Equal(
+            ("gkp:read", "member", "editor", "caretaker"), (auth.Permissions.Read, auth.Permissions.Suggest, auth.Permissions.Edit, auth.Permissions.Admin));
         var levels = settings.GetConfig<LoggingSettings>()!.LogLevel;
         Assert.Equal((LogEventLevel.Debug, LogEventLevel.Error), (levels["Default"], levels["Microsoft.AspNetCore"]));
     }

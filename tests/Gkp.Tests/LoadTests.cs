@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using Gkp.Platform.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using Npgsql;
 
@@ -31,6 +32,8 @@ public sealed class LoadTests(DatabaseServer server)
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await refused).StatusCode);
             Assert.NotNull((await refused).Headers.RetryAfter);
             Assert.Contains("Too many requests", await (await refused).Content.ReadAsStringAsync());
+
+            Assert.Equal(1, host.Services.GetRequiredService<LoadCounter>().Refused);
 
             another = other.GetAsync(Question);
             Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/health/ready")).StatusCode);

@@ -13,10 +13,13 @@ public sealed class Permissions(AuthSettings settings)
     public const string Edit = "edit";
     public const string Publish = "publish";
 
+    /// <summary>To see who uses the service, how it is and what was done. It changes nothing.</summary>
+    public const string Admin = "admin";
+
     /// <summary>What a user may do in each service, by its audience: <c>{"gkp": {"permissions": ["gkp:read"]}}</c>.</summary>
     public const string AccessClaim = "resource_access";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Suggest, Edit, Publish];
+    public static IReadOnlyList<string> All { get; } = [Read, Suggest, Edit, Publish, Admin];
 
     /// <summary>The values the provider granted for this service, in a claim of their own or in <see cref="AccessClaim"/>.</summary>
     public IReadOnlySet<string> Granted(ClaimsPrincipal user) =>
@@ -30,9 +33,10 @@ public sealed class Permissions(AuthSettings settings)
         var values = Granted(user);
         var edit = values.Contains(settings.Permissions.Edit);
         var publish = values.Contains(settings.Permissions.Publish);
+        var admin = values.Contains(settings.Permissions.Admin);
         var suggest = edit || values.Contains(settings.Permissions.Suggest);
-        var read = suggest || publish || values.Contains(settings.Permissions.Read);
-        return [.. All.Where(p => p switch { Read => read, Suggest => suggest, Edit => edit, _ => publish })];
+        var read = suggest || publish || admin || values.Contains(settings.Permissions.Read);
+        return [.. All.Where(p => p switch { Read => read, Suggest => suggest, Edit => edit, Publish => publish, _ => admin })];
     }
 
     public bool Has(ClaimsPrincipal user, string permission) => Of(user).Contains(permission);
@@ -65,7 +69,10 @@ internal static class UserExtensions
     /// <summary>What stays the same when the name changes.</summary>
     public static string Identifier(this ClaimsPrincipal user) => First(user, "sub", "client_id");
 
+    /// <summary>The first of the claims that says something, or null.</summary>
+    public static string? Find(this ClaimsPrincipal user, params string[] claims) =>
+        claims.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+
     private static string First(ClaimsPrincipal user, params string[] claims) =>
-        claims.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
-            ?? throw new InvalidOperationException("The token names no user.");
+        user.Find(claims) ?? throw new InvalidOperationException("The token names no user.");
 }

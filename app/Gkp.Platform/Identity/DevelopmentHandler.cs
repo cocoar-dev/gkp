@@ -32,6 +32,7 @@ internal sealed class DevelopmentHandler(
             new("name", "Developer"),
             new(settings.PermissionClaim, settings.Permissions.Edit),
             new(settings.PermissionClaim, settings.Permissions.Publish),
+            new(settings.PermissionClaim, settings.Permissions.Admin),
         ], SchemeName, "name", null);
         return Task.FromResult(AuthenticateResult.Success(new(new(identity), SchemeName)));
     }
