@@ -172,6 +172,7 @@ code {
 
 .sheet {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
   padding: 26px 28px;
