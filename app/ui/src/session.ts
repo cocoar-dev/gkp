@@ -24,7 +24,7 @@ export async function loadSession(): Promise<void> {
   try {
     const me = await api.me();
     // Nothing of what one person had open is for another one.
-    if (session.me && session.me.name !== me.name) return location.reload();
+    if (session.me && session.me.id !== me.id) return location.reload();
     [session.me, session.ownPage] = [me, me.passkeys];
     if (may('read')) session.reference = await api.reference();
     session.state = 'ready';

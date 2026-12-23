@@ -43,6 +43,7 @@ export const de = {
       second_factor: 'Dieses Konto braucht einen zweiten Faktor. Den fragt nur die Seite der Anmeldung ab.',
       sign_in_again: 'Das geht nur kurz nach dem Anmelden. Melde dich ab und wieder an, dann klappt es.',
       unavailable: 'Die Anmeldung antwortet gerade nicht. Versuch es gleich noch einmal.',
+      not_kept: 'Der Browser hat die Anmeldung nicht behalten. Erlaubt er dieser Seite Cookies?',
       rate_limited: { one: 'Zu viele Versuche. In einer Minute geht es wieder.', other: 'Zu viele Versuche. In {count} Minuten geht es wieder.' },
       noPasskey: 'Es wurde kein Passkey verwendet. Mit einem Code per E-Mail geht es auch.',
       notSetUp: 'Es wurde kein Passkey eingerichtet.',

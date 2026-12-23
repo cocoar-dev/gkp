@@ -633,6 +633,8 @@ export interface PasskeyCeremony<T> {
 export type Permission = 'read' | 'suggest' | 'edit' | 'publish' | 'admin';
 
 export interface MeAnswer {
+  /** Tells apart people of the same name. */
+  id: string;
   name: string;
   permissions: Permission[];
   signIn: 'development' | 'oidc';

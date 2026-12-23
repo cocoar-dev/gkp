@@ -46,6 +46,7 @@ export const en: typeof de = {
       second_factor: 'This account needs a second factor. Only the page of the identity provider asks for it.',
       sign_in_again: 'This only works shortly after signing in. Sign out and in again, and it will work.',
       unavailable: 'The sign-in does not answer right now. Please try again in a moment.',
+      not_kept: 'The browser did not keep the sign-in. Does it allow cookies for this page?',
       rate_limited: { one: 'Too many attempts. Try again in a minute.', other: 'Too many attempts. Try again in {count} minutes.' },
       noPasskey: 'No passkey was used. A code by e-mail works too.',
       notSetUp: 'No passkey was set up.',

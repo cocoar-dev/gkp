@@ -110,7 +110,7 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         }
 
         var me = (await _browser.GetFromJsonAsync<MeAnswer>("/api/v1/me", PlatformTests.Json))!;
-        Assert.Equal(("Browser User", "oidc", true), (me.Name, me.SignIn, me.Passkeys));
+        Assert.Equal(("u2", "Browser User", "oidc", true), (me.Id, me.Name, me.SignIn, me.Passkeys));
         Assert.Equal(["read", "suggest", "edit"], me.Permissions);
         // Modgud limits the attempts of each browser, not those of the service.
         Assert.Equal([("mail", "203.0.113.7"), ("code", "203.0.113.7"), ("code", "203.0.113.7")], _provider.ForBrowsers);

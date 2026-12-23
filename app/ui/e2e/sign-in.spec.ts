@@ -116,6 +116,14 @@ test('the page says when it goes on, and where a second factor is asked for', as
   await expect(page.getByRole('link', { name: 'Dort anmelden' })).toHaveAttribute('href', '/auth/sign-in?returnUrl=%2Fsearch%3Fq%3DPub');
 });
 
+test('a browser that keeps no cookie hears of it', async ({ page }) => {
+  await page.route('**/auth/code/redeem', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/');
+  await signInWithCode(page, 'reader@example.org');
+  await page.getByRole('button', { name: 'Später' }).click();
+  await expect(page.getByRole('alert')).toContainText('Der Browser hat die Anmeldung nicht behalten.');
+});
+
 test('without a page of its own the app leads to the provider', async ({ page }) => {
   await page.route('**/auth/options', (route) => route.fulfill({ json: { ownPage: false } }));
   await page.route('**/auth/sign-in?*', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Provider</h1>' }));

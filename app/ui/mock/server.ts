@@ -495,6 +495,7 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/me$/, ({ origin, user, signedIn }): C.MeAnswer => ({
+    id: user,
     ...users[user]!,
     signIn: signedIn ? 'oidc' : 'development',
     passkeys: signedIn,

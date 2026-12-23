@@ -36,7 +36,9 @@ const refusal = computed(() => (failure.value instanceof ApiError ? failure.valu
 const problem = computed(() => {
   if (!failure.value) return null;
   if (failure.value instanceof NoPasskey) return t(step.value === 'offer' ? 'signIn.problem.notSetUp' : 'signIn.problem.noPasskey');
-  return refusal.value === 'unavailable' ? t('signIn.problem.unavailable') : describe(failure.value);
+  // The API uses these codes for other things as well.
+  if (refusal.value === 'unavailable' || refusal.value === 'not_kept') return t(`signIn.problem.${refusal.value}`);
+  return describe(failure.value);
 });
 
 async function run(what: 'passkey' | 'code', action: () => Promise<void>): Promise<void> {
@@ -49,6 +51,12 @@ async function run(what: 'passkey' | 'code', action: () => Promise<void>): Promi
   } finally {
     running.value = null;
   }
+}
+
+/** Goes on with what the session opens. */
+async function enter(): Promise<void> {
+  await loadSession();
+  if (session.state === 'signed_out') throw new ApiError(401, 'not_kept', null);
 }
 
 async function show(next: typeof step.value): Promise<void> {
@@ -87,7 +95,7 @@ async function redeem(): Promise<void> {
   await run('code', async () => {
     await auth.redeemCode(email.value.trim(), code.value);
     if (canUsePasskeys && !passkeyHere()) await show('offer');
-    else await loadSession();
+    else await enter();
   });
   if (failure.value) await askForCode();
 }
@@ -95,19 +103,20 @@ async function redeem(): Promise<void> {
 const usePasskey = () =>
   run('passkey', async () => {
     await signInWithPasskey();
-    await loadSession();
+    await enter();
   });
 
 const setUp = () =>
   run('passkey', async () => {
     await setUpPasskey();
-    await loadSession();
+    await enter();
   });
 
-function later(): void {
-  rememberPasskey('later');
-  void loadSession();
-}
+const later = () =>
+  run('code', async () => {
+    rememberPasskey('later');
+    await enter();
+  });
 </script>
 
 <template>
