@@ -41,7 +41,7 @@ export const de = {
       code_invalid: 'Dieser Code stimmt nicht oder gilt nicht mehr.',
       passkey_refused: 'Dieser Passkey wurde nicht angenommen. Mit einem Code per E-Mail geht es auch.',
       second_factor: 'Dieses Konto braucht einen zweiten Faktor. Den fragt nur die Seite der Anmeldung ab.',
-      sign_in_again: 'Das geht nur kurz nach dem Anmelden. Melde dich ab und wieder an, dann klappt es.',
+      sign_in_again: 'Zur Sicherheit geht das nur in den ersten 15 Minuten nach dem Anmelden. Melde dich ab und mit einem Code wieder an, dann bietet es dir die Seite an.',
       unavailable: 'Die Anmeldung antwortet gerade nicht. Versuch es gleich noch einmal.',
       not_kept: 'Der Browser hat die Anmeldung nicht behalten. Erlaubt er dieser Seite Cookies?',
       rate_limited: { one: 'Zu viele Versuche. In einer Minute geht es wieder.', other: 'Zu viele Versuche. In {count} Minuten geht es wieder.' },

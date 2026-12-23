@@ -44,7 +44,7 @@ export const en: typeof de = {
       code_invalid: 'This code is wrong or no longer valid.',
       passkey_refused: 'This passkey was not accepted. A code by e-mail works too.',
       second_factor: 'This account needs a second factor. Only the page of the identity provider asks for it.',
-      sign_in_again: 'This only works shortly after signing in. Sign out and in again, and it will work.',
+      sign_in_again: 'To be safe, this only works in the first 15 minutes after signing in. Sign out and in again with a code, and the page will offer it.',
       unavailable: 'The sign-in does not answer right now. Please try again in a moment.',
       not_kept: 'The browser did not keep the sign-in. Does it allow cookies for this page?',
       rate_limited: { one: 'Too many attempts. Try again in a minute.', other: 'Too many attempts. Try again in {count} minutes.' },

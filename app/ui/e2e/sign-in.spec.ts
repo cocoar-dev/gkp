@@ -96,6 +96,17 @@ test('the settings set up a passkey', async ({ page, baseURL }) => {
   await expect(page.getByText('Passkey eingerichtet.')).toBeVisible();
 });
 
+test('a passkey needs a recent sign-in, and the next one offers it', async ({ page, baseURL }) => {
+  await as(page, 'reader', baseURL!);
+  await page.addInitScript(() => localStorage.getItem('gkp.passkey') ?? localStorage.setItem('gkp.passkey', 'later'));
+  await page.route('**/auth/passkeys/begin', (route) => route.fulfill({ status: 400, json: { code: 'sign_in_again' } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await expect(page.getByText('nur in den ersten 15 Minuten nach dem Anmelden')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('gkp.passkey'))).toBeNull();
+});
+
 test('whoever closes the question for the passkey can go on', async ({ page }) => {
   await page.addInitScript(() => {
     navigator.credentials.get = () => Promise.reject(new DOMException('', 'NotAllowedError'));

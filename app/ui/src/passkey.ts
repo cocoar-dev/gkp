@@ -1,4 +1,4 @@
-import { auth } from './api/client';
+import { ApiError, auth } from './api/client';
 
 /** Whether this browser can use passkeys. All others get a code by e-mail. */
 export const canUsePasskeys = typeof PublicKeyCredential !== 'undefined' && 'parseRequestOptionsFromJSON' in PublicKeyCredential;
@@ -31,11 +31,13 @@ export async function signInWithPasskey(): Promise<void> {
 
 /** Sets up a passkey for the person who is signed in. A device that has one already is fine as it is. */
 export async function setUpPasskey(): Promise<void> {
-  const { ceremonyId, options } = await auth.beginNewPasskey();
-  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options);
   try {
+    const { ceremonyId, options } = await auth.beginNewPasskey();
+    const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options);
     await auth.addPasskey(ceremonyId, await ask(navigator.credentials.create({ publicKey })));
   } catch (error) {
+    // The sign-in page offers it again then.
+    if (error instanceof ApiError && error.code === 'sign_in_again') localStorage.removeItem(STORED);
     if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error;
   }
   rememberPasskey('used');
