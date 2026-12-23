@@ -78,13 +78,13 @@ internal static class IdentitySetup
             .AddJwtBearer(Bearer, o =>
             {
                 AcceptTokens(o, settings.Authority, settings.Audience);
-                o.Events = new() { OnTokenValidated = RefuseEnded };
+                o.Events = new() { OnTokenValidated = RefuseEnded, OnAuthenticationFailed = SayWhenKeysAreMissing };
             })
             .AddJwtBearer(Agent, o =>
             {
                 AcceptTokens(o, settings.Authority, settings.Audience, settings.Agents.Address);
                 o.Events = AgentSignIn.Answers(settings);
-                o.Events.OnTokenValidated = RefuseEnded;
+                (o.Events.OnTokenValidated, o.Events.OnAuthenticationFailed) = (RefuseEnded, SayWhenKeysAreMissing);
             });
         if (settings.HasSignIn)
         {
@@ -164,6 +164,28 @@ internal static class IdentitySetup
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Without the keys of the provider nobody knows whether a token is good. A client that hears 401 takes it for refused and may sign its
+    /// person out.
+    /// </summary>
+    private static async Task SayWhenKeysAreMissing(Microsoft.AspNetCore.Authentication.JwtBearer.AuthenticationFailedContext context)
+    {
+        // Which check fails first without them depends on the library. With the keys at hand this asks nobody.
+        if (context.Exception is ProblemException || context.Options.ConfigurationManager is not { } provider)
+        {
+            return;
+        }
+
+        try
+        {
+            await provider.GetConfigurationAsync(context.HttpContext.RequestAborted).WaitAsync(TimeSpan.FromSeconds(3), context.HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or HttpRequestException or TimeoutException)
+        {
+            throw ProviderUnavailable();
+        }
     }
 
     private static void AcceptTokens(JwtBearerOptions options, string? authority, params string?[] audiences)
