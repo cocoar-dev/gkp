@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import reference from '../../../database/reference/categories.json' with { type: 'json' };
 
 const surfaces = ['neutral-primary', 'neutral-secondary', 'neutral-tertiary', 'accent-tertiary'].map((name) => `--coar-background-${name}`);
 const readable = [
@@ -29,8 +28,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ...surfaces.flatMap((on) => readable.map((color) => ({ color, on, least: 4.5 }))),
       ...['primary', 'hover', 'active'].map((name) => ({ color: '--coar-text-on-accent', on: `--coar-background-accent-${name}`, least: 4.5 })),
       ...surfaces.flatMap((on) => ['--coar-focus-color', '--coar-border-input'].map((color) => ({ color, on, least: 3 }))),
-      // The circle around the chosen place, and the ring that tells the group of a place.
-      ...['--coar-background-accent-primary', ...reference.groups.map((group) => group.color)].map((color) => ({ color, on: surfaces[0]!, least: 3 })),
+      // The sign of the chosen place, and what the chart says with its ink.
+      ...['--chart-land', '--chart-water', '--chart-park', '--chart-building', '--chart-paper'].map((on) => ({ color: '--chart-flare', on, least: 3 })),
+      { color: '--chart-ink', on: '--chart-paper', least: 4.5 },
+      ...['--chart-land', '--chart-park', '--chart-building'].flatMap((on) => ['--chart-ink', '--chart-text'].map((color) => ({ color, on, least: 4.5 }))),
+      ...['primary', 'secondary', 'accent-primary'].map((name) => ({ color: `--coar-text-${name === 'accent-primary' ? name : `neutral-${name}`}`, on: '--canvas', least: 4.5 })),
     ];
     const weak = await page.evaluate((pairs) => {
       const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;

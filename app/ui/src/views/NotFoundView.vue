@@ -9,7 +9,7 @@ const { t } = useText();
 <template>
   <div class="page">
     <StateMessage icon="circle-help" :title="t('notFound.title')">
-      <CoarButton :to="{ name: 'discover' }">{{ t('notFound.action') }}</CoarButton>
+      <CoarButton :to="{ name: 'home' }">{{ t('notFound.action') }}</CoarButton>
     </StateMessage>
   </div>
 </template>

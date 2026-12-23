@@ -1,146 +1,93 @@
 {
-  "preset": "calm-workspace",
+  "preset": "saas",
   "controls": {
-    "accent": "#7d3f74",
-    "success": "#2f7d4b",
-    "error": "#bf3a24",
-    "warning": "#a8701a",
-    "info": "#55695f",
-    "radiusXxs": 2,
-    "radiusXs": 3,
-    "radiusS": 4,
-    "radiusM": 6,
-    "radiusL": 8,
-    "radiusXl": 12,
+    "accent": "#b0226c",
+    "success": "#2c7a57",
+    "error": "#c23a1c",
+    "warning": "#a96a10",
+    "info": "#3f6f92",
+    "radiusXxs": 3,
+    "radiusXs": 4,
+    "radiusS": 6,
+    "radiusM": 8,
+    "radiusL": 12,
+    "radiusXl": 18,
     "spacingXs": 4,
     "spacingS": 8,
     "spacingM": 16,
     "spacingL": 24,
     "spacingXl": 32,
     "density": 1,
-    "buttonRadius": "var(--coar-radius-m)",
-    "inputRadius": "var(--coar-radius-m)",
-    "fieldPaddingX": 10,
-    "tagRadius": "var(--coar-radius-s)",
+    "buttonRadius": "var(--coar-radius-full)",
+    "inputRadius": "var(--coar-radius-l)",
+    "fieldPaddingX": 14,
+    "tagRadius": "var(--coar-radius-full)",
     "badgeRadius": "var(--coar-radius-full)",
-    "cardRadius": "var(--coar-radius-l)",
-    "menuRadius": "var(--coar-radius-m)",
-    "popoverRadius": "var(--coar-radius-l)",
+    "cardRadius": "var(--coar-radius-xl)",
+    "menuRadius": "var(--coar-radius-l)",
+    "popoverRadius": "var(--coar-radius-xl)",
     "dropdownRadius": "var(--coar-radius-m)",
     "dialogRadius": "var(--coar-radius-xl)",
     "toastRadius": "var(--coar-radius-l)",
     "cardShadow": "none",
-    "menuShadow": "var(--coar-shadow-s)",
-    "popoverShadow": "var(--coar-shadow-s)",
-    "dropdownShadow": "var(--coar-shadow-s)",
-    "dialogShadow": "var(--coar-shadow-l)",
-    "toastShadow": "var(--coar-shadow-m)",
-    "fontBody": "Inter",
-    "fontTitle": "Inter",
-    "motionScale": 0.75
+    "menuShadow": "var(--coar-shadow-m)",
+    "popoverShadow": "var(--coar-shadow-m)",
+    "dropdownShadow": "var(--coar-shadow-m)",
+    "dialogShadow": "var(--coar-shadow-xl)",
+    "toastShadow": "var(--coar-shadow-l)",
+    "fontBody": "Hanken Grotesk Variable",
+    "fontTitle": "Besley Variable",
+    "motionScale": 1
   },
   "palette": {
     "light": {
       "accent": {
-        "50": {
-          "l": 0.962,
-          "c": 0.01
-        },
-        "100": {
-          "l": 0.922,
-          "c": 0.021
-        },
-        "200": {
-          "l": 0.85,
-          "c": 0.045
+        "300": {
+          "l": 0.6,
+          "c": 0.17
         },
         "600": {
-          "l": 0.42,
-          "c": 0.115
-        },
-        "700": {
-          "l": 0.37,
-          "c": 0.105
+          "l": 0.485,
+          "c": 0.17
         }
       }
     },
     "dark": {
       "accent": {
-        "50": {
-          "l": 0.265,
-          "c": 0.03
-        },
-        "100": {
-          "l": 0.31,
-          "c": 0.042
-        },
-        "200": {
-          "l": 0.37,
-          "c": 0.06
-        },
         "300": {
-          "l": 0.44,
-          "c": 0.085
-        },
-        "400": {
-          "l": 0.49,
-          "c": 0.095
+          "l": 0.7,
+          "c": 0.15
         },
         "600": {
-          "l": 0.755,
-          "c": 0.08
-        },
-        "700": {
-          "l": 0.82,
-          "c": 0.06
+          "l": 0.8,
+          "c": 0.1
         }
       }
     }
   },
   "semantic": {
-    "light": {
-      "--coar-background-accent-hover": {
-        "palette": "accent",
-        "step": 600
-      },
-      "--coar-background-accent-active": {
-        "palette": "accent",
-        "step": 700
-      },
-      "--coar-text-accent-primary": {
-        "palette": "accent",
-        "step": 600
-      }
-    },
-    "dark": {
-      "--coar-background-accent-hover": {
-        "palette": "accent",
-        "step": 400
-      },
-      "--coar-background-accent-active": {
-        "palette": "accent",
-        "step": 300
-      }
-    }
+    "light": {},
+    "dark": {}
   },
-  "schemeColors": {
-    "--coar-theme-accent": {
-      "dark": "#8f588a"
-    }
-  },
+  "schemeColors": {},
   "roleValues": {
-    "--coar-background-neutral-primary": "light-dark(#fafcf9, #151b18)",
-    "--coar-background-neutral-secondary": "light-dark(#eef2ed, #0d120f)",
-    "--coar-background-neutral-tertiary": "light-dark(#dfe6de, #222b26)",
-    "--coar-text-neutral-primary": "light-dark(#1a241f, #eaeeea)",
-    "--coar-text-neutral-secondary": "light-dark(#435149, #b7c1b9)",
-    "--coar-text-neutral-tertiary": "light-dark(#59675f, #98a39a)",
-    "--coar-text-neutral-disabled": "light-dark(#829088, #7e8a80)",
-    "--coar-icon-neutral-primary": "light-dark(#1a241f, #eaeeea)",
-    "--coar-icon-neutral-secondary": "light-dark(#435149, #b7c1b9)",
-    "--coar-border-neutral-tertiary": "light-dark(#dbe2db, #2a332e)",
-    "--coar-border-neutral": "light-dark(#c8d1c7, #38433c)",
-    "--coar-border-neutral-secondary": "light-dark(#617066, #a5b2a8)",
-    "--coar-border-input": "light-dark(#76847b, #6e7b72)"
+    "--coar-background-neutral-primary": "light-dark(#ffffff, #18233a)",
+    "--coar-background-neutral-secondary": "light-dark(#e4eaf1, #243250)",
+    "--coar-background-neutral-tertiary": "light-dark(#dae3ec, #2d3c5e)",
+    "--coar-text-neutral-primary": "light-dark(#1b2a4a, #e6ecf8)",
+    "--coar-text-neutral-secondary": "light-dark(#4a5874, #b4c0d8)",
+    "--coar-text-neutral-tertiary": "light-dark(#566380, #9daac6)",
+    "--coar-text-neutral-disabled": "light-dark(#9aa5ba, #5c6a89)",
+    "--coar-icon-neutral-primary": "light-dark(#1b2a4a, #e6ecf8)",
+    "--coar-icon-neutral-secondary": "light-dark(#4a5874, #b4c0d8)",
+    "--coar-border-neutral-tertiary": "light-dark(#dfe6ee, #2a3857)",
+    "--coar-border-neutral": "light-dark(#c9d4e0, #37466a)",
+    "--coar-border-neutral-secondary": "light-dark(#cfd9e4, #33415f)",
+    "--coar-border-input": "light-dark(#6f7d98, #8290b2)",
+    "--coar-body-base-size": "16px",
+    "--coar-ui-font-size": "15px",
+    "--coar-field-font-size": "16px",
+    "--coar-ui-font-weight": "600",
+    "--coar-headings-heading-weight": "600"
   }
 }

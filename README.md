@@ -16,6 +16,8 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 
 The service answers a limited number of requests at the same time and refuses the rest with `503` and `Retry-After`. `Load__Parallel` (16), `Load__Waiting` (100) and `Load__TimeoutSeconds` (10) change the limits.
 
+The streets on the map come from [OpenFreeMap](https://openfreemap.org), so the browser of a user asks its server for them. `Map__TilesUrl` and `Map__GlyphsUrl` change the source: a TileJSON with vector tiles in the [schema of OpenMapTiles](https://openmaptiles.org/schema/), and the letters of its names with `{fontstack}` and `{range}`. The fonts are Noto Sans Regular and Noto Sans Italic.
+
 ## Agents
 
 Agents ask the catalog through the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp` (Streamable HTTP, without sessions), with the rights and the limits of the HTTP API. They only read:

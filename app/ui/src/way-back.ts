@@ -9,8 +9,8 @@ export interface Left {
   scrolled: number;
 }
 
-/** The scroll area around an element of a `SplitLayout`. */
-const areaOf = (element: HTMLElement) => element.closest<HTMLElement>('.side')!;
+/** The scroll area around an element: the panel of a `SplitLayout` or a whole page. */
+const areaOf = (element: HTMLElement) => element.closest<HTMLElement>('.side, .page')!;
 
 /** Remembers the place in the lists of a page. It outlives the page, as going back may take a way through others. */
 export function wayBack() {

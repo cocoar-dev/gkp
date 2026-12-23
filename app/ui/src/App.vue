@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { CoarBadge, CoarButton, CoarIcon, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner } from '@cocoar/vue-ui';
+import { CoarAvatar, CoarBadge, CoarButton, CoarIcon, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner } from '@cocoar/vue-ui';
 import { computed, watch, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
+import FlareMark from './components/FlareMark.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 import StateMessage from './components/StateMessage.vue';
 import { useFeedback } from './feedback';
@@ -16,14 +17,16 @@ const { describe } = useFeedback();
 const pages = computed(() =>
   (
     [
-      { name: 'discover', text: 'nav.discover', icon: 'search', shown: may('read') },
+      { name: 'home', text: 'nav.home', icon: 'compass', shown: may('read') },
       { name: 'reviews', text: 'nav.reviews', icon: 'list-checks', shown: may('edit'), count: openReviews.value },
       { name: 'imports', text: 'nav.imports', icon: 'database', shown: may('publish') },
       { name: 'quality', text: 'nav.quality', icon: 'shield', shown: may('edit') },
+      { name: 'connect', text: 'nav.connect', icon: 'plug', shown: may('read') },
     ] satisfies { name: string; text: TextKey; icon: string; shown: boolean; count?: number }[]
   ).filter((page) => page.shown),
 );
-const current = computed(() => (route.name === 'place' ? 'discover' : route.name));
+const current = computed(() => (route.name === 'place' || route.name === 'discover' ? 'home' : route.name));
+const initials = computed(() => (session.me?.name ?? '').split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join(''));
 const allowed = computed(() => may(route.meta.needs ?? 'read'));
 
 watchEffect(() => {
@@ -47,24 +50,21 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
   <div v-else class="shell">
     <CoarNavbar class="top" :elevated="false" bordered>
       <template #start>
-        <RouterLink class="brand" :to="{ name: 'discover' }">
-          <img src="/favicon.svg" alt="" width="24" height="24" />
-          <span>{{ t('app.name') }}</span>
-        </RouterLink>
+        <RouterLink class="brand" :to="{ name: 'home' }"><FlareMark /><span>{{ t('app.name') }}</span></RouterLink>
       </template>
       <template #end>
-        <CoarButton v-if="may('edit')" class="add" size="s" icon-start="plus" :to="{ name: 'create' }">{{ t('action.add') }}</CoarButton>
+        <CoarButton v-if="may('edit')" class="add" variant="secondary" size="s" icon-start="plus" :to="{ name: 'create' }" :aria-label="t('action.add')">{{ t('action.add') }}</CoarButton>
         <CoarPopover mode="click">
-          <CoarButton variant="ghost" size="s" icon-start="user" :aria-label="t('settings.title')" />
+          <CoarAvatar :name="session.me?.name" :initials="initials" size="s" clickable :aria-label="t('settings.title')" />
           <template #content><SettingsPanel /></template>
         </CoarPopover>
       </template>
     </CoarNavbar>
-    <nav v-if="pages.length > 1" class="pages" :aria-label="t('app.navigation')">
+    <nav class="pages" :aria-label="t('app.navigation')">
       <RouterLink v-for="page in pages" :key="page.name" :to="{ name: page.name }" :aria-current="current === page.name ? 'page' : undefined">
-        <CoarIcon :name="page.icon" size="s" />
+        <CoarIcon class="icon" :name="page.icon" size="m" />
         <span>{{ t(page.text) }}</span>
-        <CoarBadge v-if="page.count" :content="page.count" :max="99" size="s" variant="warning" />
+        <CoarBadge v-if="page.count" :content="page.count" :max="99" size="s" variant="primary" />
       </RouterLink>
     </nav>
     <main id="content" tabindex="-1">
@@ -91,34 +91,36 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: inherit;
-  font-weight: 600;
+  font: 620 19px/1 var(--coar-font-family-title);
+  letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
 }
 
 /* In the middle of the bar on wide screens, at the bottom within reach of the thumb on phones. */
 .pages {
+  z-index: 1;
   grid-area: 1 / 1;
   place-self: center;
   display: flex;
   gap: 4px;
-  z-index: 1;
 }
 
 .pages a {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 36px;
   padding: 0 12px;
-  border-radius: var(--coar-control-radius);
+  border-radius: var(--coar-radius-full);
   color: var(--coar-text-neutral-secondary);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   text-decoration: none;
+  transition: background var(--coar-duration-fast) var(--coar-ease-out);
 }
 
 .pages a:hover {
@@ -126,18 +128,13 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
 }
 
 .pages a[aria-current] {
-  background: var(--coar-background-accent-tertiary);
-  color: var(--coar-text-accent-primary);
+  background: var(--coar-background-neutral-tertiary);
+  color: var(--coar-text-neutral-primary);
+  font-weight: 650;
 }
 
-/* The page also stands out without the colour. */
-.pages a[aria-current]::after {
-  position: absolute;
-  inset: auto 12px 2px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  content: '';
+.icon {
+  display: none;
 }
 
 main {
@@ -151,7 +148,7 @@ main {
   height: 100%;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
   .brand span {
     display: none;
   }
@@ -159,11 +156,11 @@ main {
   .pages {
     place-self: center start;
     gap: 0;
-    margin-left: 52px;
+    margin-left: 60px;
   }
 
   .pages a {
-    padding: 0 8px;
+    padding: 0 10px;
   }
 }
 
@@ -176,14 +173,23 @@ main {
     display: inline;
   }
 
+  .add {
+    aspect-ratio: 1;
+    padding: 0;
+  }
+
+  .add :deep(.coar-button__content) {
+    display: none;
+  }
+
   .pages {
     grid-area: 3 / 1;
     place-self: stretch;
-    margin: 0;
     justify-content: space-around;
+    margin: 0;
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-    background: var(--coar-background-neutral-primary);
     border-top: 1px solid var(--coar-border-neutral-tertiary);
+    background: var(--coar-background-neutral-primary);
   }
 
   .pages a {
@@ -191,9 +197,19 @@ main {
     flex-direction: column;
     justify-content: center;
     gap: 2px;
-    min-height: 48px;
+    min-width: 0;
+    min-height: 50px;
     padding: 0 2px;
     font-size: 11px;
+  }
+
+  .pages a[aria-current] {
+    background: none;
+    color: var(--coar-text-accent-primary);
+  }
+
+  .icon {
+    display: block;
   }
 
   .pages a > :nth-child(3) {

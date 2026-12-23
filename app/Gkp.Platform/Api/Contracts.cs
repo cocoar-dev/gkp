@@ -372,6 +372,12 @@ public sealed record ReferenceAnswer(
     IReadOnlyList<string> Attributes,
     IReadOnlyList<CoverageInfo> Coverage);
 
+/// <summary>What there is, for the first page. Counts the places that a search finds.</summary>
+public sealed record OverviewAnswer(long Revision, int Places, IReadOnlyList<CategoryOverview> Categories);
+
+/// <param name="Image">Of the best known place that has one large enough for a page. Missing when none has.</param>
+public sealed record CategoryOverview(string Key, int Count, Image? Image);
+
 public sealed record CategoryGroupInfo(string Key, string En, string De, string Emoji, string Color);
 
 public sealed record CategoryInfo(string Key, string Group, double Weight, string En, string De, string Emoji);
@@ -383,10 +389,12 @@ public sealed record SourceInfo(string Key, string Name, string? License, string
 
 /// <param name="Permissions">Some of <c>read</c>, <c>edit</c> and <c>publish</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
-public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map);
+/// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
+public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
 
-/// <summary>The section <c>Map</c> of the configuration.</summary>
+/// <summary>The section <c>Map</c> of the configuration: where the browser gets the street map from.</summary>
+/// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>
+/// <param name="GlyphsUrl">The letters of its names, with <c>{fontstack}</c> and <c>{range}</c>. Needs Noto Sans in regular and italic.</param>
 public sealed record MapSettings(
-    string TileUrl = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    string Attribution = "© OpenStreetMap contributors",
-    int MaxZoom = 19);
+    string TilesUrl = "https://tiles.openfreemap.org/planet",
+    string GlyphsUrl = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf");

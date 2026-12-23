@@ -104,7 +104,7 @@ async function reject(batch: BatchInfo): Promise<void> {
     <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
     <template v-else-if="data">
       <section class="group">
-        <h2>{{ t('imports.intake') }}</h2>
+        <h2 class="section">{{ t('imports.intake') }}</h2>
         <p v-if="!data.intake.length" class="muted">{{ t('imports.noIntake') }}</p>
         <ul v-else class="rows">
           <li v-for="intake in data.intake" :key="intake.id" class="record item">
@@ -120,7 +120,7 @@ async function reject(batch: BatchInfo): Promise<void> {
       </section>
 
       <section class="group">
-        <h2>{{ t('imports.batches') }}</h2>
+        <h2 class="section">{{ t('imports.batches') }}</h2>
         <p v-if="!data.batches.length" class="muted">{{ t('imports.noBatches') }}</p>
         <ul v-else class="rows">
           <li v-for="batch in data.batches" :key="batch.id" class="record batch">

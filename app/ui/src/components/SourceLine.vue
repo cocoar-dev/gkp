@@ -12,7 +12,8 @@ const parts = computed(() => {
   const s = props.source;
   return [
     s.key === 'editorial' ? t('place.editorial') : s.name,
-    s.release && t('place.release', { release: s.release }),
+    // Word joiners: the hyphens of a date are no place to break the line.
+    s.release && t('place.release', { release: s.release.replaceAll('-', '\u2060-\u2060') }),
     s.note,
     s.observedOn && t('place.observed', { date: day(s.observedOn) }),
     s.pinned && t('place.pinned'),

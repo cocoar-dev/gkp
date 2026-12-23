@@ -1,26 +1,34 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { categoryOf } from '../session';
+import { CoarIcon } from '@cocoar/vue-ui';
+import { categorySign } from '../icons';
 
-/** `label` replaces the symbol, to connect a row with its marker on the map. */
-const props = defineProps<{ category: string; label?: string }>();
-const known = computed(() => categoryOf(props.category));
+/** `label` replaces the sign, to connect a row with its marker on the map. */
+defineProps<{ category: string; label?: string }>();
 </script>
 
 <template>
-  <span class="symbol" :style="{ '--group': known.group?.color }" aria-hidden="true">{{ label ?? known.category?.emoji ?? '📍' }}</span>
+  <span class="symbol" :class="{ label }" aria-hidden="true">
+    <template v-if="label">{{ label }}</template>
+    <CoarIcon v-else :name="categorySign(category)" size="m" />
+  </span>
 </template>
 
 <style scoped>
 .symbol {
   display: grid;
   place-items: center;
+  align-self: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--group, var(--coar-text-neutral-secondary)) 16%, var(--coar-background-neutral-primary));
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
+  border-radius: 50%;
+  background: var(--coar-background-neutral-tertiary);
+  color: var(--chart-ink);
+}
+
+/* As the letter on the chart. */
+.label {
+  background: var(--chart-ink);
+  color: var(--chart-paper);
+  font-weight: 650;
 }
 </style>

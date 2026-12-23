@@ -5,14 +5,40 @@ html {
   /* The list of categories is long and scrolls by itself. */
   --coar-popover-max-height: min(520px, 60dvh);
 
-  /* Neutral colours that the Theme Editor does not offer. Without these they keep the blue of the preset. */
-  --coar-background-neutral-quaternary: light-dark(#d3dcd2, #2f3a34);
+  /* Neutral colours that the Theme Editor does not offer. */
+  --coar-background-neutral-quaternary: light-dark(#cdd8e4, #37466a);
   --coar-background-neutral-active: var(--coar-background-neutral-quaternary);
-  --coar-background-neutral-disabled: light-dark(#e6ebe5, #1f2723);
+  --coar-background-neutral-disabled: light-dark(#e4eaf1, #243250);
   --coar-text-placeholder: var(--coar-text-neutral-tertiary);
   --coar-border-neutral-primary: var(--coar-text-neutral-secondary);
-  --coar-border-neutral-quaternary: light-dark(#e6ebe5, #222b26);
+  --coar-border-neutral-quaternary: light-dark(#e8edf3, #243250);
   --coar-border-input-hover: var(--coar-border-neutral-secondary);
+  --coar-surface-input: light-dark(#ffffff, #0f1829);
+  --coar-surface-input-disabled: var(--coar-background-neutral-disabled);
+
+  /* Behind the surfaces of a page. */
+  --canvas: light-dark(#f1f4f8, #0f1829);
+
+  /* The palette of a sea chart: pale land, paler water, ink for what is there. Only the chart uses it, and what
+     repeats its signs. The accent is for what people mark: the chosen place, the next step, what somebody checked. */
+  --chart-land: light-dark(#f4f0e4, #18233a);
+  --chart-block: light-dark(#ece7d8, #1c2942);
+  --chart-building: light-dark(#e3dcca, #22304c);
+  --chart-park: light-dark(#dbe5cd, #1b3238);
+  --chart-water: light-dark(#c9dde8, #0c1526);
+  --chart-shore: light-dark(#8fb2c6, #2f5470);
+  --chart-road: light-dark(#ffffff, #2d3c5b);
+  --chart-road-edge: light-dark(#ddd6c4, #18233a);
+  --chart-rail: light-dark(#bcb5a5, #3a4968);
+  --chart-ink: light-dark(#1b2a4a, #e6ecf8);
+  --chart-paper: light-dark(#ffffff, #18233a);
+  --chart-flare: light-dark(#b0226c, #e0528f);
+  --chart-text: light-dark(#555d71, #93a1c0);
+  --chart-water-text: light-dark(#4d7c97, #5f8fae);
+  --chart-halo: light-dark(#f8f5ec, #141e33);
+
+  --title-display: clamp(40px, 6vw, 68px);
+  --title-page: clamp(28px, 3.4vw, 40px);
 }
 
 *,
@@ -29,7 +55,7 @@ body,
 }
 
 body {
-  background: var(--coar-background-neutral-primary);
+  background: var(--canvas);
 }
 
 h1,
@@ -49,8 +75,10 @@ ol {
   list-style: none;
 }
 
+/* The title typeface belongs to the names of places and to the headings of pages. */
 h1 {
-  font: 600 var(--coar-titles-subtitle-size) / 1.3 var(--coar-font-family-title);
+  font: 560 28px / 1.15 var(--coar-font-family-title);
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
@@ -58,6 +86,19 @@ h2,
 h3 {
   font-size: inherit;
   font-weight: 600;
+}
+
+.section {
+  font: 560 22px / 1.25 var(--coar-font-family-title);
+  letter-spacing: -0.01em;
+}
+
+.place-name {
+  font-family: var(--coar-font-family-title);
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 /* A heading takes the focus when its page replaces another one. It is no control. */
@@ -75,7 +116,7 @@ summary {
 
 .muted {
   color: var(--coar-text-neutral-secondary);
-  font-size: var(--coar-caption-font-size);
+  font-size: 14px;
 }
 
 .num {
@@ -89,7 +130,7 @@ summary {
   gap: var(--coar-spacing-s);
 }
 
-/* A choice looks like the current page in the navigation. The full accent stays with the main action. */
+/* The full accent stays with the main action. */
 .coar-segmented-control {
   --coar-background-accent-primary: var(--coar-background-accent-tertiary);
   --coar-text-on-accent: var(--coar-text-accent-primary);
@@ -162,12 +203,22 @@ summary {
   white-space: nowrap;
 }
 
-/* The street map stays behind the places: less colourful, and the surface under it shines through. */
-.leaflet-tile-pane {
-  filter: saturate(0.5) opacity(0.68);
+.maplibregl-ctrl-attrib {
+  border-top-left-radius: 8px;
+  background: color-mix(in srgb, var(--chart-land) 86%, transparent) !important;
+  color: var(--chart-text) !important;
+  font: 11px/1.4 var(--coar-font-family-body) !important;
 }
 
-/* It has no dark version. */
-.dark-mode .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.9) saturate(0.45) opacity(0.62);
+.maplibregl-ctrl-attrib a {
+  color: inherit !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

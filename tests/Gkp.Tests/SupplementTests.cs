@@ -210,6 +210,40 @@ public sealed class SupplementTests(Platform platform) : DeliveryTests(platform)
         }
     }
 
+    [Fact]
+    public async Task The_overview_shows_the_best_known_place_of_a_category_that_has_a_large_picture()
+    {
+        // No other test has a stadium.
+        var region = NewRegion();
+        Delivered Stadium(int nr) => new($"{region.Name}-{nr}", new
+        {
+            name = $"Arena {nr}",
+            position = region.Point(nr * 300),
+            source_category = new[] { "leisure", "leisure=stadium" },
+            source_wikidata = NewItem(region, nr),
+        }, null);
+        Delivered Known(int nr, int articles, int width) => new(NewItem(region, nr), new
+        {
+            name = $"Arena {nr}",
+            position = region.Point(nr * 300),
+            source_articles = articles,
+            image = Picture(url: $"https://thumb.wikimedia.org/{nr}.jpg", width: width, height: 600),
+        }, null);
+        await Import(region, [.. Enumerable.Range(1, 4).Select(Stadium)], source: "osm");
+        await Supplement(region, [Known(1, 1, 1600), Known(2, 90, 1600), Known(3, 120, 400)]);
+
+        async Task<CategoryOverview> Stadiums() => (await Get<OverviewAnswer>("overview")).Categories.Single(c => c.Key == "stadium");
+        var overview = await Get<OverviewAnswer>("overview");
+        Assert.Equal(overview.Places, overview.Categories.Sum(c => c.Count));
+        var stadiums = await Stadiums();
+        Assert.Equal((4, "https://thumb.wikimedia.org/2.jpg"), (stadiums.Count, stadiums.Image?.Url));
+
+        // It follows the catalog: the next one that is known takes its place.
+        await Edit(await Place($"{region.Name}-2"), Entry("operating_status", "permanently_closed"));
+        stadiums = await Stadiums();
+        Assert.Equal((3, "https://thumb.wikimedia.org/1.jpg"), (stadiums.Count, stadiums.Image?.Url));
+    }
+
     private static object Picture(
         string url = "https://thumb.wikimedia.org/a.jpg", string? page = "https://commons.wikimedia.org/wiki/File:A.jpg", string? author = "Erika Muster",
         string? license = "CC BY 4.0", string? licenseUrl = null, string? smallUrl = null, object? width = null, object? height = null) =>

@@ -1,67 +1,107 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 
-const town = 'area=16.32,48.19,16.40,48.225';
+const town = '/search?area=16.32,48.19,16.40,48.225';
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const hits = (page: Page) => page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('listitem');
+const question = (page: Page) => page.getByRole('textbox', { name: 'Orte suchen' });
+const zoom = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number | undefined);
+
+test('the first page shows the region with its places and leads to a search', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sample City');
+  await expect(page.getByRole('region', { name: /Karte mit \d+ Orten/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Bar Nachtfalter/ })).toContainText('Tür im Innenhof');
+  await page.getByRole('link', { name: /Parks/ }).click();
+  await expect(hits(page)).toHaveCount(2);
+
+  await page.getByRole('link', { name: 'Entdecken' }).click();
+  await question(page).fill('zoo waldrand');
+  await question(page).press('Enter');
+  await expect(page).toHaveURL(/\/search\?q=zoo/);
+  await expect(hits(page)).toHaveCount(1);
+});
+
+test('the position of the user is asked for by a click only, and finds what is around it', async ({ page, context }) => {
+  await context.setGeolocation({ latitude: 48.21012, longitude: 16.36531 });
+  await page.goto('/');
+  await context.grantPermissions(['geolocation']);
+  await page.getByRole('button', { name: 'In der Nähe' }).click();
+  // A hundred metres are good enough, and nobody needs to know more.
+  await expect(page).toHaveURL(/near=48\.21,16\.365|near=48\.21%2C16\.365/);
+  await expect(hits(page).filter({ hasText: 'Café Morgenrot' })).toContainText('1 Min. zu Fuß');
+  await expect(hits(page).filter({ hasText: 'Zoo am Waldrand' })).toHaveCount(0);
+});
 
 test('list and map show the same places, and a category narrows both', async ({ page }) => {
-  await page.goto(`/?${town}`);
-  const list = page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('listitem');
-  const markers = page.getByRole('region', { name: 'Karte' }).locator('.leaflet-marker-icon');
-  await expect(list).toHaveCount(24);
-  await expect(markers).toHaveCount(24);
+  await page.goto(town);
+  await expect(hits(page)).toHaveCount(24);
+  await expect(page.getByRole('region', { name: 'Karte mit 24 Orten' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Natur' }).click();
-  await expect(list.filter({ hasText: 'Rosenpark' })).toBeVisible();
-  await expect(list.filter({ hasText: 'Museum' })).toHaveCount(0);
-  await expect(markers).toHaveCount(await list.count());
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByText('Alles: Natur').click();
+  await expect(hits(page).filter({ hasText: 'Rosenpark' })).toBeVisible();
+  await expect(hits(page).filter({ hasText: 'Museum' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: `Karte mit ${await hits(page).count()} Orten` })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Ohne „Natur“ suchen' }).click();
+  await expect(hits(page)).toHaveCount(24);
+});
+
+test('a place on the map opens by a click', async ({ page }) => {
+  await page.goto('/search?q=museum%20am%20lindenplatz');
+  const map = page.getByRole('region', { name: 'Karte mit 1 Ort' });
+  const { width, height } = (await map.boundingBox())!;
+  await expect(async () => {
+    // The only place is in the middle of what its name leaves.
+    await map.click({ position: { x: width / 2 - 25, y: height / 2 }, timeout: 1000 });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Museum am Lindenplatz', { timeout: 500 });
+  }).toPass();
 });
 
 test('a text finds a place outside of the visible area and leads to its details and back', async ({ page }) => {
-  await page.goto(`/?${town}`);
-  await page.getByRole('textbox', { name: 'Name oder Kategorie' }).fill('zoo waldrand');
+  await page.goto(town);
+  await question(page).fill('zoo waldrand');
   await page.getByRole('link', { name: /Zoo am Waldrand/ }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zoo am Waldrand');
   await expect(page.getByText('09:00 – 16:30').first()).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole('textbox', { name: 'Name oder Kategorie' })).toHaveValue('zoo waldrand');
+  await expect(question(page)).toHaveValue('zoo waldrand');
 });
 
 test('Enter asks for a text wherever it is, as waiting does, and the map goes to the places', async ({ page }) => {
-  // The first visit: the map shows half of a continent, and that is the area of the first question.
-  await page.goto('/');
+  // Without a question the area of the map is the question.
+  await page.goto('/search');
   await expect(page).toHaveURL(/area=/);
-  const text = page.getByRole('textbox', { name: 'Name oder Kategorie' });
-  await text.fill('zoo waldrand');
-  await text.press('Enter');
+  await question(page).fill('zoo waldrand');
+  await question(page).press('Enter');
   await expect(page.getByRole('link', { name: /Zoo am Waldrand/ })).toBeVisible();
   await expect(page).not.toHaveURL(/area=/);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number)).toBeGreaterThan(12);
+  await expect.poll(() => zoom(page)).toBeGreaterThan(12);
 });
 
 test('a place that may be somewhere else comes last and says so', async ({ page }) => {
-  await page.goto('/?area=16.29,48.17,16.40,48.23');
-  const last = page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('link').last();
+  await page.goto('/search?area=16.29,48.17,16.40,48.23');
+  const last = hits(page).last();
   await expect(last).toContainText('Spielplatz Drachennest');
   await expect(last).toContainText('Lage zweifelhaft');
-  await last.click();
+  await last.getByRole('link').click();
   await expect(page.getByText('Dieser Ort liegt vielleicht woanders.')).toBeVisible();
 });
 
-test('the map shows the surroundings of a place opened by its address, and stays for one chosen in the results', async ({ page }) => {
-  const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('gkp.map') ?? '{}').zoom as number | undefined);
-  await page.goto('/places/00000000-0000-4000-8000-000000000001');
-  await expect.poll(zoom).toBe(15);
-
-  await page.goto(`/?${town}`);
+test('the search finds its map again after a place that was opened from it', async ({ page }) => {
+  await page.goto(town);
   await expect(page.getByText('24 Treffer')).toBeVisible();
-  const before = await zoom();
+  const before = await zoom(page);
   expect(before).toBeLessThan(15);
-  await page.getByRole('list', { name: 'Suchergebnisse' }).getByRole('link').first().click();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  expect(await zoom()).toBe(before);
+  await hits(page).first().getByRole('link').click();
+  await expect(page.getByRole('region', { name: /Karte mit/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Zurück zur Suche' }).click();
+  await expect(page.getByText('24 Treffer')).toBeVisible();
+  expect(await zoom(page)).toBeCloseTo(before!, 3);
 });
 
 test('the moved map offers a search in its area', async ({ page }) => {
-  await page.goto(`/?${town}`);
+  await page.goto(town);
   await expect(page.getByText('24 Treffer')).toBeVisible();
   await page.mouse.move(900, 200);
   await page.mouse.down();
@@ -73,20 +113,36 @@ test('the moved map offers a search in its area', async ({ page }) => {
 });
 
 test('an empty answer tells an uncovered area from a covered one', async ({ page }) => {
-  await page.goto('/?area=2.2,48.8,2.4,48.9');
+  await page.goto('/search?area=2.2,48.8,2.4,48.9');
   await expect(page.getByRole('heading', { name: 'Dieses Gebiet ist nicht erfasst' })).toBeVisible();
-  await page.goto('/?area=16.40,48.20,16.42,48.21');
+  await page.goto('/search?area=16.40,48.20,16.42,48.21');
   await expect(page.getByRole('heading', { name: 'Kein passender Ort im Katalog' })).toBeVisible();
 });
 
+test('a search for what is open at a moment does not hide that many hours are unknown', async ({ page }) => {
+  // A Saturday night.
+  await page.goto(`${town}&open=yes&at=2026-12-26T23:00`);
+  await expect(hits(page)).toHaveCount(2);
+  await expect(hits(page).filter({ hasText: 'Bar Nachtfalter' })).toContainText('Offen bis 02:00');
+  await expect(page.getByRole('button', { name: 'Offen: Sa., 26. Dez., 23:00' })).toBeVisible();
+  await page.getByRole('button', { name: 'Auch zeigen' }).click();
+  await expect(hits(page).filter({ hasText: 'Rosenpark' })).toContainText('Zeiten unbekannt');
+  // The museum is closed then, and that is known.
+  await expect(hits(page).filter({ hasText: 'Museum am Lindenplatz' })).toHaveCount(0);
+
+  await page.goto(`${town}&open=yes&at=2026-12-26T23:00&category=museum`);
+  await expect(page.getByRole('heading', { name: 'Nichts Passendes offen' })).toBeVisible();
+});
+
 test('unknown hours are not shown as closed', async ({ page }) => {
-  await page.goto('/places/00000000-0000-4000-8000-000000000004');
+  await page.goto(`/places/${id(4)}`);
   await expect(page.getByText('Es sind keine Öffnungszeiten bekannt.')).toBeVisible();
+  await expect(page.getByText('Zeiten unbekannt')).toBeVisible();
   await expect(page.getByText('Geschlossen', { exact: true })).toHaveCount(0);
 });
 
 test('a schedule tells its period and its exceptions', async ({ page }) => {
-  await page.goto('/places/00000000-0000-4000-8000-000000000001');
+  await page.goto(`/places/${id(1)}`);
   // The card about the contradicting source shows the same schedule.
   const facts = page.getByRole('tabpanel', { name: 'Überblick' });
   await expect(facts.getByText('gilt vom 1. Nov. 2026 bis 31. März 2027')).toBeVisible();
@@ -102,10 +158,40 @@ test('a reader sees places but nothing to change', async ({ page }) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), permissions: ['read'] } });
   });
-  await page.goto('/places/00000000-0000-4000-8000-000000000003');
+  await page.goto(`/places/${id(3)}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Café Morgenrot');
-  await expect(page.getByRole('button', { name: 'Bearbeiten' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Öffnungszeiten' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Bearbeiten' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Ort anlegen' })).toHaveCount(0);
   await page.goto('/imports');
   await expect(page.getByText('Für diese Seite fehlt die Berechtigung.')).toBeVisible();
+});
+
+test('the page about assistants gives the address of the service', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/connect');
+  await page.getByRole('button', { name: 'Adresse kopieren' }).click();
+  await expect(page.getByRole('button', { name: 'Kopiert' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://places.example/mcp');
+  await expect(page.getByText('claude mcp add --transport http gkp https://places.example/mcp')).toBeVisible();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the list turns to the map, and a place on it shows itself before it opens', async ({ page }) => {
+    await page.goto('/search?q=museum%20am%20lindenplatz');
+    await expect(hits(page)).toHaveCount(1);
+    await page.getByRole('button', { name: 'Karte' }).tap();
+    await expect(hits(page)).toBeHidden();
+    const map = page.getByRole('region', { name: 'Karte mit 1 Ort' });
+    const { width, height } = (await map.boundingBox())!;
+    const card = page.getByRole('link', { name: /Museum am Lindenplatz/ });
+    await expect(async () => {
+      await map.tap({ position: { x: width / 2 - 25, y: height / 2 }, timeout: 1000 });
+      await expect(card).toBeVisible({ timeout: 500 });
+    }).toPass();
+    await card.tap();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Museum am Lindenplatz');
+  });
 });

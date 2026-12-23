@@ -134,7 +134,9 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     public async Task Every_answer_carries_the_security_headers()
     {
         var headers = (await Reader.GetAsync("/api/v1/me")).Headers;
-        Assert.Contains("img-src 'self' data: blob: https://tile.openstreetmap.org https://upload.wikimedia.org https://thumb.wikimedia.org;", headers.GetValues("Content-Security-Policy").Single());
+        var policy = headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("img-src 'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org;", policy);
+        Assert.Contains("connect-src 'self' https://tiles.openfreemap.org;", policy);
         Assert.Equal("nosniff", headers.GetValues("X-Content-Type-Options").Single());
         Assert.True(headers.CacheControl!.NoStore);
         // The exception handler starts the answer anew.
@@ -142,13 +144,13 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     }
 
     [Theory]
-    [InlineData("https://{s}.tiles.example/{z}/{x}/{y}.png", "https://*.tiles.example")]
-    [InlineData("http://localhost:8080/{z}/{x}/{y}.png", "http://localhost:8080")]
-    public void Allows_the_tiles_of_the_map(string url, string source) => Assert.Equal(source, WebDefaults.TileSource(url));
+    [InlineData("https://tiles.example/planet", "https://tiles.example")]
+    [InlineData("http://localhost:8080/fonts/{fontstack}/{range}.pbf", "http://localhost:8080")]
+    public void Allows_the_sources_of_the_map(string url, string source) => Assert.Equal(source, WebDefaults.MapSource(url));
 
     [Fact]
-    public void Refuses_tiles_that_would_change_the_policy() =>
-        Assert.Throws<InvalidOperationException>(() => WebDefaults.TileSource("https://tiles.example; script-src */{z}"));
+    public void Refuses_a_map_that_would_change_the_policy() =>
+        Assert.Throws<InvalidOperationException>(() => WebDefaults.MapSource("https://tiles.example; script-src */planet"));
 
     [Theory]
     [InlineData("/places?q=a", true)]

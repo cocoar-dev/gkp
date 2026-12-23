@@ -65,14 +65,20 @@ export interface SearchQuestion {
   bbox?: string;
   limit?: number;
   includeClosed?: boolean;
+  radius?: number;
+  /** `now`, or a moment such as `2026-12-26T18:00` in the time zone of each place. */
+  at?: string;
+  /** Some of `open`, `closed` and `unknown`, separated by commas. */
+  opening?: string;
 }
 
 export const api = {
   me: () => get<C.MeAnswer>('/me'),
   reference: () => get<C.ReferenceAnswer>('/reference'),
+  overview: () => get<C.OverviewAnswer>('/overview'),
   search: (question: SearchQuestion, signal?: AbortSignal) => get<C.SearchAnswer>('/places', { ...question }, signal),
   place: (id: string) => get<C.PlaceAnswer>(place(id)),
-  hours: (id: string, from: string, until: string) => get<C.HoursAnswer>(`${place(id)}/hours`, { from, until }),
+  hours: (id: string, from: string, until: string) => get<C.HoursAnswer>(`${place(id)}/hours`, { from, until, at: 'now' }),
   sources: (id: string) => get<C.PlaceSources>(`${place(id)}/sources`),
   history: (id: string) => get<C.HistoryItem[]>(`${place(id)}/history`),
   create: (body: C.CreatePlace) => post<C.PlaceAnswer>('/places', body),
