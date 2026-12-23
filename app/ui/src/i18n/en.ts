@@ -464,6 +464,8 @@ export const en: typeof de = {
     callers: {
       text: 'Who uses the catalog and what their sign-in allowed them. The numbers are of the last 30 days.',
       manage: 'Manage users and groups',
+      none: 'Nobody counted yet',
+      noneText: 'Whoever uses the catalog stands here after about a minute.',
       kind: { person: 'People', service: 'Services' },
       name: 'Name',
       days: 'Days',

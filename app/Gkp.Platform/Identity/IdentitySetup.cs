@@ -75,6 +75,8 @@ internal static class IdentitySetup
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
+            builder.Services.AddSingleton<Sessions>();
+            builder.Services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<Sessions>((o, sessions) => o.SessionStore = sessions);
         }
     }
 
@@ -158,7 +160,7 @@ internal static class IdentitySetup
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.Path = "/";
-        // Permissions are read at the sign-in. A session that renews itself would keep them forever.
+        // Whoever leaves the browser open signs in again on the next day.
         options.ExpireTimeSpan = Session;
         options.SlidingExpiration = false;
         // The API answers with a status, the user interface decides when to sign in.
@@ -201,14 +203,18 @@ internal static class IdentitySetup
 
         options.Events = new()
         {
+            OnTokenValidated = context =>
+            {
+                if (context.TokenEndpointResponse?.RefreshToken is { Length: > 0 } token)
+                {
+                    context.Properties!.Items[Sessions.RefreshToken] = token;
+                }
+
+                return Task.CompletedTask;
+            },
             OnTicketReceived = context =>
             {
-                // The cookie holds what this service uses and nothing else the provider said.
-                var user = context.Principal!;
-                string[] used = ["sub", "name", "preferred_username"];
-                context.Principal = new(new ClaimsIdentity(
-                    [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
-                    Provider, "name", null));
+                context.Principal = Used(context.Principal!, settings, permissions);
                 return Task.CompletedTask;
             },
             OnRemoteFailure = context =>
@@ -220,6 +226,15 @@ internal static class IdentitySetup
                 return Task.CompletedTask;
             },
         };
+    }
+
+    /// <summary>A session holds what this service uses and nothing else the provider said.</summary>
+    internal static ClaimsPrincipal Used(ClaimsPrincipal user, AuthSettings settings, Permissions permissions)
+    {
+        string[] used = ["sub", "name", "preferred_username"];
+        return new(new ClaimsIdentity(
+            [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
+            Provider, "name", null));
     }
 
     private static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");

@@ -76,6 +76,8 @@ The identity provider grants them, in the claim that `Auth__PermissionClaim` nam
 | `publish` | `gkp:publish` | `Auth__Permissions__Publish` | To check and publish imports |
 | `admin` | `gkp:admin` | `Auth__Permissions__Admin` | To see how the service is, who uses it and what was done. It changes nothing, and no other permission includes it. |
 
+A change at the provider holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens to `Auth__ClientId`: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends, after 8 hours at most.
+
 ## Administration
 
 With the permission `admin`, three endpoints say what somebody who looks after the service needs to know:

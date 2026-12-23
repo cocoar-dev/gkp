@@ -45,6 +45,7 @@ const requests = (caller: CallerInfo) => caller.uses.reduce((sum, use) => sum + 
       <CoarButton variant="secondary" icon-start="refresh-cw" @click="reload">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
     <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
+    <StateMessage v-else-if="!kinds.length" icon="users" :title="t('admin.callers.none')" :text="t('admin.callers.noneText')" />
     <template v-else>
       <section v-for="{ kind, callers } in kinds" :key="kind" class="group">
         <h2 class="section">{{ t(`admin.callers.kind.${kind}`) }}</h2>
