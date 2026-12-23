@@ -1,9 +1,13 @@
-//! Opening hours of single days in local time. A day nobody knows about is `unknown`, never `closed`.
+//! Opening hours of single days, and whether a place is open at a moment, in local time. What nobody knows is `unknown`, never `closed`.
 use serde::{Deserialize, Serialize};
 
 /// One evaluation covers a journey, not an open-ended future.
 pub const MAX_DAYS: i64 = 400;
 const MAX_RULES: usize = 100;
+/// How many days after a moment the end of its state is looked for. The calendar of a [`MomentRequest`] covers them.
+const DAYS_AHEAD: i32 = 7;
+/// Minutes of a day.
+const DAY: i32 = 1440;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +19,20 @@ pub struct Request {
     #[serde(default)]
     pub calendar: Option<Calendar>,
     /// Whether the place is in business. A closed one has no hours, whatever its schedule says.
+    #[serde(default)]
+    pub operating_status: Option<OperatingStatus>,
+}
+
+/// Asks whether a place is open at a moment.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentRequest {
+    pub schedule: Schedule,
+    /// Local date and time such as `2026-12-26T18:00`.
+    pub at: String,
+    /// As in [`Request`], from the day before the moment until 7 days after it.
+    #[serde(default)]
+    pub calendar: Option<Calendar>,
     #[serde(default)]
     pub operating_status: Option<OperatingStatus>,
 }
@@ -118,6 +136,15 @@ pub struct Response {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opening {
+    pub status: Status,
+    /// When an open place closes or a closed one opens. `None` when nobody can say, or not within the next days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes_at: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
 pub struct Day {
     pub date: String,
     pub status: Status,
@@ -163,23 +190,97 @@ pub fn evaluate(request: &Request) -> Result<Response, String> {
     if until < from || until - from >= MAX_DAYS {
         return Err(format!("the period must have 1 to {MAX_DAYS} days"));
     }
-    let schedule = Checked::new(&request.schedule)?;
-    let dates = |days: Option<&Vec<String>>| days.into_iter().flatten().map(|d| parse_date(d)).collect::<Result<Vec<_>, _>>();
-    let calendar = request.calendar.as_ref();
-    let (holidays, special_days) = (dates(calendar.map(|c| &c.holidays))?, dates(calendar.map(|c| &c.special_days))?);
-    let without_hours = match request.operating_status {
-        Some(OperatingStatus::PermanentlyClosed) => Some((Status::Closed, Reason::PermanentlyClosed)),
-        // Nobody knows on which day it opens again.
-        Some(OperatingStatus::TemporarilyClosed) => Some((Status::Unknown, Reason::TemporarilyClosed)),
-        Some(OperatingStatus::Operational) | None => None,
+    let hours = Hours::new(&request.schedule, request.calendar.as_ref(), request.operating_status)?;
+    Ok(Response { holidays_known: request.calendar.is_some(), days: (from..=until).map(|day| hours.day(day)).collect() })
+}
+
+/// The state of a place at a moment and when it ends.
+pub fn opening(request: &MomentRequest) -> Result<Opening, String> {
+    let invalid = || format!("'{}' is no moment such as 2026-12-26T18:00", request.at);
+    let (date, time) = request.at.split_once('T').ok_or_else(invalid)?;
+    let (today, now) = (parse_date(date)?, minutes(time)?);
+    if now == DAY {
+        return Err(invalid());
+    }
+    let hours = Hours::new(&request.schedule, request.calendar.as_ref(), request.operating_status)?;
+
+    // Both in minutes since the start of today. A night that started yesterday may still last.
+    let (mut open, mut unknown) = (Vec::<(i32, i32)>::new(), Vec::new());
+    for offset in -1..=DAYS_AHEAD {
+        let start = offset * DAY;
+        let day = hours.day(today + i64::from(offset));
+        if day.status == Status::Unknown {
+            unknown.push((start, start + DAY + hours.schedule.longest_night()));
+        }
+        for DayInterval { interval, .. } in &day.intervals {
+            let (from, until) = span(interval);
+            match open.last_mut() {
+                Some(last) if last.1 >= start + from => last.1 = last.1.max(start + until),
+                _ => open.push((start + from, start + until)),
+            }
+        }
+    }
+    let is_unknown = |minute: i32| unknown.iter().any(|(from, until)| (*from..*until).contains(&minute));
+    let moment = |minute: i32| {
+        let time = minute.rem_euclid(DAY);
+        format!("{}T{:02}:{:02}", iso(today + i64::from(minute.div_euclid(DAY))), time / 60, time % 60)
     };
-    let days = (from..=until)
-        .map(|day| match without_hours {
-            Some((status, reason)) => Day { date: iso(day), status, reason, intervals: vec![], note: None },
-            None => schedule.day(day, &holidays, &special_days),
+
+    if let Some(&(_, end)) = open.iter().find(|(from, until)| (*from..*until).contains(&now)) {
+        // On a day without known hours it stays open when it can be open that early at all.
+        let may_go_on = is_unknown(end) && hours.schedule.can_start_by(end.rem_euclid(DAY));
+        let ends = end < (DAYS_AHEAD + 1) * DAY && !may_go_on;
+        return Ok(Opening { status: Status::Open, changes_at: ends.then(|| moment(end)) });
+    }
+    if is_unknown(now) {
+        return Ok(Opening { status: Status::Unknown, changes_at: None });
+    }
+    let next = open.iter().map(|(from, _)| *from).find(|from| *from > now);
+    let next = next.filter(|next| !unknown.iter().any(|(from, _)| (now..*next).contains(from)));
+    Ok(Opening { status: Status::Closed, changes_at: next.map(moment) })
+}
+
+/// What decides about the hours of any day.
+struct Hours<'a> {
+    schedule: Checked<'a>,
+    holidays: Vec<i64>,
+    special_days: Vec<i64>,
+    /// The same for every day of a place that is not in business.
+    without_hours: Option<(Status, Reason)>,
+}
+
+impl<'a> Hours<'a> {
+    fn new(
+        schedule: &'a Schedule,
+        calendar: Option<&Calendar>,
+        operating_status: Option<OperatingStatus>,
+    ) -> Result<Self, String> {
+        let dates = |days: Option<&Vec<String>>| days.into_iter().flatten().map(|d| parse_date(d)).collect::<Result<Vec<_>, _>>();
+        Ok(Self {
+            schedule: Checked::new(schedule)?,
+            holidays: dates(calendar.map(|c| &c.holidays))?,
+            special_days: dates(calendar.map(|c| &c.special_days))?,
+            without_hours: match operating_status {
+                Some(OperatingStatus::PermanentlyClosed) => Some((Status::Closed, Reason::PermanentlyClosed)),
+                // Nobody knows on which day it opens again.
+                Some(OperatingStatus::TemporarilyClosed) => Some((Status::Unknown, Reason::TemporarilyClosed)),
+                Some(OperatingStatus::Operational) | None => None,
+            },
         })
-        .collect();
-    Ok(Response { holidays_known: calendar.is_some(), days })
+    }
+
+    fn day(&self, day: i64) -> Day {
+        match self.without_hours {
+            Some((status, reason)) => Day { date: iso(day), status, reason, intervals: vec![], note: None },
+            None => self.schedule.day(day, &self.holidays, &self.special_days),
+        }
+    }
+}
+
+impl Schedule {
+    fn lists(&self) -> impl Iterator<Item = &Vec<Interval>> {
+        self.weekly.iter().map(|w| &w.intervals).chain(self.exceptions.iter().map(|e| &e.intervals))
+    }
 }
 
 /// A schedule whose dates and times are all readable.
@@ -195,7 +296,7 @@ impl<'a> Checked<'a> {
         if schedule.weekly.len() + schedule.exceptions.len() > MAX_RULES {
             return Err(format!("a schedule has at most {MAX_RULES} rules"));
         }
-        for list in schedule.weekly.iter().map(|w| &w.intervals).chain(schedule.exceptions.iter().map(|e| &e.intervals)) {
+        for list in schedule.lists() {
             check_intervals(list)?;
         }
         if schedule.weekly.iter().any(|w| w.days.is_empty()) {
@@ -216,6 +317,16 @@ impl<'a> Checked<'a> {
             schedule.valid_until.as_deref().map_or(Ok(i64::MAX), parse_date)?,
         );
         Ok(Self { schedule, seasons, exceptions, valid })
+    }
+
+    /// How far into the next day any of its nights lasts, in minutes. So far a day without known hours leaves the next one unknown.
+    fn longest_night(&self) -> i32 {
+        self.schedule.lists().flatten().map(|i| span(i).1 - DAY).fold(0, i32::max)
+    }
+
+    /// Whether any of its days starts not later than this minute.
+    fn can_start_by(&self, minute: i32) -> bool {
+        self.schedule.lists().flatten().any(|i| span(i).0 <= minute)
     }
 
     fn day(&self, day: i64, holidays: &[i64], special_days: &[i64]) -> Day {
@@ -273,11 +384,9 @@ fn names_its_days((from, until): (u32, u32)) -> bool {
 }
 
 fn on_day(interval: &Interval) -> DayInterval {
-    // Checked before: every time is readable.
-    let minutes = |time: &str| minutes(time).unwrap_or_default();
-    let (from, until) = (minutes(&interval.from), minutes(&interval.until));
+    let (from, until) = (checked_minutes(&interval.from), checked_minutes(&interval.until));
     let next_day = until <= from;
-    let admission = interval.last_admission.as_deref().map(minutes);
+    let admission = interval.last_admission.as_deref().map(checked_minutes);
     DayInterval {
         interval: interval.clone(),
         until_next_day: next_day,
@@ -285,15 +394,26 @@ fn on_day(interval: &Interval) -> DayInterval {
     }
 }
 
+/// Start and end of a checked interval in minutes since the start of its day.
+fn span(interval: &Interval) -> (i32, i32) {
+    let (from, until) = (checked_minutes(&interval.from), checked_minutes(&interval.until));
+    (from, if until <= from { until + DAY } else { until })
+}
+
+/// The minutes of a time that [`check_intervals`] found readable.
+fn checked_minutes(time: &str) -> i32 {
+    minutes(time).unwrap_or_default()
+}
+
 fn check_intervals(intervals: &[Interval]) -> Result<(), String> {
     let mut end = -1;
     for interval in intervals {
         let (from, mut until) = (minutes(&interval.from)?, minutes(&interval.until)?);
-        if from == 1440 {
+        if from == DAY {
             return Err("an interval starts before 24:00".into());
         }
         if until <= from {
-            until += 1440;
+            until += DAY;
         }
         if from < end {
             return Err(format!("the interval from {} overlaps the one before", interval.from));
@@ -301,7 +421,7 @@ fn check_intervals(intervals: &[Interval]) -> Result<(), String> {
         if let Some(admission) = &interval.last_admission {
             let mut admission = minutes(admission)?;
             if admission < from {
-                admission += 1440;
+                admission += DAY;
             }
             if admission > until {
                 return Err(format!("the last admission is outside {}-{}", interval.from, interval.until));
@@ -316,7 +436,7 @@ fn minutes(time: &str) -> Result<i32, String> {
     let invalid = || format!("'{time}' is no time such as 09:30");
     let (h, m) = time.split_once(':').filter(|(h, m)| h.len() == 2 && m.len() == 2).ok_or_else(invalid)?;
     let (h, m) = (digits(h).ok_or_else(invalid)? as i32, digits(m).ok_or_else(invalid)? as i32);
-    if m < 60 && h * 60 + m <= 1440 { Ok(h * 60 + m) } else { Err(invalid()) }
+    if m < 60 && h * 60 + m <= DAY { Ok(h * 60 + m) } else { Err(invalid()) }
 }
 
 fn month_day(text: &str) -> Result<u32, String> {
@@ -384,6 +504,8 @@ fn weekday(days: i64) -> Weekday {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    const ALL: [&str; 7] = ["mo", "tu", "we", "th", "fr", "sa", "su"];
 
     fn evaluate_json(schedule: Value, from: &str, until: &str, holidays: Value) -> Result<Response, String> {
         let calendar = holidays.is_array().then(|| json!({ "holidays": holidays, "specialDays": ["2026-12-24", "2026-12-31"] }));
@@ -487,11 +609,10 @@ mod tests {
 
     #[test]
     fn a_rule_for_a_few_days_names_the_holidays_among_them() {
-        let all = ["mo", "tu", "we", "th", "fr", "sa", "su"];
         let schedule = json!({ "weekly": [
-            { "days": all, "intervals": [{ "from": "09:00", "until": "18:00" }] },
-            { "days": all, "season": { "from": "11-01", "until": "03-31" }, "intervals": [{ "from": "10:00", "until": "16:00" }] },
-            { "days": all, "season": { "from": "12-24", "until": "01-01" }, "intervals": [] },
+            { "days": ALL, "intervals": [{ "from": "09:00", "until": "18:00" }] },
+            { "days": ALL, "season": { "from": "11-01", "until": "03-31" }, "intervals": [{ "from": "10:00", "until": "16:00" }] },
+            { "days": ALL, "season": { "from": "12-24", "until": "01-01" }, "intervals": [] },
         ] });
         let on = |date: &str| {
             let day = day(schedule.clone(), date, json!(["2026-12-08", "2026-12-25", "2027-01-01", "2027-05-01"]));
@@ -512,6 +633,156 @@ mod tests {
         assert!(night.until_next_day && night.last_admission_next_day);
         let evening = &day(bar("24:00", json!("23:00")), "2026-12-25", json!([])).intervals[0];
         assert!(!evening.until_next_day && !evening.last_admission_next_day);
+    }
+
+    /// The state at a moment and when it ends, with the holidays of December 2026 in Vienna.
+    fn at_with(schedule: &Value, at: &str, operating_status: Value) -> (Status, Option<String>) {
+        let calendar =
+            json!({ "holidays": ["2026-12-08", "2026-12-25", "2026-12-26"], "specialDays": ["2026-12-24", "2026-12-31"] });
+        let request = json!({ "schedule": schedule, "at": at, "calendar": calendar, "operatingStatus": operating_status });
+        let opening = opening(&serde_json::from_value(request).unwrap()).unwrap();
+        (opening.status, opening.changes_at)
+    }
+
+    fn at(schedule: &Value, at: &str) -> (Status, Option<String>) {
+        at_with(schedule, at, Value::Null)
+    }
+
+    fn open(until: &str) -> (Status, Option<String>) {
+        (Status::Open, Some(until.into()))
+    }
+
+    fn closed(until: &str) -> (Status, Option<String>) {
+        (Status::Closed, Some(until.into()))
+    }
+
+    const OPEN: (Status, Option<String>) = (Status::Open, None);
+    const CLOSED: (Status, Option<String>) = (Status::Closed, None);
+    const UNKNOWN: (Status, Option<String>) = (Status::Unknown, None);
+
+    fn daily(from: &str, until: &str) -> Value {
+        json!({ "weekly": [{ "days": ALL, "intervals": [{ "from": from, "until": until }] }] })
+    }
+
+    #[test]
+    fn a_place_is_open_from_the_first_minute_until_the_last() {
+        // Tuesday, and closed on Mondays.
+        for (time, expected) in [
+            ("2026-12-15T09:59", closed("2026-12-15T10:00")),
+            ("2026-12-15T10:00", open("2026-12-15T18:00")),
+            ("2026-12-15T17:59", open("2026-12-15T18:00")),
+            ("2026-12-15T18:00", closed("2026-12-16T10:00")),
+            ("2026-12-13T20:00", closed("2026-12-15T10:00")),
+        ] {
+            assert_eq!(at(&museum(), time), expected, "{time}");
+        }
+        // The season of the museum has longer Thursdays.
+        assert_eq!(at(&museum(), "2026-12-17T19:00"), open("2026-12-17T21:00"));
+        assert_eq!(at(&museum(), "2026-10-15T19:00"), closed("2026-10-16T10:00"));
+    }
+
+    #[test]
+    fn a_night_belongs_to_the_day_it_started_on() {
+        let bar = json!({ "weekly": [
+            { "days": ["fr", "sa"], "intervals": [{ "from": "20:00", "until": "02:00" }] },
+            { "days": ["mo", "tu", "we", "th", "su"], "intervals": [] },
+        ] });
+        for (time, expected) in [
+            ("2026-12-18T23:00", open("2026-12-19T02:00")),
+            ("2026-12-19T01:59", open("2026-12-19T02:00")),
+            ("2026-12-19T02:00", closed("2026-12-19T20:00")),
+            ("2026-12-20T01:00", open("2026-12-20T02:00")),
+            ("2026-12-18T01:00", closed("2026-12-18T20:00")),
+        ] {
+            assert_eq!(at(&bar, time), expected, "{time}");
+        }
+        // Also when the day after it is an exception.
+        let mut before_party = bar;
+        before_party["exceptions"] = json!([{ "from": "2026-12-19", "until": "2026-12-19", "intervals": [] }]);
+        assert_eq!(at(&before_party, "2026-12-19T01:00"), open("2026-12-19T02:00"));
+        assert_eq!(at(&before_party, "2026-12-19T21:00"), CLOSED);
+    }
+
+    #[test]
+    fn intervals_that_touch_are_one() {
+        let festival = json!({ "weekly": [
+            { "days": ["fr"], "intervals": [{ "from": "10:00", "until": "14:00" }, { "from": "14:00", "until": "24:00" }] },
+            { "days": ["sa"], "intervals": [{ "from": "00:00", "until": "05:00" }] },
+            { "days": ["mo", "tu", "we", "th", "su"], "intervals": [] },
+        ] });
+        assert_eq!(at(&festival, "2026-12-18T11:00"), open("2026-12-19T05:00"));
+        assert_eq!(at(&festival, "2026-12-19T00:00"), open("2026-12-19T05:00"));
+        assert_eq!(at(&daily("18:00", "24:00"), "2026-12-15T19:00"), open("2026-12-16T00:00"));
+    }
+
+    #[test]
+    fn nobody_can_say_what_comes_after_a_day_without_known_hours() {
+        // From Christmas Eve to 26 December nobody said anything.
+        let shop = daily("09:00", "18:00");
+        assert_eq!(at(&shop, "2026-12-23T12:00"), open("2026-12-23T18:00"));
+        assert_eq!(at(&shop, "2026-12-23T19:00"), CLOSED);
+        for time in ["2026-12-24T00:00", "2026-12-25T12:00", "2026-12-26T23:59"] {
+            assert_eq!(at(&shop, time), UNKNOWN, "{time}");
+        }
+        assert_eq!(at(&shop, "2026-12-27T08:00"), closed("2026-12-27T09:00"));
+        assert_eq!(at(&json!({}), "2026-12-15T12:00"), UNKNOWN);
+
+        let mut said = shop;
+        said["publicHolidays"] = json!("closed");
+        assert_eq!(at(&said, "2026-12-25T12:00"), closed("2026-12-27T09:00"));
+        assert_eq!(at(&said, "2026-12-07T19:00"), closed("2026-12-09T09:00"));
+    }
+
+    #[test]
+    fn the_night_of_a_day_without_known_hours_is_unknown_as_well() {
+        let bar = daily("20:00", "02:00");
+        assert_eq!(at(&bar, "2026-12-24T01:00"), open("2026-12-24T02:00"));
+        assert_eq!(at(&bar, "2026-12-24T02:00"), UNKNOWN);
+        assert_eq!(at(&bar, "2026-12-27T01:59"), UNKNOWN);
+        assert_eq!(at(&bar, "2026-12-27T02:00"), closed("2026-12-27T20:00"));
+        // It closes at midnight, whatever its hours on Christmas Eve are.
+        assert_eq!(at(&daily("18:00", "24:00"), "2026-12-23T19:00"), open("2026-12-24T00:00"));
+    }
+
+    #[test]
+    fn a_place_that_never_closes_has_no_end() {
+        let station = |rule: Value| {
+            let mut schedule = daily("00:00", "24:00");
+            schedule["publicHolidays"] = rule;
+            schedule
+        };
+        assert_eq!(at(&station(json!("regular")), "2026-12-23T12:00"), OPEN);
+        assert_eq!(at(&station(json!("closed")), "2026-12-07T12:00"), open("2026-12-08T00:00"));
+        // It may well stay open on Christmas Eve.
+        assert_eq!(at(&station(Value::Null), "2026-12-23T12:00"), OPEN);
+        assert_eq!(at(&daily("08:00", "08:00"), "2026-12-15T03:00"), OPEN);
+    }
+
+    #[test]
+    fn a_closed_place_does_not_open() {
+        let state = |operating_status: &str| at_with(&museum(), "2026-12-15T12:00", json!(operating_status));
+        assert_eq!(state("operational"), open("2026-12-15T18:00"));
+        assert_eq!(state("permanently_closed"), CLOSED);
+        assert_eq!(state("temporarily_closed"), UNKNOWN);
+        assert_eq!(at_with(&json!({}), "2026-12-15T12:00", json!("permanently_closed")), CLOSED);
+    }
+
+    #[test]
+    fn looks_only_some_days_ahead() {
+        let mut summer = daily("10:00", "18:00");
+        summer["weekly"][0]["season"] = json!({ "from": "05-01", "until": "09-30" });
+        summer["weekly"].as_array_mut().unwrap().push(json!({ "days": ALL, "intervals": [] }));
+        assert_eq!(at(&summer, "2026-11-15T12:00"), CLOSED);
+        assert_eq!(at(&summer, "2027-04-24T12:00"), closed("2027-05-01T10:00"));
+        assert_eq!(at(&summer, "2027-04-23T12:00"), CLOSED);
+    }
+
+    #[test]
+    fn refuses_a_moment_it_cannot_read() {
+        for at in ["2026-12-15", "2026-12-15 12:00", "2026-12-15T24:00", "2026-12-15T12:00Z", "2026-02-30T12:00", "now"] {
+            let request = json!({ "schedule": {}, "at": at });
+            assert!(opening(&serde_json::from_value(request).unwrap()).is_err(), "{at}");
+        }
     }
 
     #[test]

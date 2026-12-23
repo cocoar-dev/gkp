@@ -4,6 +4,7 @@ using Gkp.Engine;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
 using Npgsql;
+using Opening = Gkp.Platform.Api.Opening;
 
 namespace Gkp.Platform.Search;
 
@@ -11,16 +12,27 @@ namespace Gkp.Platform.Search;
 /// <param name="Feature">Features, of which a place has at least one.</param>
 /// <param name="Near">Orders by distance and, together with <paramref name="Radius"/>, limits the area.</param>
 /// <param name="Box">West, south, east and north in degrees.</param>
+/// <param name="At">When the hits say whether they are open.</param>
+/// <param name="Opening">Only places in one of these states at that moment.</param>
 public sealed record SearchQuestion(
     string? Text, string? Category, string? Feature, Position? Near, double? Radius, (double West, double South, double East, double North)? Box, int Limit,
-    bool IncludeClosed);
+    bool IncludeClosed, Moment? At, IReadOnlyList<string>? Opening)
+{
+    /// <summary>Places whose hours nobody knows are not wanted.</summary>
+    public bool OnlyKnownHours => Opening?.Contains(PlaceSearch.UnknownState) == false;
+}
 
 /// <summary>Selects candidates with the indexes of the database. Their order is up to the engine.</summary>
-public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, CatalogEngine engine, Reference reference)
+public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, OpeningHours hours, CatalogEngine engine, Reference reference)
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
+    public const string UnknownState = "unknown";
+    private const string ClosedState = "closed";
     private const int MaxCandidates = 300;
+
+    /// <summary>How many times more candidates are read when most of them may drop out: at midnight few places are open.</summary>
+    private const int MoreWithKnownHours = 3;
 
     /// <summary>Candidates whose name and address share the text. The name has to match as well, so they are few.</summary>
     private const int MaxAddressed = 100;
@@ -48,7 +60,8 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
     private const int Prefix = 2;
 
     public static SearchQuestion Question(
-        string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox, int? limit, bool? includeClosed)
+        string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox, int? limit, bool? includeClosed,
+        string? at, string? opening)
     {
         if (lat.HasValue != lon.HasValue || (radius.HasValue && !lat.HasValue))
         {
@@ -76,7 +89,10 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
             throw ProblemException.Invalid($"'q' has at most {MaxTextLength} characters.");
         }
 
-        return new(q, category, feature, near, radius, Box(bbox), Math.Min(limit ?? DefaultLimit, MaxLimit), includeClosed ?? false);
+        var states = States(opening);
+        return new(
+            q, category, feature, near, radius, Box(bbox), Math.Min(limit ?? DefaultLimit, MaxLimit), includeClosed ?? false,
+            Moment.Parse(at) ?? (states is null ? null : Moment.Now), states);
     }
 
     public Task<SearchAnswer> Search(SearchQuestion question, CancellationToken cancellationToken) =>
@@ -100,6 +116,15 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
             (KindSplit Asked, Kind Kind)[] kinds = [.. asked.Kinds.Select(k => (k, Named(k.Kind))).Where(k => k.Item2.IsKnown)];
             var landmarks = await Landmarks(snapshot, question, [.. asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
             var (candidates, capped, incomplete) = await Candidates(snapshot, question, asked, named, kinds, landmarks, keys, categories, features);
+            Task<IReadOnlyDictionary<Guid, Opening>> Judge(IEnumerable<Guid> ids) =>
+                hours.At(snapshot, ids.ToDictionary(id => id, id => new Position(candidates[id].Position.Lat, candidates[id].Position.Lon)), question.At!);
+            IReadOnlyDictionary<Guid, Opening>? opening = null;
+            if (question.Opening is { } wanted)
+            {
+                opening = await Judge(candidates.Keys);
+                candidates = candidates.Where(c => wanted.Contains(opening[c.Key].Status)).ToDictionary();
+            }
+
             var ranked = engine.Rank(new(
                 keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
                 [.. candidates.Select(c => new RankCandidate(
@@ -110,9 +135,10 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
             var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
             Guid[] found = [.. ranked.Take(question.Limit).Select(r => Guid.Parse(r.Id))];
             var hits = await places.Summaries(snapshot, found);
+            opening ??= question.At is null ? null : await Judge(found);
             return await complete(snapshot, new(
                 snapshot.Revision, await Coverage(snapshot, question), truncated,
-                [.. found.Select(id => hits[id] with { Metres = candidates[id].Metres })]));
+                [.. found.Select(id => hits[id] with { Metres = candidates[id].Metres, Opening = opening?[id] })]));
         }, cancellationToken);
     }
 
@@ -155,6 +181,14 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
             conditions.Add("p.operating_status <> 'permanently_closed'");
         }
 
+        if (question.OnlyKnownHours)
+        {
+            // There are many times more places without hours, and they would take the place of those that can be an answer.
+            conditions.Add("p.operating_status <> 'temporarily_closed'");
+            conditions.Add(question.IncludeClosed && question.Opening!.Contains(ClosedState)
+                ? "(p.facts ? 'opening_hours' or p.operating_status = 'permanently_closed')" : "p.facts ? 'opening_hours'");
+        }
+
         var point = question.Near is { } near ? Point(command, near.Lat, near.Lon) : null;
         conditions.AddRange(Area(command, question, byText: keys.Length > 0 && keys.All(k => k.Length > Prefix)));
         if (features is not null)
@@ -176,6 +210,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
         var limits = new List<(int Rows, bool Answers)>();
         string Select(string order, int limit, string? condition = null, bool answers = false)
         {
+            limit *= question.OnlyKnownHours ? MoreWithKnownHours : 1;
             limits.Add((limit, answers));
             return $"""
                 (select {columns}, {limits.Count - 1} from catalog.place p
@@ -344,6 +379,19 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Catal
 
     private static string Envelope(NpgsqlCommand command, (double West, double South, double East, double North) box) =>
         $"st_makeenvelope({command.Parameter(box.West)}, {command.Parameter(box.South)}, {command.Parameter(box.East)}, {command.Parameter(box.North)}, 4326)";
+
+    private static string[]? States(string? opening)
+    {
+        if (string.IsNullOrWhiteSpace(opening))
+        {
+            return null;
+        }
+
+        var states = opening.Split(',', StringSplitOptions.TrimEntries);
+        return states.All(s => s is "open" or ClosedState or UnknownState)
+            ? states
+            : throw ProblemException.Invalid("'opening' must be one or more of open, closed and unknown, separated by commas.");
+    }
 
     private static (double, double, double, double)? Box(string? bbox)
     {

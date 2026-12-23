@@ -38,7 +38,11 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
             'address', jsonb_build_object('street', first[b] || 'gasse ' || n % 150, 'postcode', (1010 + 10 * (n % 23))::text, 'locality', 'Musterstadt', 'country', 'AT'),
             'phone', '+43 1 555' || lpad(n::text, 7, '0'), 'website', 'https://place' || n || '.example',
             'operating_status', case when n % 50 = 0 then 'permanently_closed' else 'operational' end,
-            'source_category', jsonb_build_array('synthetic', category[c])),
+            'source_category', jsonb_build_array('synthetic', category[c]))
+            -- Few places have known hours.
+            || case when n % 50 = 1 then jsonb_build_object('opening_hours', jsonb_build_object('weekly', jsonb_build_array(jsonb_build_object(
+              'days', '["mo","tu","we","th","fr","sa","su"]'::jsonb,
+              'intervals', jsonb_build_array(jsonb_build_object('from', lpad((8 + n % 12)::text, 2, '0') || ':00', 'until', '23:00')))))) else '{}' end,
           0.3 + 0.7 * random(), '', $3, 'created', $4
         from item
         """;
@@ -73,6 +77,9 @@ public sealed class Measurements(Platform platform, ITestOutputHelper output) : 
         await Search("around a point, 1 km", () => $"{Near()}&radius=1000");
         await Search("around a point, 5 km", () => $"{Near()}&radius=5000");
         await Search("museums within 5 km", () => $"{Near()}&radius=5000&category=museum");
+        await Search("around a point, 1 km, open at a moment", () => $"{Near()}&radius=1000&at=2026-07-14T18:00&opening=open");
+        await Search("around a point, 5 km, open at a moment", () => $"{Near()}&radius=5000&at=2026-07-14T18:00&opening=open");
+        await Search("frequent word near a point, open at a moment", () => $"q=restaurant&{Near()}&at=2026-07-14T18:00&opening=open");
         await Search("box of a district", () => "bbox=16.35,48.19,16.38,48.21");
         await Search("box of the whole city", () => "bbox=16.1,48.0,16.7,48.4");
 

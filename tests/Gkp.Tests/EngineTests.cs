@@ -46,6 +46,17 @@ public sealed class EngineTests
     }
 
     [Fact]
+    public void Judges_many_places_at_a_moment()
+    {
+        var schedule = Json("""{"weekly":[{"days":["tu"],"intervals":[{"from":"20:00","until":"02:00"}]},{"days":["we"],"intervals":[]}]}""");
+        Assert.Equal(
+            [new("open", "2026-12-16T02:00"), new("unknown", null), new("closed", null)],
+            _engine.Openings([
+                new(schedule, "2026-12-16T01:00", new([], [])), new(Json("{}"), "2026-12-16T01:00", null),
+                new(schedule, "2026-12-16T01:00", null, "permanently_closed")]));
+    }
+
+    [Fact]
     public void Says_what_is_wrong_with_a_request() =>
         Assert.Contains("no time", Assert.Throws<InvalidEngineRequestException>(() =>
             _engine.Hours(new(Json("""{"weekly":[{"days":["mo"],"intervals":[{"from":"9","until":"18:00"}]}]}"""), "2026-12-22", "2026-12-22", null))).Message);
