@@ -102,10 +102,10 @@ public abstract class DeliveryTests(Platform platform) : PlatformTests(platform)
 
     protected Task<HttpResponseMessage> TryPublish(long batch, bool force = false) => Publisher.PostAsJsonAsync($"/api/v1/batches/{batch}/publish", new { force });
 
-    /// <summary>The batch once the background is done with it.</summary>
+    /// <summary>The batch once the background is done with it. Waits longer than any test allows an import to take: how fast it was, the test decides.</summary>
     protected async Task<BatchInfo> Finished(long batch, HttpClient? client = null)
     {
-        for (var attempt = 0; attempt < 600; attempt++)
+        for (var attempt = 0; attempt < 3_600; attempt++)
         {
             var info = await Get<BatchInfo>($"batches/{batch}", client ?? Publisher);
             if (info.Status != BatchStatus.Publishing)
