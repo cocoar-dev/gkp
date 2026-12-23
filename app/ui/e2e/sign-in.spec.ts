@@ -131,7 +131,6 @@ test('a browser that keeps no cookie hears of it', async ({ page }) => {
   await page.route('**/auth/code/redeem', (route) => route.fulfill({ status: 204 }));
   await page.goto('/');
   await signInWithCode(page, 'reader@example.org');
-  await page.getByRole('button', { name: 'Später' }).click();
   await expect(page.getByRole('alert')).toContainText('Der Browser hat die Anmeldung nicht behalten.');
 });
 
@@ -200,4 +199,37 @@ test('somebody else does not find what the person before had open', async ({ pag
   await page.getByRole('button', { name: 'Später' }).click();
   await expect(page.getByText('Für diese Seite fehlt die Berechtigung.')).toBeVisible();
   await expect(phone(page)).toHaveCount(0);
+});
+
+test('a tab hears who signs in in another one', async ({ page, context, baseURL }) => {
+  await as(page, 'carer', baseURL!);
+  await page.goto(`/places/${place}/edit`);
+  await phone(page).fill('+43 1 5550188');
+  await as(page, 'nobody', baseURL!);
+  const other = await context.newPage();
+  await other.goto('/');
+  await signInWithCode(other, 'reader@example.org');
+  await expect(page.getByText('Für diese Seite fehlt die Berechtigung.')).toBeVisible();
+  await expect(phone(page)).toHaveCount(0);
+
+  // The passkey was offered to the one before.
+  await expect(other.getByRole('button', { name: 'Später' })).toBeVisible();
+  await as(page, 'carer', baseURL!);
+  await page.reload();
+  await expect(phone(page)).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Später' })).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Einstellungen' })).toBeVisible();
+});
+
+test('signing in again in one tab lets the others go on', async ({ page, context, baseURL }) => {
+  await as(page, 'carer', baseURL!);
+  await page.goto(`/places/${place}/edit`);
+  await phone(page).fill('+43 1 5550188');
+  await as(page, 'nobody', baseURL!);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(title(page)).toHaveText('Die Sitzung ist abgelaufen');
+  const other = await context.newPage();
+  await other.goto('/');
+  await signInWithCode(other, 'carer@example.org');
+  await expect(page.getByRole('button', { name: 'Weitere Aktionen' })).toBeVisible();
 });
