@@ -16,6 +16,7 @@ export const router = createRouter({
     { path: '/connect', name: 'connect', component: () => import('./views/ConnectView.vue') },
     { path: '/new', name: 'create', component: () => import('./views/EditView.vue'), meta: { needs: 'edit' } },
     { path: '/places/:id/edit', name: 'edit', component: () => import('./views/EditView.vue'), props: true, meta: { needs: 'edit' } },
+    { path: '/reports', name: 'reports', component: () => import('./views/ReportsView.vue'), meta: { needs: 'suggest' } },
     { path: '/reviews/:id(\\d+)?', name: 'reviews', component: () => import('./views/ReviewsView.vue'), props: true, meta: { needs: 'edit' } },
     { path: '/imports', name: 'imports', component: () => import('./views/ImportsView.vue'), meta: { needs: 'publish' } },
     { path: '/quality', name: 'quality', component: () => import('./views/QualityView.vue'), meta: { needs: 'edit' } },

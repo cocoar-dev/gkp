@@ -4,6 +4,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError, api } from '../api/client';
 import type { DecideReview, Position, ReviewInfo } from '../api/contracts';
+import CareTabs from '../components/CareTabs.vue';
 import CategorySymbol from '../components/CategorySymbol.vue';
 import NoteDialog from '../components/NoteDialog.vue';
 import PlaceMap, { type MapPlace } from '../components/PlaceMap.vue';
@@ -13,7 +14,6 @@ import StateMessage from '../components/StateMessage.vue';
 import { type TextKey, useText } from '../i18n';
 import { useFeedback } from '../feedback';
 import { useLoad } from '../load';
-import { openReviews } from '../open-reviews';
 import { forgetResults } from '../search-session';
 import { wayBack } from '../way-back';
 
@@ -21,7 +21,7 @@ const props = defineProps<{ id?: string }>();
 
 const router = useRouter();
 const dialog = useDialog();
-const { t } = useText();
+const { t, counted } = useText();
 const { describe, done, fail } = useFeedback();
 const map = useTemplateRef('map');
 const kind = ref<'' | ReviewInfo['kind']>('');
@@ -30,7 +30,6 @@ const busy = ref(false);
 const highlighted = ref<string | null>(null);
 
 watch(kind, reload, { immediate: true });
-watch(data, (list) => list && (openReviews.value = list.open));
 
 const kinds = computed(() => [
   { value: '' as const, label: t('reviews.all') },
@@ -119,7 +118,11 @@ async function next(decided: number): Promise<void> {
         <ReviewCase :review="current" :busy="busy" :highlighted="highlighted" @decide="decide" @hover="highlighted = $event" />
       </template>
       <template v-else>
-        <h1 ref="title" tabindex="-1">{{ t('reviews.title') }}</h1>
+        <div><CareTabs at="reviews" /></div>
+        <div>
+          <h1 ref="title" tabindex="-1">{{ t('reviews.title') }}</h1>
+          <p v-if="data?.open" class="muted">{{ counted('reviews.count', data.open) }}</p>
+        </div>
         <div><CoarSegmentedControl v-model="kind" :options="kinds" :aria-label="t('reviews.title')" /></div>
         <StateMessage v-if="error" icon="triangle-alert" :title="t('error.title')" :text="describe(error)">
           <CoarButton variant="secondary" icon-start="refresh-cw" @click="reload">{{ t('action.reload') }}</CoarButton>

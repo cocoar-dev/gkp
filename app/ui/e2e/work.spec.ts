@@ -7,7 +7,8 @@ test('a decided case leads to the next one', async ({ page }) => {
   await page.getByRole('button', { name: 'Zusammenführen' }).first().click();
   await expect(page.getByText('Entschieden')).toBeVisible();
   await expect(page).toHaveURL(/\/reviews\/2/);
-  await expect(page.getByRole('link', { name: /Zuordnungen/ })).toContainText('2');
+  await page.getByRole('link', { name: 'Offene Fälle' }).click();
+  await expect(page.getByText('2 Fälle warten, die bekanntesten zuerst.')).toBeVisible();
 });
 
 test('a checked delivery is published', async ({ page }) => {

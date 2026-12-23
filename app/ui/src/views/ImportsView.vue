@@ -9,9 +9,8 @@ import StatusText, { type Tone } from '../components/StatusText.vue';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
-import { refreshOpenReviews } from '../open-reviews';
 import { forgetResults } from '../search-session';
-import { may, session } from '../session';
+import { session } from '../session';
 
 const { t, named, counted, number, moment } = useText();
 const { describe, done, fail } = useFeedback();
@@ -58,7 +57,6 @@ function finished(batch: BatchInfo): void {
   if (batch.status !== 'published') return;
   done(t('imports.published'));
   forgetResults();
-  if (may('edit')) void refreshOpenReviews();
 }
 
 async function run(key: string, action: () => Promise<unknown>): Promise<void> {

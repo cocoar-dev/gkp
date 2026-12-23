@@ -7,13 +7,16 @@ namespace Gkp.Platform.Identity;
 public sealed class Permissions(AuthSettings settings)
 {
     public const string Read = "read";
+
+    /// <summary>To report what is wrong at a place.</summary>
+    public const string Suggest = "suggest";
     public const string Edit = "edit";
     public const string Publish = "publish";
 
     /// <summary>What a user may do in each service, by its audience: <c>{"gkp": {"permissions": ["gkp:read"]}}</c>.</summary>
     public const string AccessClaim = "resource_access";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Edit, Publish];
+    public static IReadOnlyList<string> All { get; } = [Read, Suggest, Edit, Publish];
 
     /// <summary>The values the provider granted for this service, in a claim of their own or in <see cref="AccessClaim"/>.</summary>
     public IReadOnlySet<string> Granted(ClaimsPrincipal user) =>
@@ -27,8 +30,9 @@ public sealed class Permissions(AuthSettings settings)
         var values = Granted(user);
         var edit = values.Contains(settings.Permissions.Edit);
         var publish = values.Contains(settings.Permissions.Publish);
-        var read = edit || publish || values.Contains(settings.Permissions.Read);
-        return [.. All.Where(p => p switch { Read => read, Edit => edit, _ => publish })];
+        var suggest = edit || values.Contains(settings.Permissions.Suggest);
+        var read = suggest || publish || values.Contains(settings.Permissions.Read);
+        return [.. All.Where(p => p switch { Read => read, Suggest => suggest, Edit => edit, _ => publish })];
     }
 
     public bool Has(ClaimsPrincipal user, string permission) => Of(user).Contains(permission);
@@ -56,7 +60,12 @@ public sealed class Permissions(AuthSettings settings)
 internal static class UserExtensions
 {
     /// <summary>The name that goes into the history of the catalog.</summary>
-    public static string Actor(this ClaimsPrincipal user) =>
-        new[] { "name", "preferred_username", "sub", "client_id" }.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+    public static string Actor(this ClaimsPrincipal user) => First(user, "name", "preferred_username", "sub", "client_id");
+
+    /// <summary>What stays the same when the name changes.</summary>
+    public static string Identifier(this ClaimsPrincipal user) => First(user, "sub", "client_id");
+
+    private static string First(ClaimsPrincipal user, params string[] claims) =>
+        claims.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
             ?? throw new InvalidOperationException("The token names no user.");
 }

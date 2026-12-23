@@ -48,6 +48,7 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
 
     [Theory]
     [InlineData("read")]
+    [InlineData("suggest")]
     [InlineData("edit")]
     public async Task Whoever_may_read_may_ask(string permission)
     {

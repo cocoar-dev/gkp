@@ -6,6 +6,7 @@ using Gkp.Platform.Hosting;
 using Gkp.Platform.Identity;
 using Gkp.Platform.Importing;
 using Gkp.Platform.Quality;
+using Gkp.Platform.Reports;
 using Gkp.Platform.Reviews;
 using Gkp.Platform.Search;
 
@@ -44,6 +45,8 @@ builder.Services.AddLog()
     .AddSingleton<PlaceEditor>()
     .AddSingleton<ReviewReader>()
     .AddSingleton<ReviewDecisions>()
+    .AddSingleton<ReportInbox>()
+    .AddSingleton<ReportReader>()
     .AddSingleton<CatalogOverview>()
     .AddSingleton<QualityReport>();
 
@@ -83,6 +86,7 @@ app.MapHealth();
 app.MapIdentity();
 app.MapCatalog();
 app.MapImports();
+app.MapReports();
 app.MapAgents();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
 app.MapUserInterface();

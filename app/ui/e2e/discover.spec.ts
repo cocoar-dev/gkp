@@ -52,8 +52,8 @@ test('a place on the map opens by a click', async ({ page }) => {
   const map = page.getByRole('region', { name: 'Karte mit 1 Ort' });
   const { width, height } = (await map.boundingBox())!;
   await expect(async () => {
-    // The only place is in the middle of what its name leaves.
-    await map.click({ position: { x: width / 2 - 25, y: height / 2 }, timeout: 1000 });
+    // The only place is in the middle of what its name leaves. The map is gone when an earlier click worked, but slowly.
+    if (await map.isVisible()) await map.click({ position: { x: width / 2 - 25, y: height / 2 }, timeout: 1000 });
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Museum am Lindenplatz', { timeout: 500 });
   }).toPass();
 });
@@ -153,11 +153,8 @@ test('a schedule tells its period and its exceptions', async ({ page }) => {
   await expect(facts.getByText('24. Dez. 2026 – 25. Dez. 2026').first()).toBeVisible();
 });
 
-test('a reader sees places but nothing to change', async ({ page }) => {
-  await page.route('**/api/v1/me', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), permissions: ['read'] } });
-  });
+test('a reader sees places but nothing to change', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'mock-user', value: 'reader', url: baseURL! }]);
   await page.goto(`/places/${id(3)}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Café Morgenrot');
   await expect(page.getByRole('heading', { name: 'Öffnungszeiten' })).toBeVisible();
