@@ -39,6 +39,8 @@ export function useText() {
   const weekdayName = format({ weekday: 'short', timeZone: 'UTC' });
   const momentFormat = format({ dateStyle: 'medium', timeStyle: 'short' });
   const dateFormat = format({ dateStyle: 'medium' });
+  const timeFormat = format({ timeStyle: 'short' });
+  const longFormat = format({ dateStyle: 'full' });
   const relativeFormat = computed(() => new Intl.RelativeTimeFormat(language.value, { numeric: 'auto' }));
   const numberFormat = computed(() => new Intl.NumberFormat(language.value));
   const percentFormat = computed(() => new Intl.NumberFormat(language.value, { style: 'percent' }));
@@ -47,6 +49,7 @@ export function useText() {
   const t = (key: TextKey, params?: Record<string, string | number>): string => service.t(key, params);
   const number = (value: number) => numberFormat.value.format(value);
   const date = (time: string) => dateFormat.value.format(new Date(time));
+  const sizes = computed(() => (['megabyte', 'gigabyte'] as const).map((unit) => new Intl.NumberFormat(language.value, { style: 'unit', unit, maximumSignificantDigits: 3 })));
 
   return {
     language,
@@ -69,6 +72,15 @@ export function useText() {
       return past ? relativeFormat.value.format(-past.count, past.unit) : date(time);
     },
     moment: (time: string) => momentFormat.value.format(new Date(time)),
+    time: (time: string) => timeFormat.value.format(new Date(time)),
+    /** The day of a moment as a heading for what happened on it. */
+    dayTitle(time: string): string {
+      const past = since(time);
+      const recent = past && (past.unit !== 'day' ? 0 : past.count === 1 ? -1 : null);
+      const words = recent === null ? longFormat.value.format(new Date(time)) : relativeFormat.value.format(recent, 'day');
+      return words.charAt(0).toLocaleUpperCase(language.value) + words.slice(1);
+    },
+    size: (bytes: number) => (bytes < 1e9 ? sizes.value[0]!.format(bytes / 1e6) : sizes.value[1]!.format(bytes / 1e9)),
     async setLanguage(next: Language) {
       localStorage.setItem(STORED, next);
       document.documentElement.lang = next;

@@ -100,5 +100,8 @@ export const api = {
   batch: (id: number) => get<C.BatchInfo>(`/batches/${id}`),
   publish: (id: number, force: boolean) => post<C.BatchInfo>(`/batches/${id}/publish`, { force }),
   reject: (id: number, note: string | null) => post<C.BatchInfo>(`/batches/${id}/reject`, { note }),
+  state: () => get<C.StateAnswer>('/admin/state'),
+  callers: () => get<C.CallerInfo[]>('/admin/callers'),
+  activity: (question: { limit?: number; before?: string; actor?: string; kind?: string }) => get<C.ActivityAnswer>('/admin/activity', question),
   signOut: () => request<null>('POST', '/auth/sign-out'),
 };

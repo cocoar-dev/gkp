@@ -33,6 +33,11 @@ public sealed class CatalogWriter(NpgsqlDataSource database, PlaceResolver resol
         var current = new CatalogChange(connection, revision, clock.GetUtcNow(), resolver, cancellationToken);
         var result = await change(current);
         await current.Resolve();
+        if (current.Place is { } place)
+        {
+            await connection.Execute("update catalog.revision set place_id = $2 where id = $1", cancellationToken, revision, place);
+        }
+
         // Checks the references to new places here and not in the commit. After a large import that takes longer than
         // a commit may last, and a commit that times out leaves open whether it happened.
         await connection.ExecuteLong("set constraints all immediate", cancellationToken);
@@ -73,6 +78,12 @@ public sealed class CatalogChange(
     public DateTimeOffset Now { get; } = now;
 
     public CancellationToken CancellationToken { get; } = cancellationToken;
+
+    /// <summary>The place the change is about. Null when it is about many, such as an import.</summary>
+    internal Guid? Place { get; private set; }
+
+    /// <summary>Names the place that a person changes, which may affect others as well.</summary>
+    public void About(Guid place) => Place = place;
 
     /// <summary>
     /// Names places whose entries, records or merges this change touched. A place that does not exist yet

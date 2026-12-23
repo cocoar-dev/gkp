@@ -22,6 +22,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
         return writer.Write(new(actor, "create"), async change =>
         {
             var place = Guid.CreateVersion7(change.Now);
+            change.About(place);
             await Insert(change, actor, place, entries);
             return place;
         }, cancellationToken);
@@ -51,6 +52,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
             }
 
             RequireCurrent(place, request.ExpectedRevision);
+            change.About(id);
             await Retract(change, actor, "place_id = $3 and attribute = any($4)", id, entries.Select(e => e.Attribute).ToArray());
             await Insert(change, actor, id, entries);
 
@@ -88,6 +90,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
                 throw ProblemException.Conflict("Only active places can be merged.");
             }
 
+            change.About(id);
             await change.Merge(id, request.Into);
             return true;
         }, cancellationToken);
@@ -106,6 +109,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
             }
 
             RequireCurrent((await Find(change, target))!, request.ExpectedRevision);
+            change.About(id);
             await change.Connection.Execute(
                 "update catalog.place set merged_into = null, revision = $2 where id = $1", change.CancellationToken, id, change.Revision);
             await change.Connection.Execute(
@@ -132,6 +136,7 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
                 throw ProblemException.Conflict(withdrawn ? "The place is withdrawn already." : "The place is not withdrawn.");
             }
 
+            change.About(id);
             return await change.SetWithdrawn(id, withdrawn);
         }, cancellationToken);
 

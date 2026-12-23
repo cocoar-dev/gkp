@@ -87,7 +87,7 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public LogLines Log { get; } = new();
 
-    public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience };
+    public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience, PeopleAddress = $"{Issuer}/people" };
 
     public LoadSettings Load { get; init; } = new();
 
@@ -133,9 +133,25 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public static string Token(
         string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,
-        string access = "{}", string user = "u1")
+        string access = "{}", string user = "u1", string? name = "Test Editor", string? client = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(5));
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = user,
+            ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray(),
+            ["resource_access"] = JsonDocument.Parse(access).RootElement,
+        };
+        if (name is not null)
+        {
+            claims["name"] = name;
+        }
+
+        if (client is not null)
+        {
+            claims["azp"] = client;
+        }
+
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
@@ -143,13 +159,7 @@ public class PlatformHost(string connection, string environment = "Production") 
             NotBefore = expires.AddHours(-1),
             IssuedAt = expires.AddHours(-1),
             Expires = expires,
-            Claims = new Dictionary<string, object>
-            {
-                ["sub"] = user,
-                ["name"] = "Test Editor",
-                ["permission"] = permissions.Select(p => $"gkp:{p}").ToArray(),
-                ["resource_access"] = JsonDocument.Parse(access).RootElement,
-            },
+            Claims = claims,
             SigningCredentials = credentials ?? new(Key, SecurityAlgorithms.RsaSha256),
         });
     }

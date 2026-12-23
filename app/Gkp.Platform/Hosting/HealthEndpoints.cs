@@ -22,15 +22,12 @@ internal static class HealthEndpoints
         // Old data is a warning. A restart would not help, so the status stays 200.
         app.MapGet("/health/data", async (CatalogReader catalog, TimeProvider clock, HealthSettings settings, CancellationToken cancellationToken) =>
         {
-            var sets = await catalog.Read(s => s.Connection.Query(
-                "select source_key, region, release, retrieved_at from catalog.coverage order by source_key, region",
-                row =>
-                {
-                    var retrieved = row.GetFieldValue<DateTimeOffset>(3);
-                    var age = clock.DaysSince(retrieved);
-                    return new { source = row.GetString(0), region = row.GetString(1), release = row.GetString(2), retrievedAt = retrieved, ageDays = age, overdue = age > settings.MaxAgeDays };
-                }, s.CancellationToken), cancellationToken);
-            return new { status = sets.Any(s => s.overdue) ? "overdue" : "current", sets };
+            var ages = await catalog.Read(s => s.Ages(clock, settings.MaxAgeDays), cancellationToken);
+            return new
+            {
+                status = ages.Any(a => a.Overdue) ? "overdue" : "current",
+                sets = ages.Select(a => new { a.Source, a.Region, a.Release, a.RetrievedAt, a.AgeDays, a.Overdue }),
+            };
         }).RequireAuthorization(Permissions.Read).ExcludeFromDescription();
     }
 }

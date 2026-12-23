@@ -2,9 +2,11 @@
 import { CoarAvatar, CoarBadge, CoarButton, CoarIcon, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner } from '@cocoar/vue-ui';
 import { computed, watch, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
+import { adminPages, allowedAdminPages } from './admin-pages';
 import FlareMark from './components/FlareMark.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 import StateMessage from './components/StateMessage.vue';
+import { initials } from './domain/names';
 import { useFeedback } from './feedback';
 import { type TextKey, useText } from './i18n';
 import { openReports, refreshOpenReports } from './open-reports';
@@ -14,26 +16,26 @@ const route = useRoute();
 const { t } = useText();
 const { describe } = useFeedback();
 
+const mayAdminister = computed(() => allowedAdminPages().length > 0);
 const pages = computed(() =>
   (
     [
       { name: 'home', text: 'nav.home', icon: 'compass', shown: may('read') },
       { name: 'reports', text: 'nav.care', icon: 'list-checks', shown: may('edit'), count: openReports.value },
       { name: 'reports', text: 'nav.reports', icon: 'flag', shown: may('suggest') && !may('edit') },
-      { name: 'imports', text: 'nav.imports', icon: 'database', shown: may('publish') },
-      { name: 'quality', text: 'nav.quality', icon: 'shield', shown: may('edit') },
       { name: 'connect', text: 'nav.connect', icon: 'plug', shown: may('read') },
+      { name: 'admin', text: 'nav.admin', icon: 'settings', shown: mayAdminister.value },
     ] satisfies { name: string; text: TextKey; icon: string; shown: boolean; count?: number }[]
   ).filter((page) => page.shown),
 );
 /** The page of the navigation that another one belongs to. */
-const parts: Record<string, string> = { place: 'home', discover: 'home', reviews: 'reports' };
+const administration = adminPages.flatMap((group) => group.pages);
+const parts: Record<string, string> = { place: 'home', discover: 'home', reviews: 'reports', ...Object.fromEntries(administration.map((page) => [page.name, 'admin'])) };
 const current = computed(() => parts[String(route.name)] ?? route.name);
-const initials = computed(() => (session.me?.name ?? '').split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join(''));
-const allowed = computed(() => may(route.meta.needs ?? 'read'));
+const allowed = computed(() => (route.name === 'admin' ? mayAdminister.value : may(route.meta.needs ?? 'read')));
 
 watchEffect(() => {
-  const page = pages.value.find((p) => p.name === current.value);
+  const page = administration.find((p) => p.name === route.name) ?? pages.value.find((p) => p.name === current.value);
   document.title = page ? `${t(page.text)} · ${t('app.name')}` : t('app.name');
 });
 watch(() => session.state, (state) => state === 'ready' && may('edit') && refreshOpenReports());
@@ -58,7 +60,7 @@ watch(() => session.state, (state) => state === 'ready' && may('edit') && refres
       <template #end>
         <CoarButton v-if="may('edit')" class="add" variant="secondary" size="s" icon-start="plus" :to="{ name: 'create' }" :aria-label="t('action.add')">{{ t('action.add') }}</CoarButton>
         <CoarPopover mode="click">
-          <CoarAvatar :name="session.me?.name" :initials="initials" size="s" clickable :aria-label="t('settings.title')" />
+          <CoarAvatar :name="session.me?.name" :initials="initials(session.me?.name ?? '')" size="s" clickable :aria-label="t('settings.title')" />
           <template #content><SettingsPanel /></template>
         </CoarPopover>
       </template>

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Gkp.Platform.Api;
 
@@ -403,6 +404,123 @@ public sealed record ReportDecision(ReportStatus Status, string? Note, DateTimeO
 /// <param name="Open">All open reports that the caller may see, whatever the question was.</param>
 public sealed record ReportList(int Open, IReadOnlyList<ReportInfo> Items);
 
+// Administration. What is null here says that there is none, so the answers do not leave it out.
+
+/// <summary>How the service is.</summary>
+/// <param name="Backup">Null when nobody ever noted one.</param>
+/// <param name="Concerns">What somebody should look after. Empty when all is well.</param>
+public sealed record StateAnswer(
+    ServiceInfo Service,
+    DatabaseInfo Database,
+    CatalogInfo Catalog,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] BackupInfo? Backup,
+    SignInInfo SignIn,
+    IReadOnlyList<SourceAge> Sources,
+    LoadInfo Load,
+    IReadOnlyList<Concern> Concerns);
+
+public sealed record ServiceInfo(string Version, DateTimeOffset StartedAt);
+
+/// <param name="Migration">The newest one that was applied.</param>
+public sealed record DatabaseInfo(string Version, long SizeBytes, string Migration);
+
+/// <param name="ChangedAt">Null as long as the catalog is empty.</param>
+/// <param name="Places">Active places.</param>
+public sealed record CatalogInfo(
+    long Revision, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? ChangedAt, int Places, int OpenReviews, int OpenReports);
+
+/// <summary>The last run of the backup.</summary>
+/// <param name="LastSuccessAt">Of the last run that succeeded. Null when none did.</param>
+public sealed record BackupInfo(
+    DateTimeOffset FinishedAt,
+    bool Succeeded,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? SizeBytes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Note,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? LastSuccessAt);
+
+/// <param name="Kind">As <see cref="MeAnswer.SignIn"/>.</param>
+/// <param name="Answers">Whether the identity provider does. Null without one.</param>
+public sealed record SignInInfo(string Kind, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? Answers);
+
+/// <param name="Overdue">The data of the region should be imported again.</param>
+public sealed record SourceAge(string Source, string Name, string Region, string Release, DateTimeOffset RetrievedAt, int AgeDays, bool Overdue);
+
+/// <param name="Parallel">How many requests run at the same time at most.</param>
+/// <param name="Running">Those that run now, this one included.</param>
+/// <param name="Refused">Since the start, because there were too many.</param>
+public sealed record LoadInfo(int Parallel, int Running, long Refused);
+
+public enum Concern
+{
+    /// <summary>Nobody ever noted a backup.</summary>
+    BackupMissing,
+
+    /// <summary>The last run failed.</summary>
+    BackupFailed,
+
+    /// <summary>The last one that succeeded is too old.</summary>
+    BackupOverdue,
+    SourceOverdue,
+    SignInUnavailable,
+}
+
+public enum CallerKind
+{
+    Person,
+
+    /// <summary>Only ever used the API, with tokens that name nobody.</summary>
+    Service,
+}
+
+/// <summary>Somebody who uses the service. The numbers are of the last 30 days and a minute old at most.</summary>
+/// <param name="Id">The identifier of the sign-in.</param>
+/// <param name="Name">Null when no token had one.</param>
+/// <param name="Permissions">At the last use.</param>
+/// <param name="Uses">The last one first.</param>
+/// <param name="Days">In their order, without those on which nothing was asked.</param>
+public sealed record CallerInfo(
+    string Id,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Name,
+    CallerKind Kind,
+    IReadOnlyList<string> Permissions,
+    DateTimeOffset FirstAt,
+    DateTimeOffset LastAt,
+    IReadOnlyList<CallerUse> Uses,
+    IReadOnlyList<CallerDay> Days);
+
+/// <param name="Way"><c>web</c> for the user interface, <c>agent</c> for the tools of agents, otherwise <c>api</c>.</param>
+/// <param name="Client">What the token was issued to. Null for the user interface, and when the token does not say it.</param>
+public sealed record CallerUse(
+    string Way, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Client, DateTimeOffset LastAt, long Requests);
+
+/// <param name="Day">In UTC.</param>
+public sealed record CallerDay(DateOnly Day, long Requests);
+
+/// <param name="Next">For <c>before</c>, to go on. Null at the end.</param>
+public sealed record ActivityAnswer(
+    IReadOnlyList<ActivityItem> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Next);
+
+/// <summary>Something that was done.</summary>
+/// <param name="Kind">
+/// A change of the catalog, such as <c>edit</c> or <c>import</c>; <c>report</c>, <c>report_done</c>, <c>report_declined</c> and <c>report_open</c>
+/// for what people report; <c>seal</c> and <c>reject</c> for batches.
+/// </param>
+/// <param name="Note">What was reported and the answers to it only for editors.</param>
+/// <param name="Place">The one that counts today. Null for what is about many places.</param>
+/// <param name="Revision">Of the change, or of the one that settled the report.</param>
+/// <param name="Batch">The one that was sealed, rejected or imported.</param>
+public sealed record ActivityItem(
+    DateTimeOffset At,
+    string Actor,
+    string Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Note,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ActivityPlace? Place,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? Revision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? Report,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? Batch);
+
+public sealed record ActivityPlace(Guid Id, string Name);
+
 // Overview
 
 public sealed record QualityAnswer(
@@ -450,10 +568,12 @@ public sealed record FeatureInfo(string Key, string En, string De);
 /// <param name="License">Missing for <c>editorial</c>: what a person entered here needs no license.</param>
 public sealed record SourceInfo(string Key, string Name, string? License, string? LicenseUrl, string? Attribution);
 
-/// <param name="Permissions">Some of <c>read</c>, <c>suggest</c>, <c>edit</c> and <c>publish</c>.</param>
+/// <param name="Permissions">Some of <c>read</c>, <c>suggest</c>, <c>edit</c>, <c>publish</c> and <c>admin</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
 /// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
-public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
+/// <param name="PeopleAddress">Where people and their permissions are managed. Only for <c>admin</c>, and missing when it is not configured.</param>
+public sealed record MeAnswer(
+    string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress, string? PeopleAddress);
 
 /// <summary>The section <c>Map</c> of the configuration: where the browser gets the street map from.</summary>
 /// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>

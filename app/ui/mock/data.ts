@@ -1,4 +1,4 @@
-import type { BatchInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
+import type { BatchInfo, CallerInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
 
 // Invented places for developing without a platform. None of them exists.
 
@@ -150,7 +150,8 @@ export const editorName = 'Alex Example';
 
 /** Who the server takes the browser for, by its cookie `mock-user`. */
 export const users: Record<string, { name: string; permissions: Permission[] }> = {
-  editor: { name: editorName, permissions: ['read', 'suggest', 'edit', 'publish'] },
+  editor: { name: editorName, permissions: ['read', 'suggest', 'edit', 'publish', 'admin'] },
+  carer: { name: 'Sam Probe', permissions: ['read', 'suggest', 'edit'] },
   reporter: { name: 'Kim Beispiel', permissions: ['read', 'suggest'] },
   reader: { name: 'Robin Muster', permissions: ['read'] },
 };
@@ -297,5 +298,28 @@ export const batches: BatchInfo[] = [
   {
     id: 10, source: 'overture', release: '2026-10-22.0', region: 'sample-city', retrievedAt: '2026-11-20T06:00:00Z', sealedAt: '2026-11-20T08:00:00Z', sealedBy: editorName, records: 3,
     status: 'rejected', findings: [], result: null, decidedBy: editorName,
+  },
+];
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const used = (requests: number[]) => requests.map((count, i) => ({ day: daysAgo(requests.length - 1 - i).slice(0, 10), requests: count })).filter((day) => day.requests);
+
+export const callers: CallerInfo[] = [
+  {
+    id: 'a1', name: editorName, kind: 'person', permissions: ['read', 'suggest', 'edit', 'publish', 'admin'], firstAt: daysAgo(28), lastAt: hoursAgo(0),
+    uses: [{ way: 'web', client: null, lastAt: hoursAgo(0), requests: 1184 }, { way: 'agent', client: 'code-assistant', lastAt: hoursAgo(5), requests: 37 }],
+    days: used([40, 62, 0, 0, 51, 88, 120, 34, 0, 0, 18, 45, 77, 93, 60, 0, 0, 22, 84, 101, 66, 39, 0, 0, 58, 47, 72, 44]),
+  },
+  {
+    id: 'b2', name: 'Sam Probe', kind: 'person', permissions: ['read', 'suggest', 'edit'], firstAt: daysAgo(20), lastAt: hoursAgo(20),
+    uses: [{ way: 'web', client: null, lastAt: hoursAgo(20), requests: 212 }], days: used([30, 0, 0, 0, 41, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 0, 0, 0, 75, 0]),
+  },
+  {
+    id: 'c3', name: 'Kim Beispiel', kind: 'person', permissions: ['read', 'suggest'], firstAt: daysAgo(6), lastAt: hoursAgo(2),
+    uses: [{ way: 'web', client: null, lastAt: hoursAgo(2), requests: 58 }], days: used([12, 0, 9, 0, 0, 37]),
+  },
+  {
+    id: 'timetable-service', name: null, kind: 'service', permissions: ['read'], firstAt: daysAgo(12), lastAt: hoursAgo(0.1),
+    uses: [{ way: 'api', client: 'timetable-service', lastAt: hoursAgo(0.1), requests: 9640 }], days: used([610, 820, 790, 805, 840, 770, 760, 830, 815, 850, 900, 850]),
   },
 ];

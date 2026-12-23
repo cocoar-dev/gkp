@@ -454,6 +454,85 @@ export interface DecideReport {
   note?: Optional<string>;
 }
 
+// Administration
+
+/** What somebody should look after. */
+export type Concern = 'backup_missing' | 'backup_failed' | 'backup_overdue' | 'source_overdue' | 'sign_in_unavailable';
+
+export interface StateAnswer {
+  service: { version: string; startedAt: string };
+  /** `migration` is the newest one that was applied. */
+  database: { version: string; sizeBytes: number; migration: string };
+  catalog: { revision: number; changedAt: string | null; places: number; openReviews: number; openReports: number };
+  /** The last run. Null when nobody ever noted one. */
+  backup: BackupInfo | null;
+  /** `answers` is null without an identity provider. */
+  signIn: { kind: MeAnswer['signIn']; answers: boolean | null };
+  sources: SourceAge[];
+  /** `refused` counts since the start of the service. */
+  load: { parallel: number; running: number; refused: number };
+  concerns: Concern[];
+}
+
+export interface BackupInfo {
+  finishedAt: string;
+  succeeded: boolean;
+  sizeBytes: number | null;
+  note: string | null;
+  lastSuccessAt: string | null;
+}
+
+export interface SourceAge {
+  source: string;
+  name: string;
+  region: string;
+  release: string;
+  retrievedAt: string;
+  ageDays: number;
+  overdue: boolean;
+}
+
+/** Somebody who uses the service. The numbers are of the last 30 days. */
+export interface CallerInfo {
+  id: string;
+  name: string | null;
+  kind: 'person' | 'service';
+  /** At the last use. */
+  permissions: Permission[];
+  firstAt: string;
+  lastAt: string;
+  /** The last one first. */
+  uses: CallerUse[];
+  /** In their order, in UTC, without those on which nothing was asked. */
+  days: { day: string; requests: number }[];
+}
+
+export interface CallerUse {
+  way: 'web' | 'api' | 'agent';
+  client: string | null;
+  lastAt: string;
+  requests: number;
+}
+
+/** The latest first. */
+export interface ActivityAnswer {
+  items: ActivityItem[];
+  /** For the question about what was before. Null at the end. */
+  next: string | null;
+}
+
+export interface ActivityItem {
+  at: string;
+  actor: string;
+  /** A change of the catalog as in `HistoryItem.action`, or what happened to a report or a batch. */
+  kind: string;
+  note: string | null;
+  place: { id: string; name: string } | null;
+  revision: number | null;
+  report: number | null;
+  batch: number | null;
+}
+
 // Overview
 
 export interface QualityAnswer {
@@ -540,7 +619,7 @@ export interface SourceInfo {
   attribution?: Optional<string>;
 }
 
-export type Permission = 'read' | 'suggest' | 'edit' | 'publish';
+export type Permission = 'read' | 'suggest' | 'edit' | 'publish' | 'admin';
 
 export interface MeAnswer {
   name: string;
@@ -549,6 +628,8 @@ export interface MeAnswer {
   map: MapSettings;
   /** Where agents reach their endpoint. Missing when it is not configured. */
   agentAddress?: Optional<string>;
+  /** Where people and their permissions are managed. Only for administrators, and missing when it is not configured. */
+  peopleAddress?: Optional<string>;
 }
 
 /** Where the street map is from. */

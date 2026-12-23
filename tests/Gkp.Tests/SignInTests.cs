@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Web;
+using Gkp.Platform.Administration;
 using Gkp.Platform.Api;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,6 +94,23 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         await SignIn();
         var me = JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement;
         Assert.Equal(["read", "suggest", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+    }
+
+    [Fact]
+    public async Task The_use_of_a_session_is_counted_as_the_user_interface()
+    {
+        _provider.User = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:admin" } };
+        await SignIn();
+        // The page is no request to the API.
+        await _browser.GetAsync("/");
+        await _browser.GetAsync("/api/v1/me");
+        await _browser.GetAsync("/api/v1/overview");
+        await _host.Services.GetRequiredService<UsageRecording>().Write();
+        var caller = Assert.Single(JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/admin/callers")).RootElement.EnumerateArray());
+        Assert.Equal(("u2", "Browser User", "person"),
+            (caller.GetProperty("id").GetString(), caller.GetProperty("name").GetString(), caller.GetProperty("kind").GetString()));
+        var use = Assert.Single(caller.GetProperty("uses").EnumerateArray());
+        Assert.Equal(("web", JsonValueKind.Null, 2), (use.GetProperty("way").GetString(), use.GetProperty("client").ValueKind, use.GetProperty("requests").GetInt32()));
     }
 
     [Fact]

@@ -30,6 +30,7 @@ public sealed class ReviewDecisions(CatalogWriter writer, CatalogEngine engine)
                     row.GetInt64(0), row.GetString(1), row.GetGuid(2), row.GetBoolean(3), row.GetBoolean(4), row.GetBoolean(5),
                     row.GetFieldValue<JsonElement>(6).Deserialize<ReviewEvidence>(CatalogEngine.Json)!), cancellationToken, id)).SingleOrDefault()
                 ?? throw ProblemException.NotFound($"There is no open review {id}.");
+            change.About(review.Place);
 
             var target = request.PlaceId is { } asked ? await Target(change, review, asked) : (Guid?)null;
             if (!review.IsContinuity)
