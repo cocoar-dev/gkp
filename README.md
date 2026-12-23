@@ -90,6 +90,7 @@ The service counts the requests of each caller by day and deletes the numbers af
 
 | Setting | Meaning |
 |---|---|
+| `Auth__PeopleAddress` | The page of the identity provider on which people, groups and permissions are managed. The user interface links to it. |
 | `Health__MaxAgeDays` | Beyond this age (60) the data of a region should be imported again. |
 | `Health__MaxBackupAgeHours` | Beyond this age (26) the last good backup is too old. |
 

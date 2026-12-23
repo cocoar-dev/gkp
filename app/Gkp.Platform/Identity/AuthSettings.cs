@@ -21,6 +21,9 @@ public sealed record AuthSettings
     /// <summary>The claim with the permissions. Those in <c>resource_access</c> for the audience count as well.</summary>
     public string PermissionClaim { get; init; } = "permission";
     public PermissionValues Permissions { get; init; } = new();
+
+    /// <summary>The page of the provider on which people, their groups and their permissions are managed. The administration links to it.</summary>
+    public string? PeopleAddress { get; init; }
     public AgentSettings Agents { get; init; } = new();
 
     public bool HasProvider => !string.IsNullOrWhiteSpace(Authority);
@@ -49,6 +52,11 @@ public sealed record AuthSettings
         if (string.IsNullOrWhiteSpace(Audience))
         {
             throw new InvalidOperationException("Auth:Audience is missing. Without it a token for any other service would be accepted.");
+        }
+
+        if (PeopleAddress is not null && !(Uri.TryCreate(PeopleAddress, UriKind.Absolute, out var people) && people.Scheme == Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException("Auth:PeopleAddress must be an address that starts with https://.");
         }
 
         if (Agents.Address is not null && !Agents.HasValidAddress)

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { adminPages } from './admin-pages';
 import type { Permission } from './api/contracts';
 
 declare module 'vue-router' {
@@ -18,8 +19,15 @@ export const router = createRouter({
     { path: '/places/:id/edit', name: 'edit', component: () => import('./views/EditView.vue'), props: true, meta: { needs: 'edit' } },
     { path: '/reports', name: 'reports', component: () => import('./views/ReportsView.vue'), meta: { needs: 'suggest' } },
     { path: '/reviews/:id(\\d+)?', name: 'reviews', component: () => import('./views/ReviewsView.vue'), props: true, meta: { needs: 'edit' } },
-    { path: '/imports', name: 'imports', component: () => import('./views/ImportsView.vue'), meta: { needs: 'publish' } },
-    { path: '/quality', name: 'quality', component: () => import('./views/QualityView.vue'), meta: { needs: 'edit' } },
+    {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('./views/AdminView.vue'),
+      children: adminPages.flatMap((group) => group.pages.map(({ name, view, needs }) => ({ path: name, name, component: view, meta: { needs } }))),
+    },
+    // Where they were before there was an administration.
+    { path: '/imports', redirect: { name: 'imports' } },
+    { path: '/quality', redirect: { name: 'quality' } },
     { path: '/:path(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue') },
   ],
 });

@@ -571,7 +571,9 @@ public sealed record SourceInfo(string Key, string Name, string? License, string
 /// <param name="Permissions">Some of <c>read</c>, <c>suggest</c>, <c>edit</c>, <c>publish</c> and <c>admin</c>.</param>
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
 /// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
-public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
+/// <param name="PeopleAddress">Where people and their permissions are managed. Only for <c>admin</c>, and missing when it is not configured.</param>
+public sealed record MeAnswer(
+    string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress, string? PeopleAddress);
 
 /// <summary>The section <c>Map</c> of the configuration: where the browser gets the street map from.</summary>
 /// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>

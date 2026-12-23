@@ -81,6 +81,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         using var client = Platform.Host.User(granted.Split(' '));
         var me = await Get<MeAnswer>("me", client);
         Assert.Equal(("Test Editor", expected, "oidc"), (me.Name, string.Join(' ', me.Permissions), me.SignIn));
+        Assert.Equal(me.Permissions.Contains("admin") ? $"{PlatformHost.Issuer}/people" : null, me.PeopleAddress);
     }
 
     [Theory]

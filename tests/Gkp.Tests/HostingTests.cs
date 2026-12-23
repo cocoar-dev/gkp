@@ -126,12 +126,14 @@ public sealed class HostingTests(DatabaseServer server)
     }
 
     [Theory]
-    [InlineData(null, "gkp", "Auth:Authority is missing")]
-    [InlineData("http://id.example", "gkp", "https://")]
-    [InlineData("https://id.example", null, "Auth:Audience is missing")]
-    public async Task Does_not_start_without_protection(string? authority, string? audience, string reason)
+    [InlineData(null, "gkp", null, "Auth:Authority is missing")]
+    [InlineData("http://id.example", "gkp", null, "https://")]
+    [InlineData("https://id.example", null, null, "Auth:Audience is missing")]
+    [InlineData("https://id.example", "gkp", "javascript:alert(1)", "Auth:PeopleAddress must")]
+    [InlineData("https://id.example", "gkp", "/people", "Auth:PeopleAddress must")]
+    public async Task Does_not_start_with_unsafe_settings(string? authority, string? audience, string? people, string reason)
     {
-        await using var host = new PlatformHost("Host=localhost") { Auth = new() { Authority = authority, Audience = audience } };
+        await using var host = new PlatformHost("Host=localhost") { Auth = new() { Authority = authority, Audience = audience, PeopleAddress = people } };
         Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => host.Server).Message);
     }
 

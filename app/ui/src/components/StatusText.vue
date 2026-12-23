@@ -10,7 +10,7 @@ const signs: Record<Tone, string> = { neutral: '', success: '✓', warning: '!',
 </script>
 
 <template>
-  <span class="status" :class="tone"><template v-if="signs[tone]"><span class="sign" aria-hidden="true">{{ signs[tone] }}</span>&#32;</template><slot /></span>
+  <span class="status" :class="tone"><template v-if="signs[tone]"><span class="sign" aria-hidden="true">{{ signs[tone] }}</span>{{ ' ' }}</template><slot /></span>
 </template>
 
 <style scoped>

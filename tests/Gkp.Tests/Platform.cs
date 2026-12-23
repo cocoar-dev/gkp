@@ -87,7 +87,7 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public LogLines Log { get; } = new();
 
-    public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience };
+    public AuthSettings Auth { get; init; } = new() { Authority = Issuer, Audience = Audience, PeopleAddress = $"{Issuer}/people" };
 
     public LoadSettings Load { get; init; } = new();
 

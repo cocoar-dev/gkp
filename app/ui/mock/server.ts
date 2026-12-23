@@ -3,7 +3,7 @@ import reference from '../../../database/reference/categories.json' with { type:
 import type * as C from '../src/api/contracts';
 import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
-import { type MockPlace, type MockReport, ambiguous, batches, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
+import { type MockPlace, type MockReport, ambiguous, batches, callers, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
 import { description, tile } from './town';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
@@ -404,6 +404,42 @@ function publish(id: number, force: boolean): C.BatchInfo {
   return target;
 }
 
+/** Everything the samples say about what was done, the latest first. */
+function activity(query: URLSearchParams): C.ActivityAnswer {
+  const nothing = { note: null, place: null, revision: null, report: null, batch: null };
+  const about = (id: string) => ({ id, name: summary(find(id)).name });
+  const done: C.ActivityItem[] = [
+    ...places.flatMap((p) => p.history.map(({ at, actor, action, note, revision }) => ({ ...nothing, at, actor, kind: action, note: note ?? null, place: about(p.id), revision }))),
+    ...reports.flatMap((r) => [
+      { ...nothing, at: r.reportedAt, actor: r.reportedBy, kind: 'report', note: r.text ?? null, place: about(r.placeId), report: r.id },
+      ...r.decisions.map((d) => ({ ...nothing, at: d.at, actor: d.by!, kind: `report_${d.status}`, note: d.note ?? null, place: about(r.placeId), report: r.id })),
+    ]),
+    ...batches.map((b) => ({ ...nothing, at: b.sealedAt, actor: b.sealedBy, kind: 'seal', note: `${b.source} ${b.release} ${b.region}`, batch: b.id })),
+  ];
+  const [actor, kinds, before, limit] = [query.get('actor'), query.get('kind')?.split(','), Number(query.get('before') ?? 0), Number(query.get('limit') ?? 10)];
+  const asked = done.filter((item) => (!actor || item.actor === actor) && (!kinds || kinds.includes(item.kind))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return { items: asked.slice(before, before + limit), next: asked.length > before + limit ? String(before + limit) : null };
+}
+
+const started = new Date().toISOString();
+
+function state(): C.StateAnswer {
+  const ages = regions.map(({ source, region, release, retrievedAt }) => {
+    const ageDays = Math.floor((Date.now() - Date.parse(retrievedAt)) / 86_400_000);
+    return { source, name: sources.find((s) => s.key === source)!.name, region, release, retrievedAt, ageDays, overdue: true };
+  });
+  return {
+    service: { version: '0.1.0', startedAt: started },
+    database: { version: '18.1', sizeBytes: 48_300_000, migration: '0012_administration' },
+    catalog: { revision, changedAt: started, places: active().length, openReviews: reviews.length, openReports: reports.filter((r) => r.status === 'open').length },
+    backup: { finishedAt: started, succeeded: true, sizeBytes: 5_450_000, note: null, lastSuccessAt: started },
+    signIn: { kind: 'development', answers: null },
+    sources: ages,
+    load: { parallel: 16, running: 1, refused: 0 },
+    concerns: ['source_overdue'],
+  };
+}
+
 type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string; user: string }) => unknown;
 
 const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.MergePlace) => void): Handler =>
@@ -422,6 +458,7 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
     signIn: 'development',
     map: { tilesUrl: `${origin}/mock-map.json`, glyphsUrl: `${origin}/mock-map/letters/{fontstack}/{range}.pbf` },
     agentAddress: 'https://places.example/mcp',
+    peopleAddress: users[user]!.permissions.includes('admin') ? 'https://id.example/people' : null,
   })],
   ['GET', /^\/overview$/, overview],
   ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources: [{ key: 'editorial', name: 'Editorial' }, ...sources], attributes: [...ATTRIBUTES], coverage: regions })],
@@ -450,6 +487,9 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/reports$/, ({ query, user }) => reportList(query, user)],
   ['POST', /^\/places\/([^/]+)\/reports$/, ({ params, body, user }) => report(params[0]!, body, user)],
   ['POST', /^\/reports\/(\d+)\/decide$/, ({ params, body, user }) => reportInfo(decideReport(Number(params[0]), body, users[user]!.name), user)],
+  ['GET', /^\/admin\/state$/, state],
+  ['GET', /^\/admin\/callers$/, () => callers],
+  ['GET', /^\/admin\/activity$/, ({ query }) => activity(query)],
   ['GET', /^\/intake$/, () => intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],
   ['GET', /^\/batches$/, () => batches],
