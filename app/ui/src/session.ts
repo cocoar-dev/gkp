@@ -28,9 +28,8 @@ export async function loadSession(): Promise<void> {
 }
 
 export function may(permission: Permission): boolean {
-  const mine = session.me?.permissions ?? [];
-  // `edit` and `publish` include `read`.
-  return permission === 'read' ? mine.length > 0 : mine.includes(permission);
+  // Permissions that others include are named as well.
+  return session.me?.permissions.includes(permission) ?? false;
 }
 
 export function signIn(): void {

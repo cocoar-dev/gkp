@@ -4,9 +4,10 @@ import { Temporal } from '@js-temporal/polyfill';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ApiError, api } from '../api/client';
-import type { OperatingStatus, PlaceProfile, Position, SimilarPlace, SimilarQuestion } from '../api/contracts';
+import type { OperatingStatus, PlaceProfile, Position, ReportInfo, SimilarPlace, SimilarQuestion } from '../api/contracts';
 import PlaceMap from '../components/PlaceMap.vue';
 import DateField from '../components/DateField.vue';
+import ReportCard from '../components/ReportCard.vue';
 import ScheduleEditor from '../components/ScheduleEditor.vue';
 import SimilarPlaces from '../components/SimilarPlaces.vue';
 import SplitLayout from '../components/SplitLayout.vue';
@@ -16,6 +17,7 @@ import type { Attribute } from '../domain/attributes';
 import { type EntryOptions, changedAttributes, findProblems, rebase, toChange, toForm, valueOf } from '../domain/place-form';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
+import { refreshOpenReports } from '../open-reports';
 import { forgetResults } from '../search-session';
 import { session } from '../session';
 import { arrive } from '../way-back';
@@ -26,7 +28,7 @@ const props = defineProps<{ id?: string }>();
 const route = useRoute();
 const router = useRouter();
 const dialog = useDialog();
-const { t, language } = useText();
+const { t, language, date } = useText();
 const { describe, done, fail } = useFeedback();
 const map = useTemplateRef('map');
 const panel = useTemplateRef('panel');
@@ -42,6 +44,13 @@ const saving = ref(false);
 const rebased = ref(false);
 /** Why the platform refused the last attempt. */
 const refusal = ref<unknown>(null);
+
+/** What somebody reported, when the editor comes from there. Saving settles it. */
+const report = ref<ReportInfo | null>(null);
+async function loadReport(): Promise<void> {
+  const asked = Number(route.query.report);
+  report.value = asked ? ((await api.reports({ place: props.id, status: 'open', limit: 200 })).items.find((r) => r.id === asked) ?? null) : null;
+}
 
 const changed = computed(() => changedAttributes(form.value, base.value));
 const problems = computed(() => findProblems(form.value, base.value, place.value));
@@ -87,7 +96,8 @@ async function start(): Promise<void> {
   if (!props.id) return arrive(heading.value);
   loadError.value = null;
   try {
-    place.value = await load();
+    [place.value] = await Promise.all([load(), loadReport()]);
+    if (report.value) options.value.note = t('reports.origin', { date: date(report.value.reportedAt) });
     base.value = toForm(place.value);
     form.value = toForm(place.value);
     await nextTick();
@@ -177,20 +187,24 @@ async function save(): Promise<void> {
     const change = toChange(form.value, base.value, { ...options.value, validUntil: validUntil() });
     let id = props.id;
     if (id) {
-      await api.edit(id, { expectedRevision: place.value!.revision, ...change });
+      await api.edit(id, { expectedRevision: place.value!.revision, ...change, report: report.value?.id });
     } else {
       await findSimilar();
       if (similar.value.length && !accepted.value) return await showProblem();
       id = (await api.create({ entries: change.entries })).id;
     }
     forgetResults();
-    done(t('place.saved'));
+    done(t(report.value ? 'reports.adopted' : 'place.saved'));
+    if (report.value) void refreshOpenReports();
     leaving = true;
-    await router.push({ name: 'place', params: { id }, query: route.query });
+    await router.push({ name: 'place', params: { id }, query: search.value });
   } catch (error) {
     if (error instanceof ApiError && error.code === 'revision_changed') await takeOver();
-    else if (error instanceof ApiError && (error.code === 'invalid' || error.code === 'conflict')) refusal.value = error;
-    else fail(error);
+    else if (error instanceof ApiError && (error.code === 'invalid' || error.code === 'conflict')) {
+      refusal.value = error;
+      // Somebody else may have decided about the report. Without it the change can be saved.
+      if (report.value) await loadReport().catch(() => {});
+    } else fail(error);
   } finally {
     saving.value = false;
   }
@@ -216,7 +230,9 @@ function createAnyway(): void {
 
 // Leaving
 
-const back = computed(() => (props.id ? { name: 'place', params: { id: props.id }, query: route.query } : { name: 'discover', query: route.query }));
+/** The search the user came from. */
+const search = computed(() => ({ ...route.query, report: undefined }));
+const back = computed(() => (props.id ? { name: 'place', params: { id: props.id }, query: search.value } : { name: 'discover', query: search.value }));
 
 onBeforeRouteLeave(async () => {
   if (leaving || !changed.value.length) return true;
@@ -245,6 +261,7 @@ onBeforeUnmount(() => {
     <div v-else-if="!ready" class="waiting"><CoarSpinner :label="t('coar.ui.button.loading')" /></div>
     <form v-else ref="panel" class="groups form" novalidate @submit.prevent="save">
       <h1 ref="heading" tabindex="-1">{{ place ? t('form.edit', { name: place.name }) : t('form.create') }}</h1>
+      <ReportCard v-if="report" class="report" :report="report" />
       <CoarNotice v-if="rebased" variant="warning">{{ t('form.rebased') }}</CoarNotice>
 
       <section class="group">
@@ -387,6 +404,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .form {
   padding: 16px 16px 0;
+}
+
+.report {
+  border-radius: var(--coar-radius-xl);
+  background: var(--coar-background-neutral-secondary);
 }
 
 .waiting {

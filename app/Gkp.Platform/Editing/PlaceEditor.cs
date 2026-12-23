@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
+using Gkp.Platform.Reports;
 
 namespace Gkp.Platform.Editing;
 
@@ -42,7 +43,14 @@ public sealed class PlaceEditor(CatalogWriter writer, Attributes attributes, Tim
 
         return writer.Write(new(actor, "edit", Note(request.Note)), async change =>
         {
-            RequireCurrent(await Unmerged(change, id), request.ExpectedRevision);
+            var place = await Unmerged(change, id);
+            if (request.Report is { } report)
+            {
+                // Before the revision: when another change settled the report, trying again with the new revision does not help.
+                await ReportInbox.Settle(change, actor, report, id);
+            }
+
+            RequireCurrent(place, request.ExpectedRevision);
             await Retract(change, actor, "place_id = $3 and attribute = any($4)", id, entries.Select(e => e.Attribute).ToArray());
             await Insert(change, actor, id, entries);
 

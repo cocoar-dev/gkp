@@ -24,6 +24,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 - `Gkp.Platform` is the only writer of `catalog`, and every change goes through `CatalogWriter`: one transaction, one lock, one revision.
 - An answer reads one state of the catalog: one statement or one repeatable-read transaction.
 - What is not known stays unknown. A place missing in an import is not closed, and an empty search in an area without coverage proves nothing.
+- A report of what is wrong at a place is no change of the catalog. It lies in the schema `inbox`, never waits for the lock of `CatalogWriter`, and only editors and whoever wrote it see it.
 - A place is never deleted, and its identifier is never reused.
 - Never edit a migration that is on `main`: add another one.
 

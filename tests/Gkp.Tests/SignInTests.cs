@@ -68,7 +68,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
 
         var me = JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement;
         Assert.Equal("Browser User", me.GetProperty("name").GetString());
-        Assert.Equal(["read", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(["read", "suggest", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
 
         // Another site can cause a request with the cookie, but not with the header.
         var refused = await _browser.PostAsJsonAsync("/api/v1/places", new { entries = Array.Empty<object>() });
@@ -92,7 +92,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         };
         await SignIn();
         var me = JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement;
-        Assert.Equal(["read", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(["read", "suggest", "edit"], me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
     }
 
     [Fact]

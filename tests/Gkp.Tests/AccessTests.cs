@@ -43,26 +43,34 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     public async Task Each_permission_opens_only_its_own_endpoints()
     {
         using var stranger = Platform.Host.User("something");
+        using var suggester = Platform.Host.User("suggest");
         using var publisher = Platform.Host.User("publish");
         foreach (var (method, path, endpoint) in Endpoints().Where(e => e.Path != "/api/v1/me"))
         {
             await Fails(await stranger.SendAsync(Request(method, path)), HttpStatusCode.Forbidden, "forbidden");
             var policy = Assert.Single(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy;
-            foreach (var (client, own) in new[] { (Reader, Permissions.Read), (Editor, Permissions.Edit), (publisher, Permissions.Publish) })
+            foreach (var (client, own) in new (HttpClient, string[])[]
+            {
+                (Reader, [Permissions.Read]),
+                (suggester, [Permissions.Read, Permissions.Suggest]),
+                (Editor, [Permissions.Read, Permissions.Suggest, Permissions.Edit]),
+                (publisher, [Permissions.Read, Permissions.Publish]),
+            })
             {
                 var answer = await client.SendAsync(Request(method, path));
                 Assert.True(
-                    (policy == Permissions.Read || policy == own) == (answer.StatusCode != HttpStatusCode.Forbidden),
-                    $"{own} at {method} {path}: {answer.StatusCode}");
+                    own.Contains(policy) == (answer.StatusCode != HttpStatusCode.Forbidden),
+                    $"{own[^1]} at {method} {path}: {answer.StatusCode}");
             }
         }
     }
 
     [Theory]
     [InlineData("read", "read")]
-    [InlineData("edit", "read edit")]
+    [InlineData("suggest", "read suggest")]
+    [InlineData("edit", "read suggest edit")]
     [InlineData("publish", "read publish")]
-    [InlineData("edit publish", "read edit publish")]
+    [InlineData("edit publish", "read suggest edit publish")]
     [InlineData("other", "")]
     public async Task Says_who_somebody_is(string granted, string expected)
     {
@@ -72,7 +80,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     }
 
     [Theory]
-    [InlineData("""{ "gkp": { "permissions": ["gkp:edit", "other:all"] }, "other": { "permissions": ["gkp:publish"] } }""", "read edit")]
+    [InlineData("""{ "gkp": { "permissions": ["gkp:edit", "other:all"] }, "other": { "permissions": ["gkp:publish"] } }""", "read suggest edit")]
     [InlineData("""{ "other": { "permissions": ["gkp:edit"] } }""", "")]
     [InlineData("""{ "gkp": { "roles": ["gkp:edit"], "permissions": "gkp:edit" } }""", "")]
     [InlineData("""{ "gkp": ["gkp:edit"] }""", "")]
