@@ -32,7 +32,10 @@ li {
   gap: 4px 12px;
 }
 
+/* Numbers to read. The accent stays with what people mark. */
 .bar {
+  --coar-progress-accent-color: var(--coar-text-neutral-secondary);
+
   grid-column: 1 / -1;
 }
 </style>

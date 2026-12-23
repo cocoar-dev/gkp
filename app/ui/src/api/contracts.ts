@@ -67,6 +67,17 @@ export interface PlaceSummary {
   curated: boolean;
   conflicts: string[];
   metres?: Optional<number>;
+  /** Only when the question asked for a moment. */
+  opening?: Optional<OpeningAt>;
+}
+
+/** Whether a place is open at a moment. */
+export interface OpeningAt {
+  /** The moment in the time zone of the place, such as `2026-12-26T18:00`. */
+  at: string;
+  status: 'open' | 'closed' | 'unknown';
+  /** When this changes next, in the same time. Missing when nobody can say, or when it does not change. */
+  changesAt?: Optional<string>;
 }
 
 /** `unknown`: the question named no area. `none`: no source was imported there. */
@@ -153,6 +164,8 @@ export interface HoursAnswer {
   holidaysKnown: boolean;
   source?: Optional<FactSource>;
   days: HoursDay[];
+  /** Only when the question asked for a moment. */
+  opening?: Optional<OpeningAt>;
 }
 
 export interface HoursDay {
@@ -405,6 +418,20 @@ export interface QualityAnswer {
   coverage: CoverageInfo[];
 }
 
+/** What there is, for the first page. */
+export interface OverviewAnswer {
+  revision: number;
+  places: number;
+  categories: CategoryOverview[];
+}
+
+export interface CategoryOverview {
+  key: string;
+  count: number;
+  /** Of the best known place that has one large enough for a page. */
+  image?: Optional<Image>;
+}
+
 export interface CountItem {
   key: string;
   count: number;
@@ -468,10 +495,14 @@ export interface MeAnswer {
   permissions: Permission[];
   signIn: 'development' | 'oidc';
   map: MapSettings;
+  /** Where agents reach their endpoint. Missing when it is not configured. */
+  agentAddress?: Optional<string>;
 }
 
+/** Where the street map is from. */
 export interface MapSettings {
-  tileUrl: string;
-  attribution: string;
-  maxZoom: number;
+  /** A TileJSON with vector tiles in the schema of OpenMapTiles. */
+  tilesUrl: string;
+  /** The letters of its names, with `{fontstack}` and `{range}`. */
+  glyphsUrl: string;
 }

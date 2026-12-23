@@ -3,14 +3,14 @@ export type Tone = 'neutral' | 'success' | 'warning' | 'error';
 </script>
 
 <script setup lang="ts">
-/** A state in words. The sign in front of it says the same as the colour. */
+/** A state in words. The sign in front of it says the same as the colour; what is neither good nor bad needs none. */
 withDefaults(defineProps<{ tone?: Tone }>(), { tone: 'neutral' });
 
-const signs: Record<Tone, string> = { neutral: '·', success: '✓', warning: '!', error: '✕' };
+const signs: Record<Tone, string> = { neutral: '', success: '✓', warning: '!', error: '✕' };
 </script>
 
 <template>
-  <span class="status" :class="tone"><span aria-hidden="true">{{ signs[tone] }}</span> <slot /></span>
+  <span class="status" :class="tone"><template v-if="signs[tone]"><span class="sign" aria-hidden="true">{{ signs[tone] }}</span>&#32;</template><slot /></span>
 </template>
 
 <style scoped>
@@ -19,7 +19,7 @@ const signs: Record<Tone, string> = { neutral: '·', success: '✓', warning: '!
   font-size: var(--coar-ui-font-size);
 }
 
-.status > :first-child {
+.sign {
   font-weight: 700;
 }
 

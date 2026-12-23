@@ -7,12 +7,17 @@ const stored = localStorage.getItem(STORED);
 
 export const theme = ref<Theme>(stored === 'light' || stored === 'dark' ? stored : 'system');
 
+/** Whether the page is dark now. */
+export const dark = ref(false);
+
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const touch = matchMedia('(pointer: coarse), (max-width: 700px)');
 
 function apply(): void {
   const { classList } = document.documentElement;
-  classList.toggle('dark-mode', theme.value === 'dark' || (theme.value === 'system' && systemDark.matches));
+  const now = theme.value === 'dark' || (theme.value === 'system' && systemDark.matches);
+  classList.toggle('dark-mode', now);
+  dark.value = now;
   // Larger targets for fingers.
   classList.toggle('coar-mobile', touch.matches);
 }

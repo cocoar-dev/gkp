@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { CoarButton, CoarProgressBar, CoarTextInput } from '@cocoar/vue-ui';
+import { CoarButton, CoarIcon, CoarProgressBar, CoarTextInput } from '@cocoar/vue-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import CategoryFilter from '../components/CategoryFilter.vue';
-import PlaceRow from '../components/PlaceRow.vue';
-import StateMessage from '../components/StateMessage.vue';
-import StatusText from '../components/StatusText.vue';
 import { type SearchState, emptyReason, fromQuery, toQuery } from '../domain/search';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { places, results, resultsBack } from '../search-session';
+import CategoryFilter from './CategoryFilter.vue';
+import HitRow from './HitRow.vue';
+import OpeningFilter from './OpeningFilter.vue';
+import StateMessage from './StateMessage.vue';
+import StatusText from './StatusText.vue';
 
 defineEmits<{ changed: [] }>();
 
@@ -28,7 +29,7 @@ let typing: ReturnType<typeof setTimeout> | undefined;
 /** A new text asks for a place, wherever it is. */
 function ask(): void {
   clearTimeout(typing);
-  if (text.value.trim() !== state.value.q) change({ q: text.value, area: null });
+  if (text.value.trim() !== state.value.q) change({ q: text.value, area: null, near: null });
 }
 watch(text, () => {
   clearTimeout(typing);
@@ -42,7 +43,13 @@ onBeforeUnmount(() => {
   results.highlighted = null;
 });
 
-const reason = computed(() => (results.answer && !places.value.length ? emptyReason(results.answer) : null));
+const reason = computed(() => {
+  if (!results.answer || places.value.length) return null;
+  const why = emptyReason(results.answer);
+  // The catalog may have places whose hours it does not know.
+  return state.value.open === 'yes' && why !== 'not_covered' ? 'none_open' : why;
+});
+const filtered = computed(() => state.value.categories.length + state.value.features.length > 0);
 
 // The way to a place and back
 
@@ -76,8 +83,15 @@ onMounted(async () => {
 <template>
   <div ref="panel" class="results">
     <form class="question" role="search" @submit.prevent="ask">
-      <CoarTextInput v-model="text" :placeholder="t('search.placeholder')" clearable />
-      <CategoryFilter :selected="state.categories" :features="state.features" :include-closed="state.includeClosed" @change="change" />
+      <label class="visually-hidden" for="question">{{ t('home.ask') }}</label>
+      <CoarTextInput id="question" v-model="text" size="l" :placeholder="t('search.placeholder')" clearable>
+        <template #prefix><CoarIcon name="search" size="m" /></template>
+      </CoarTextInput>
+      <div class="filters">
+        <OpeningFilter :open="state.open" :at="state.at" @change="change" />
+        <CategoryFilter :selected="state.categories" :features="state.features" :include-closed="state.includeClosed" @change="change" />
+        <CoarButton v-if="state.near" size="s" variant="tertiary" icon-start="locate-fixed" icon-end="x" :aria-label="t('search.without', { name: t('search.near') })" @click="change({ near: null })">{{ t('search.near') }}</CoarButton>
+      </div>
       <CoarProgressBar v-if="results.loading" class="loading" indeterminate size="s" :label="t('coar.ui.button.loading')" />
     </form>
 
@@ -89,6 +103,7 @@ onMounted(async () => {
           <span v-if="state.area" class="muted">{{ t('search.area') }}</span>
           <CoarButton v-if="state.area && state.q" variant="ghost" size="xs" @click="change({ area: null })">{{ t('search.everywhere') }}</CoarButton>
         </div>
+        <p v-if="state.open === 'yes'" class="muted">{{ t('search.unknownHidden') }} <CoarButton variant="ghost" size="xs" @click="change({ open: 'maybe' })">{{ t('search.unknownShow') }}</CoarButton></p>
         <p v-if="results.answer.truncated" class="muted">{{ t('search.truncated', { count: places.length }) }}</p>
         <p v-if="results.answer.coverage === 'partly' || results.answer.coverage === 'none'" class="muted">{{ t(`search.${results.answer.coverage}`) }}</p>
       </template>
@@ -98,14 +113,15 @@ onMounted(async () => {
       <CoarButton variant="secondary" icon-start="refresh-cw" @click="$emit('changed')">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
     <StateMessage v-else-if="reason" :icon="reason === 'no_match' ? 'search' : 'circle-help'" :title="t(`empty.${reason}.title`)" :text="t(`empty.${reason}.text`)">
-      <CoarButton v-if="state.categories.length || state.features.length" variant="secondary" size="s" @click="change({ categories: [], features: [] })">{{ t('search.clear') }}</CoarButton>
+      <CoarButton v-if="reason === 'none_open'" size="s" @click="change({ open: 'maybe' })">{{ t('search.unknownShow') }}</CoarButton>
+      <CoarButton v-if="filtered" variant="secondary" size="s" @click="change({ categories: [], features: [] })">{{ t('search.clear') }}</CoarButton>
       <CoarButton v-if="state.area && state.q" variant="secondary" size="s" @click="change({ area: null })">{{ t('search.everywhere') }}</CoarButton>
     </StateMessage>
-    <ul v-else class="rows" :aria-label="t('search.list')">
+    <ul v-else class="hits" :aria-label="t('search.list')">
       <li v-for="place in places" :key="place.id" :class="{ opened: opened?.id === place.id }" @mouseenter="results.highlighted = place.id" @mouseleave="results.highlighted = null">
-        <PlaceRow :place="place" :data-entry="place.id" :to="{ name: 'place', params: { id: place.id }, query: route.query }" :highlighted="results.highlighted === place.id">
+        <HitRow :place="place" :data-entry="place.id" :to="{ name: 'place', params: { id: place.id }, query: route.query }" :highlighted="results.highlighted === place.id" :moment="!!state.at" :walk="!!state.near">
           <StatusText v-if="opened?.id === place.id" tone="success" class="mark">{{ t('search.lastOpened') }}</StatusText>
-        </PlaceRow>
+        </HitRow>
       </li>
     </ul>
   </div>
@@ -118,9 +134,15 @@ onMounted(async () => {
   top: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--coar-spacing-s);
-  padding: 12px 16px 8px;
+  gap: 12px;
+  padding: 16px 16px 12px;
   background: var(--coar-background-neutral-primary);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--coar-spacing-s);
 }
 
 /* On the edge, so that nothing moves when it comes and goes. */
@@ -136,11 +158,16 @@ onMounted(async () => {
   outline: none;
 }
 
-.rows {
-  padding: 0 8px 16px;
+.hits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  /* The last one stays above the button that turns to the map. */
+  padding: 0 8px 80px;
 }
 
 .opened {
+  border-radius: var(--coar-radius-l);
   background: var(--coar-background-accent-tertiary);
 }
 

@@ -1,21 +1,22 @@
 import { type Page, expect, test } from '@playwright/test';
 
-const town = '/?area=16.32,48.19,16.40,48.225';
-const scrolled = (page: Page) => page.locator('.side').evaluate((side) => side.scrollTop);
+const town = '/search?area=16.32,48.19,16.40,48.225';
+const scrolled = (page: Page, area: string) => page.locator(area).evaluate((element) => element.scrollTop);
 const row = (page: Page, name: RegExp) => page.getByRole('link', { name });
 
 test('the way back leads to the same place in the results', async ({ page }) => {
   await page.goto(town);
   await row(page, /Hallenbad Nordwind/).scrollIntoViewIfNeeded();
-  await page.locator('.side').evaluate((side) => (side.scrollTop = 300));
+  const before = await scrolled(page, '.side');
+  expect(before).toBeGreaterThan(0);
   await row(page, /Hallenbad Nordwind/).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hallenbad Nordwind');
-  expect(await scrolled(page)).toBe(0);
+  expect(await scrolled(page, '.page')).toBe(0);
 
-  await page.getByRole('link', { name: 'Suchergebnisse' }).click();
+  await page.getByRole('link', { name: 'Zurück zur Suche' }).click();
   await expect(row(page, /Hallenbad Nordwind/)).toBeFocused();
   await expect(row(page, /Hallenbad Nordwind/)).toContainText('Zuletzt geöffnet');
-  expect(await scrolled(page)).toBe(300);
+  expect(await scrolled(page, '.side')).toBe(before);
 });
 
 test('the results say when the opened place is no longer among them', async ({ page }) => {
@@ -26,7 +27,7 @@ test('the results say when the opened place is no longer among them', async ({ p
   await page.getByRole('dialog').getByRole('button', { name: 'Eintrag zurückziehen' }).click();
   await expect(page.getByText('Dieser Eintrag ist zurückgezogen')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Suchergebnisse' }).click();
+  await page.getByRole('link', { name: 'Zurück zur Suche' }).click();
   await expect(page.getByText('„Hallenbad Nordwind“ ist nicht mehr unter den Treffern.')).toBeInViewport();
   await expect(row(page, /Hallenbad Nordwind/)).toHaveCount(0);
 });

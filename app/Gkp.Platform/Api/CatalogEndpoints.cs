@@ -26,7 +26,7 @@ internal static class CatalogEndpoints
     private static void MapReading(RouteGroupBuilder api)
     {
         api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth, MapSettings map) =>
-            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map))
+            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map, auth.Agents.Address))
             .RequireAuthorization();
 
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();
@@ -34,6 +34,8 @@ internal static class CatalogEndpoints
         read.MapGet("/reference", (Reference reference, CatalogReader catalog, CancellationToken cancellationToken) =>
             catalog.Read(async s => new ReferenceAnswer(
                 reference.Groups, reference.Categories, reference.Features, await s.Sources(), Attributes.All, await s.Regions(supplements: false)), cancellationToken));
+
+        read.MapGet("/overview", (CatalogOverview overview, CancellationToken cancellationToken) => overview.Read(cancellationToken));
 
         read.MapGet("/places", (PlaceSearch search, string? q, string? category, string? feature, double? lat, double? lon, double? radius, string? bbox,
             int? limit, bool? includeClosed,

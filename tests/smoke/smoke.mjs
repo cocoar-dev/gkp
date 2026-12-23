@@ -153,7 +153,11 @@ try {
   assert.match(page.headers.get("content-type"), /^text\/html/);
   const script = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(script, "the page has no script");
-  assert.match((await get(script)).headers.get("content-type"), /javascript/);
+  const scripts = (await docker("exec", platform, "ls", "wwwroot/assets")).split("\n").filter(name => /\.m?js$/.test(name)).map(name => `/assets/${name}`);
+  assert.ok(scripts.includes(script), "the script of the page is not in the image");
+  assert.ok(scripts.some(name => name.endsWith(".mjs")), "the image misses the worker of the map");
+  // The browser refuses a script with any other type, and the map stays empty.
+  for (const name of scripts) assert.match((await get(name)).headers.get("content-type"), /javascript/, name);
   assert.match((await get("/some/page")).headers.get("content-type"), /^text\/html/);
   assert.doesNotMatch((await get("/api/v1/unknown", reader)).headers.get("content-type") ?? "", /html/);
   passed("serves the user interface, but not in place of the API");

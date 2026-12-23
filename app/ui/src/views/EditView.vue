@@ -60,7 +60,7 @@ function problem(attribute: Attribute): string | undefined {
 const categories = computed(() =>
   session.reference.categories.map((c) => ({
     value: c.key,
-    label: `${c.emoji} ${c[language.value]}`,
+    label: c[language.value],
     group: session.reference.groups.find((g) => g.key === c.group)?.[language.value],
   })),
 );
@@ -92,7 +92,7 @@ async function start(): Promise<void> {
     form.value = toForm(place.value);
     await nextTick();
     arrive(heading.value);
-    map.value?.reveal(base.value.position as Position);
+    map.value?.go(base.value.position as Position, 16.5);
   } catch (error) {
     loadError.value = error;
   }

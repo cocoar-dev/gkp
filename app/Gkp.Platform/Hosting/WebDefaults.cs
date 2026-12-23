@@ -13,11 +13,11 @@ internal static partial class WebDefaults
 
     public static void UseSecurityHeaders(this WebApplication app, MapSettings map)
     {
-        var tiles = TileSource(map.TileUrl);
+        var tiles = string.Join(' ', new[] { MapSource(map.TilesUrl), MapSource(map.GlyphsUrl) }.Distinct());
         var images = string.Join(' ', Attributes.ImageHosts.Select(host => $"https://{host}"));
-        // Leaflet and the components position elements with inline styles.
-        var policy = $"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {tiles} {images}; "
-            + $"font-src 'self' data:; connect-src 'self' {tiles}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
+        // The map and the components position elements with inline styles.
+        var policy = $"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {images}; "
+            + $"font-src 'self' data:; connect-src 'self' {tiles}; worker-src 'self'; object-src 'none'; base-uri 'self'; "
             + "form-action 'self'; frame-ancestors 'none'";
         app.Use((http, next) =>
         {
@@ -27,7 +27,7 @@ internal static partial class WebDefaults
                 var headers = http.Response.Headers;
                 headers.ContentSecurityPolicy = policy;
                 headers.XContentTypeOptions = "nosniff";
-                // Tile servers ask to see which site uses them.
+                // A server of maps may ask to see which site uses it.
                 headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
                 headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
                 headers["Cross-Origin-Opener-Policy"] = "same-origin";
@@ -63,15 +63,15 @@ internal static partial class WebDefaults
 
     private static bool IsService(PathString path) => Service.Any(prefix => path.StartsWithSegments(prefix));
 
-    /// <summary>The origin of the tiles for the policy. <c>{s}</c> stands for any subdomain.</summary>
-    internal static string TileSource(string tileUrl)
+    /// <summary>The origin of an address of the map for the policy.</summary>
+    internal static string MapSource(string url)
     {
-        var origin = TileOrigin().Match(tileUrl);
+        var origin = Origin().Match(url);
         return origin.Success
-            ? origin.Value.Replace("{s}", "*", StringComparison.Ordinal)
-            : throw new InvalidOperationException("Map:TileUrl must be an address such as https://tiles.example/{z}/{x}/{y}.png.");
+            ? origin.Value
+            : throw new InvalidOperationException("Map:TilesUrl and Map:GlyphsUrl must be addresses such as https://tiles.example/planet.");
     }
 
-    [GeneratedRegex(@"^https?://(\{s\}\.)?[A-Za-z0-9.-]+(:\d+)?(?=/)")]
-    private static partial Regex TileOrigin();
+    [GeneratedRegex(@"^https?://[A-Za-z0-9.-]+(:\d+)?(?=/)")]
+    private static partial Regex Origin();
 }

@@ -1,10 +1,13 @@
 import { computed, reactive, shallowRef } from 'vue';
 import { api } from './api/client';
-import type { SearchAnswer } from './api/contracts';
+import type { PlaceSummary, SearchAnswer } from './api/contracts';
+import type { MapPlace } from './components/PlaceMap.vue';
 import { type SearchState, toQuery } from './domain/search';
 import { wayBack } from './way-back';
 
 const LIMIT = 100;
+/** Metres around the user: about twenty minutes on foot. */
+const NEARBY = 1200;
 
 /** The current search. It outlives the pages, so that going back from a place shows the same results. */
 export const results = reactive({
@@ -18,6 +21,13 @@ const asked = shallowRef<string | null>(null);
 let running: AbortController | undefined;
 
 export const places = computed(() => results.answer?.items ?? []);
+
+/** A place as the chart shows it. */
+export const toMap = (place: PlaceSummary): MapPlace => ({
+  ...place,
+  open: place.opening?.status === 'open',
+  faded: !!place.positionDoubtful || place.operatingStatus === 'permanently_closed',
+});
 
 /** The place somebody opened from the results. */
 export const resultsBack = wayBack();
@@ -37,7 +47,9 @@ export async function search(state: SearchState, center: { lat: number; lon: num
         category: state.categories.join(','),
         feature: state.features.join(','),
         bbox: state.area?.join(','),
-        ...(state.area ? {} : center),
+        ...(state.near ? { ...state.near, radius: NEARBY } : state.area ? {} : center),
+        at: (state.open && state.at) || 'now',
+        opening: { '': '', yes: 'open', maybe: 'open,unknown' }[state.open],
         includeClosed: state.includeClosed,
         limit: LIMIT,
       },

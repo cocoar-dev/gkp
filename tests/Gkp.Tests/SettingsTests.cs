@@ -17,7 +17,7 @@ public sealed class SettingsTests : IDisposable
         using var settings = Settings.Load(Path.Combine(_folder, "missing"));
         Assert.Null(settings.GetConfig<ConnectionStrings>()!.Catalog);
         Assert.False(settings.GetConfig<AuthSettings>()!.HasProvider);
-        Assert.Equal(19, settings.GetConfig<MapSettings>()!.MaxZoom);
+        Assert.StartsWith("https://", settings.GetConfig<MapSettings>()!.TilesUrl);
         Assert.Equal(60, settings.GetConfig<HealthSettings>()!.MaxAgeDays);
     }
 

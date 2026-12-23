@@ -23,7 +23,7 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
   <component :is="to ? RouterLink : 'div'" :to="to" :target="target" class="place" :class="{ highlighted }">
     <CategorySymbol :category="place.category" :label="label" />
     <span class="text">
-      <span class="name">{{ place.name }}</span>
+      <span class="place-name">{{ place.name }}</span>
       <span v-if="about" class="about">{{ about }}</span>
       <span v-if="place.features.length" class="about">{{ place.features.map(featureText).join(' · ') }}</span>
       <span class="details">{{ details }}</span>
@@ -67,9 +67,8 @@ a.place:focus-visible {
   gap: 2px;
 }
 
-.name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
+.place-name {
+  font-size: 17px;
 }
 
 .about,

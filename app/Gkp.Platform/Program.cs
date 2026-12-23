@@ -44,6 +44,7 @@ builder.Services.AddLog()
     .AddSingleton<PlaceEditor>()
     .AddSingleton<ReviewReader>()
     .AddSingleton<ReviewDecisions>()
+    .AddSingleton<CatalogOverview>()
     .AddSingleton<QualityReport>();
 
 builder.Services.ConfigureHttpJsonOptions(json => ApiJson.Configure(json.SerializerOptions));

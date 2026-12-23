@@ -4,6 +4,7 @@ import type * as C from '../src/api/contracts';
 import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
 import { type MockPlace, ambiguous, batches, editorName, enter, imported, intake, places, record, reviews, sources } from './data';
+import { description, tile } from './town';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
 // search, matching and hours are only as good as a screen needs them. A restart of the dev server resets it.
@@ -96,10 +97,10 @@ function profile(place: MockPlace): C.PlaceProfile {
   };
 }
 
-function summary(place: MockPlace, from?: C.Position): C.PlaceSummary {
-  const { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, curated, conflicts, facts } = profile(place);
+function summary(place: MockPlace, from?: C.Position, at?: string): C.PlaceSummary {
+  const { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, curated, conflicts, facts, openingHours } = profile(place);
   const sources = [...new Set(Object.values(facts).map((fact) => fact.source.key))].sort();
-  return { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, sources, curated, conflicts, metres: from && metresBetween(from, position) };
+  return { id, name, category, features, position, positionDoubtful, timeZone, address, shortDescription, image, operatingStatus, sources, curated, conflicts, metres: from && metresBetween(from, position), opening: at ? openingAt({ operatingStatus, openingHours }, at) : undefined };
 }
 
 function answer(id: string): C.PlaceAnswer {
@@ -120,8 +121,11 @@ function search(query: URLSearchParams): C.SearchAnswer {
   const from = query.has('lat') ? { lat: Number(query.get('lat')), lon: Number(query.get('lon')) } : undefined;
   if (!words.length && !box && !from) throw new Problem(400, 'invalid', 'A search needs a text or an area.');
   const limit = Number(query.get('limit') ?? 50);
+  const radius = Number(query.get('radius') ?? Infinity);
+  const states = list('opening');
+  const at = moment(query.get('at') ?? (states.length ? 'now' : null));
   const items = active()
-    .map((p) => summary(p, from))
+    .map((p) => summary(p, from, at))
     .filter((p) => {
       const category = categories.find((c) => c.key === p.category)!;
       const group = groups.find((g) => g.key === category.group)!;
@@ -132,6 +136,8 @@ function search(query: URLSearchParams): C.SearchAnswer {
         words.every((w) => text.includes(w)) &&
         (!wanted.length || wanted.includes(category.key) || wanted.includes(group.key)) &&
         (!besides.length || known.some((f) => besides.includes(f.key))) &&
+        (!states.length || states.includes(p.opening!.status)) &&
+        (p.metres == null || p.metres <= radius) &&
         (!box || (lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3])) &&
         (query.get('includeClosed') === 'true' || p.operatingStatus !== 'permanently_closed')
       );
@@ -148,29 +154,75 @@ function search(query: URLSearchParams): C.SearchAnswer {
   return { revision, coverage, truncated: items.length > limit, items: items.slice(0, limit) };
 }
 
-function hours(id: string, from: string, until: string): C.HoursAnswer {
+type Openable = Pick<C.PlaceProfile, 'operatingStatus' | 'openingHours'>;
+
+function hoursOfDay({ operatingStatus, openingHours: schedule }: Openable, date: string): C.HoursDay {
+  if (operatingStatus === 'permanently_closed' || operatingStatus === 'temporarily_closed') {
+    return { date, status: operatingStatus === 'permanently_closed' ? 'closed' : 'unknown', reason: operatingStatus, intervals: [] };
+  }
+  const weekday = (['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'] as const)[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+  const exception = schedule?.exceptions?.findLast((e) => e.from <= date && date <= e.until);
+  const rule = exception ?? schedule?.weekly?.findLast((w) => w.days.includes(weekday));
+  return {
+    date,
+    status: !rule ? 'unknown' : rule.intervals.length ? 'open' : 'closed',
+    reason: exception ? 'exception' : rule ? 'weekly' : 'not_covered',
+    note: exception?.note,
+    intervals: (rule?.intervals ?? []).map((i) => ({ ...i, untilNextDay: i.until <= i.from, lastAdmissionNextDay: i.until <= i.from && !!i.lastAdmission && i.lastAdmission < i.from })),
+  };
+}
+
+const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna', dateStyle: 'short', timeStyle: 'short' });
+
+/** The moment a question is about, in the time of the sample town. */
+function moment(text: string | null): string | undefined {
+  if (!text) return undefined;
+  if (text === 'now') return local.format(new Date()).replace(' ', 'T');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(text)) throw new Problem(400, 'invalid', "'at' is 'now' or a time such as 2026-12-26T18:00.");
+  return text;
+}
+
+function openingAt(place: Openable, at: string): C.OpeningAt {
+  const date = at.slice(0, 10);
+  const days = Array.from({ length: 9 }, (_, i) => hoursOfDay(place, addDays(date, i - 1)));
+  const spans: { from: string; until: string }[] = [];
+  for (const { date: day, intervals } of days) {
+    for (const { from, until, untilNextDay } of intervals) {
+      const end = untilNextDay || until === '24:00' ? `${addDays(day, 1)}T${until === '24:00' ? '00:00' : until}` : `${day}T${until}`;
+      const last = spans.at(-1);
+      if (last && last.until >= `${day}T${from}`) last.until = end;
+      else spans.push({ from: `${day}T${from}`, until: end });
+    }
+  }
+  const now = spans.find((s) => s.from <= at && at < s.until);
+  if (now) return { at, status: 'open', changesAt: now.until };
+  if (days[1]!.status === 'unknown') return { at, status: 'unknown' };
+  const next = spans.find((s) => s.from > at);
+  const unsure = days.slice(1).find((day) => day.status === 'unknown');
+  // The day before the next opening could be open too.
+  return { at, status: 'closed', changesAt: next && !(unsure && unsure.date < next.from.slice(0, 10)) ? next.from : undefined };
+}
+
+function hours(id: string, from: string, until: string, at: string | undefined): C.HoursAnswer {
   const { place } = answer(id);
   if (!place) throw new Problem(404, 'not_found', 'No place has this identifier.');
-  const schedule = place.openingHours;
   const days: C.HoursDay[] = [];
-  for (let date = from; date <= until; date = addDays(date, 1)) {
-    if (place.operatingStatus === 'permanently_closed' || place.operatingStatus === 'temporarily_closed') {
-      days.push({ date, status: place.operatingStatus === 'permanently_closed' ? 'closed' : 'unknown', reason: place.operatingStatus, intervals: [] });
-      continue;
-    }
-    const weekday = (['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'] as const)[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
-    const exception = schedule?.exceptions?.findLast((e) => e.from <= date && date <= e.until);
-    const rule = exception ?? schedule?.weekly?.findLast((w) => w.days.includes(weekday));
-    days.push({
-      date,
-      status: !rule ? 'unknown' : rule.intervals.length ? 'open' : 'closed',
-      reason: exception ? 'exception' : rule ? 'weekly' : 'not_covered',
-      note: exception?.note,
-      intervals: (rule?.intervals ?? []).map((i) => ({ ...i, untilNextDay: i.until <= i.from, lastAdmissionNextDay: i.until <= i.from && !!i.lastAdmission && i.lastAdmission < i.from })),
-    });
-  }
+  for (let date = from; date <= until; date = addDays(date, 1)) days.push(hoursOfDay(place, date));
   const fact = place.facts.opening_hours;
-  return { id, revision, known: !!schedule, state: fact?.state ?? 'known', timeZone: place.timeZone, holidaysKnown: false, source: fact?.source, days };
+  return { id, revision, known: !!place.openingHours, state: fact?.state ?? 'known', timeZone: place.timeZone, holidaysKnown: false, source: fact?.source, days, opening: at ? openingAt(place, at) : undefined };
+}
+
+function overview(): C.OverviewAnswer {
+  const all = active().map(profile).filter((p) => p.operatingStatus !== 'permanently_closed');
+  const keys = [...new Set(all.map((p) => p.category))];
+  return {
+    revision,
+    places: all.length,
+    categories: keys.map((key) => {
+      const those = all.filter((p) => p.category === key);
+      return { key, count: those.length, image: those.find((p) => p.image)?.image };
+    }),
+  };
 }
 
 function similar(question: C.SimilarQuestion): C.SimilarPlace[] {
@@ -318,17 +370,7 @@ function publish(id: number, force: boolean): C.BatchInfo {
   return target;
 }
 
-/** A map without a tile server: fields and roads that show movement and zoom. */
-function tile(z: number, x: number, y: number): string {
-  const hue = (x * 7 + y * 13) % 3;
-  const fill = ['#eceee8', '#e8ece6', '#eef0ea'][hue];
-  const road = (d: string, width: number) => `<path d="${d}" stroke="#fff" stroke-width="${width}" fill="none"/>`;
-  const green = (x + y) % 5 === 0 ? '<rect x="40" y="150" width="90" height="66" rx="10" fill="#d3e2cd"/>' : '';
-  const water = y % 4 === 1 ? '<path d="M0 190C60 170 180 210 256 190V214C180 234 60 194 0 214Z" fill="#c5dae3"/>' : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="${fill}"/>${green}${water}${road('M0 96H256', z > 12 ? 9 : 5)}${road('M150 0V256', z > 12 ? 7 : 4)}${road('M0 20L256 236', 3)}</svg>`;
-}
-
-type Handler = (args: { params: string[]; query: URLSearchParams; body: never }) => unknown;
+type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string }) => unknown;
 
 const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.MergePlace) => void): Handler =>
   ({ params, body }) => {
@@ -337,13 +379,20 @@ const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.Me
   };
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
-  ['GET', /^\/me$/, (): C.MeAnswer => ({ name: editorName, permissions: ['read', 'edit', 'publish'], signIn: 'development', map: { tileUrl: '/mock-tiles/{z}/{x}/{y}.svg', attribution: 'Sample map', maxZoom: 19 } })],
+  ['GET', /^\/me$/, ({ origin }): C.MeAnswer => ({
+    name: editorName,
+    permissions: ['read', 'edit', 'publish'],
+    signIn: 'development',
+    map: { tilesUrl: `${origin}/mock-map.json`, glyphsUrl: `${origin}/mock-map/letters/{fontstack}/{range}.pbf` },
+    agentAddress: 'https://places.example/mcp',
+  })],
+  ['GET', /^\/overview$/, overview],
   ['GET', /^\/reference$/, (): C.ReferenceAnswer => ({ groups, categories, features, sources: [{ key: 'editorial', name: 'Editorial' }, ...sources], attributes: [...ATTRIBUTES], coverage: regions })],
   ['GET', /^\/places$/, ({ query }) => search(query)],
   ['POST', /^\/places$/, ({ body }) => create((body as C.CreatePlace).entries)],
   ['POST', /^\/places\/similar$/, ({ body }) => similar(body)],
   ['GET', /^\/places\/([^/]+)$/, ({ params }) => answer(params[0]!)],
-  ['GET', /^\/places\/([^/]+)\/hours$/, ({ params, query }) => hours(params[0]!, query.get('from')!, query.get('until')!)],
+  ['GET', /^\/places\/([^/]+)\/hours$/, ({ params, query }) => hours(params[0]!, query.get('from')!, query.get('until')!, moment(query.get('at')))],
   ['GET', /^\/places\/([^/]+)\/history$/, ({ params }) => find(params[0]!).history],
   ['GET', /^\/places\/([^/]+)\/sources$/, ({ params }): C.PlaceSources => {
     const place = find(params[0]!);
@@ -376,10 +425,15 @@ async function readBody(request: IncomingMessage): Promise<never> {
 }
 
 async function respond(request: IncomingMessage, response: ServerResponse, next: () => void): Promise<void> {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  const [, z, x, y] = /^\/mock-tiles\/(\d+)\/(-?\d+)\/(-?\d+)\.svg$/.exec(url.pathname) ?? [];
+  const origin = `http://${request.headers.host}`;
+  const url = new URL(request.url ?? '/', origin);
+  if (url.pathname === '/mock-map.json') {
+    response.setHeader('Content-Type', 'application/json').end(JSON.stringify(description(origin)));
+    return;
+  }
+  const [, z, x, y] = /^\/mock-map\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(url.pathname) ?? [];
   if (z && x && y) {
-    response.setHeader('Content-Type', 'image/svg+xml').end(tile(Number(z), Number(x), Number(y)));
+    response.setHeader('Content-Type', 'application/x-protobuf').end(tile(Number(z), Number(x), Number(y)));
     return;
   }
   if (!url.pathname.startsWith('/api/v1/')) return next();
@@ -394,7 +448,7 @@ async function respond(request: IncomingMessage, response: ServerResponse, next:
     for (const [method, pattern, handler] of routes) {
       const match = pattern.exec(path);
       if (!match || method !== request.method) continue;
-      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request) });
+      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request), origin });
       const unknown = method === 'GET' && (result as C.PlaceAnswer | null)?.resolution === 'unknown_id';
       return send(result === null ? 204 : unknown ? 404 : 200, result);
     }

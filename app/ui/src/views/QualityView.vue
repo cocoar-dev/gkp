@@ -39,9 +39,9 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
     <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
     <template v-else-if="data">
       <!-- Every other number on this page is a part of this one. -->
-      <CoarCard variant="accent" borderless class="lead">
+      <CoarCard borderless class="lead">
         <span>{{ t('quality.places') }}</span>
-        <strong class="coar-title num">{{ number(data.places) }}</strong>
+        <strong class="coar-title">{{ number(data.places) }}</strong>
       </CoarCard>
       <dl class="totals">
         <div v-for="total in totals" :key="total.text">
@@ -54,7 +54,7 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
       </dl>
 
       <section class="group">
-        <h2>{{ t('quality.coverage') }}</h2>
+        <h2 class="section">{{ t('quality.coverage') }}</h2>
         <p v-if="!data.coverage.length" class="muted">{{ t('quality.noCoverage') }}</p>
         <div v-else class="scroll">
           <CoarTable separated class="coverage">
@@ -75,7 +75,7 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
                 <td>{{ row.release }}</td>
                 <td class="count num">{{ number(row.records) }}</td>
                 <td>{{ day(row.retrievedAt) }}</td>
-                <td class="count"><CoarButton size="xs" variant="tertiary" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
+                <td class="count"><CoarButton size="xs" variant="ghost" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
               </tr>
             </tbody>
           </CoarTable>
@@ -84,17 +84,17 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
 
       <div class="columns">
         <section class="group">
-          <h2>{{ t('quality.attributes') }}</h2>
+          <h2 class="section">{{ t('quality.attributes') }}</h2>
           <p class="muted">{{ t('quality.attributesText') }}</p>
           <ShareBars :total="data.places" :items="data.attributes.map((a) => ({ name: named('attribute', a.key), count: a.count }))" />
         </section>
         <div class="groups">
           <section class="group">
-            <h2>{{ t('quality.operating') }}</h2>
+            <h2 class="section">{{ t('quality.operating') }}</h2>
             <ShareBars :total="data.places" :items="data.operatingStatus.map((s) => ({ name: named('operating', s.key), count: s.count }))" />
           </section>
           <section class="group">
-            <h2>{{ t('quality.categories') }}</h2>
+            <h2 class="section">{{ t('quality.categories') }}</h2>
             <ShareBars :total="data.places" :items="data.categories.map((c) => ({ name: categoryName(c.key), count: c.count }))" />
           </section>
         </div>

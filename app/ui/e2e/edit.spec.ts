@@ -19,7 +19,7 @@ test('a contradiction is settled by the own value or by the source', async ({ pa
 });
 
 test('a short description is shown in the list and the details, and can be replaced', async ({ page }) => {
-  await page.goto('/?q=lindenplatz');
+  await page.goto('/search?q=lindenplatz');
   const row = page.getByRole('link', { name: /Museum am Lindenplatz/ });
   await expect(row).toContainText('Kunstmuseum in Musterstadt');
   await expect(row).not.toContainText('art museum');
@@ -42,7 +42,7 @@ test('a feature is entered with its theme, and the filter finds the place by it'
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.locator('header').filter({ hasText: 'Stadtbibliothek Süd' })).toContainText('Themenbar: Krimis');
 
-  await page.goto('/?area=16.32,48.19,16.40,48.225');
+  await page.goto('/search?area=16.32,48.19,16.40,48.225');
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('group', { name: 'Merkmale' }).getByText('Themenbar').click();
   await expect(page).toHaveURL(/feature=themed/);
@@ -84,7 +84,7 @@ test('a new place gets its position from the map and warns about a similar one',
   await field(page, 'Name').fill('Eissalon Polar');
   await page.getByRole('combobox', { name: 'Kategorie' }).click();
   await page.getByRole('option', { name: /Café/ }).click();
-  await page.getByRole('region', { name: 'Karte' }).click({ position: { x: 300, y: 300 } });
+  await page.getByRole('region', { name: 'Karte', exact: true }).click({ position: { x: 300, y: 300 } });
   await expect(field(page, 'Breite')).not.toHaveValue('');
   // Next to the place that exists.
   await field(page, 'Breite').fill('48,2091');
@@ -172,7 +172,7 @@ test('a duplicate is merged and its identifier leads to the other place', async 
   await page.getByRole('menuitem', { name: 'Mit anderem Ort zusammenführen' }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(0);
   const dialog = page.getByRole('dialog');
-  await dialog.getByPlaceholder('Name oder Kategorie').fill('Bar Nachtfalter');
+  await dialog.getByPlaceholder('Name, Art oder Straße').fill('Bar Nachtfalter');
   await dialog.getByRole('radio', { name: /Bar Nachtfalter/ }).check();
   await dialog.getByRole('button', { name: 'Zusammenführen' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bar Nachtfalter');

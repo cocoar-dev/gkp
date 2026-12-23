@@ -131,7 +131,7 @@ async function next(decided: number): Promise<void> {
             <RouterLink :to="{ name: 'reviews', params: { id: review.id } }" class="case" :data-entry="review.id">
               <CategorySymbol :category="String(claims(review).category)" />
               <span>
-                <strong>{{ claims(review).name }}</strong><br />
+                <span class="place-name">{{ claims(review).name }}</span><br />
                 <span class="kind">{{ t(`reviews.kind.${review.kind}`) }} · {{ review.record.sourceName }}</span>
               </span>
               <CoarIcon name="chevron-right" size="s" />
