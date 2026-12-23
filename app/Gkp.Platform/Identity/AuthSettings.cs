@@ -25,11 +25,15 @@ public sealed record AuthSettings
     /// <summary>The page of the provider on which people, their groups and their permissions are managed. The administration links to it.</summary>
     public string? PeopleAddress { get; init; }
     public AgentSettings Agents { get; init; } = new();
+    public DirectorySettings Directory { get; init; } = new();
 
     public bool HasProvider => !string.IsNullOrWhiteSpace(Authority);
 
     /// <summary>Whether people can sign in with a browser.</summary>
     public bool HasSignIn => HasProvider && !string.IsNullOrWhiteSpace(ClientId);
+
+    /// <summary>Whether the service can ask the provider who has access.</summary>
+    public bool HasDirectory => HasProvider && !string.IsNullOrWhiteSpace(Directory.App);
 
     /// <summary>Refuses to start rather than to run without protection.</summary>
     public void Validate(IHostEnvironment environment)
@@ -59,6 +63,11 @@ public sealed record AuthSettings
             throw new InvalidOperationException("Auth:PeopleAddress must be an address that starts with https://.");
         }
 
+        if (HasDirectory && (string.IsNullOrWhiteSpace(Directory.ClientId) || string.IsNullOrWhiteSpace(Directory.ClientSecret)))
+        {
+            throw new InvalidOperationException("Auth:Directory:App needs Auth:Directory:ClientId and Auth:Directory:ClientSecret.");
+        }
+
         if (Agents.Address is not null && !Agents.HasValidAddress)
         {
             throw new InvalidOperationException(
@@ -83,6 +92,17 @@ public sealed record AgentSettings
         Uri.TryCreate(Address, UriKind.Absolute, out var address)
         && (address.Scheme == Uri.UriSchemeHttps || (address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
         && Address.EndsWith(AgentEndpoint.Path, StringComparison.Ordinal);
+}
+
+/// <summary>How the service asks Modgud who has access. Other providers have nothing like it.</summary>
+public sealed record DirectorySettings
+{
+    /// <summary>The identifier of this service among the applications of the provider.</summary>
+    public string? App { get; init; }
+
+    /// <summary>A service account that may read the scope of the application, and read and revoke its authorizations.</summary>
+    public string? ClientId { get; init; }
+    public string? ClientSecret { get; init; }
 }
 
 /// <summary>The values of the permission claim that stand for the permissions of this service.</summary>

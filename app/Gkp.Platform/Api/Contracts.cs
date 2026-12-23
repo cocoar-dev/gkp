@@ -496,6 +496,22 @@ public sealed record CallerUse(
 /// <param name="Day">In UTC.</param>
 public sealed record CallerDay(DateOnly Day, long Requests);
 
+/// <summary>Who has access, as the identity provider says it. Who used it already is in <see cref="CallerInfo"/>.</summary>
+/// <param name="Groups">Those that belong to this service.</param>
+/// <param name="Members">Who is in one of these groups, also through another group.</param>
+/// <param name="Connections">What people connected with this service, such as an assistant. The newest first.</param>
+public sealed record DirectoryAnswer(IReadOnlyList<DirectoryGroup> Groups, IReadOnlyList<DirectoryMember> Members, IReadOnlyList<Connection> Connections);
+
+/// <param name="HasPermissions">Whether its members may do anything because of it.</param>
+public sealed record DirectoryGroup(string Name, bool HasPermissions);
+
+/// <param name="Id">The same as in <see cref="CallerInfo"/>.</param>
+public sealed record DirectoryMember(string Id, string Name, CallerKind Kind);
+
+/// <param name="Caller">Who made it. The same as in <see cref="CallerInfo"/>.</param>
+/// <param name="Client">Null when the provider does not know its name.</param>
+public sealed record Connection(string Id, string Caller, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Client, DateTimeOffset CreatedAt);
+
 /// <param name="Next">For <c>before</c>, to go on. Null at the end.</param>
 public sealed record ActivityAnswer(
     IReadOnlyList<ActivityItem> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Next);
@@ -572,8 +588,9 @@ public sealed record SourceInfo(string Key, string Name, string? License, string
 /// <param name="SignIn"><c>development</c> without an identity provider, otherwise <c>oidc</c>.</param>
 /// <param name="AgentAddress">Where agents reach their endpoint. Missing when it is not configured.</param>
 /// <param name="PeopleAddress">Where people and their permissions are managed. Only for <c>admin</c>, and missing when it is not configured.</param>
+/// <param name="HasDirectory">Whether <c>/admin/directory</c> says who has access. Only for <c>admin</c>.</param>
 public sealed record MeAnswer(
-    string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress, string? PeopleAddress);
+    string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress, string? PeopleAddress, bool HasDirectory);
 
 /// <summary>The section <c>Map</c> of the configuration: where the browser gets the street map from.</summary>
 /// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>

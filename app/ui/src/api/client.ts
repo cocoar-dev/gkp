@@ -102,6 +102,8 @@ export const api = {
   reject: (id: number, note: string | null) => post<C.BatchInfo>(`/batches/${id}/reject`, { note }),
   state: () => get<C.StateAnswer>('/admin/state'),
   callers: () => get<C.CallerInfo[]>('/admin/callers'),
+  directory: () => get<C.DirectoryAnswer>('/admin/directory'),
+  disconnect: (id: string) => request<null>('DELETE', `/api/v1/admin/connections/${encodeURIComponent(id)}`),
   activity: (question: { limit?: number; before?: string; actor?: string; kind?: string }) => get<C.ActivityAnswer>('/admin/activity', question),
   signOut: () => request<null>('POST', '/auth/sign-out'),
 };

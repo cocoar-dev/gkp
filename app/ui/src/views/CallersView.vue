@@ -3,6 +3,7 @@ import { CoarAvatar, CoarButton, CoarIcon, CoarLink, CoarSpinner, CoarTable } fr
 import { computed, onMounted } from 'vue';
 import { api } from '../api/client';
 import type { CallerInfo, CallerUse, Permission } from '../api/contracts';
+import AccessSections from '../components/AccessSections.vue';
 import DayBars from '../components/DayBars.vue';
 import StateMessage from '../components/StateMessage.vue';
 import { initials } from '../domain/names';
@@ -47,8 +48,8 @@ const requests = (caller: CallerInfo) => caller.uses.reduce((sum, use) => sum + 
     <CoarSpinner v-else-if="!data && loading" :label="t('coar.ui.button.loading')" />
     <StateMessage v-else-if="!kinds.length" icon="users" :title="t('admin.callers.none')" :text="t('admin.callers.noneText')" />
     <template v-else>
-      <section v-for="{ kind, callers } in kinds" :key="kind" class="group">
-        <h2 class="section">{{ t(`admin.callers.kind.${kind}`) }}</h2>
+      <section v-for="{ kind, callers } in kinds" :key="kind" class="group" :aria-labelledby="`callers-${kind}`">
+        <h2 :id="`callers-${kind}`" class="section">{{ t(`admin.callers.kind.${kind}`) }}</h2>
         <div class="scroll">
           <CoarTable separated class="callers" :class="{ narrow }">
             <thead>
@@ -91,6 +92,7 @@ const requests = (caller: CallerInfo) => caller.uses.reduce((sum, use) => sum + 
         </div>
       </section>
     </template>
+    <AccessSections v-if="data && session.me?.hasDirectory" :callers="data" />
   </div>
 </template>
 

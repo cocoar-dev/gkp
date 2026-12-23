@@ -1,4 +1,4 @@
-import type { BatchInfo, CallerInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
+import type { BatchInfo, CallerInfo, DirectoryAnswer, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
 
 // Invented places for developing without a platform. None of them exists.
 
@@ -303,6 +303,19 @@ export const batches: BatchInfo[] = [
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const used = (requests: number[]) => requests.map((count, i) => ({ day: daysAgo(requests.length - 1 - i).slice(0, 10), requests: count })).filter((day) => day.requests);
+
+/** Who has access, as an identity provider would say it. One of the people was never here. */
+export const directory: DirectoryAnswer = {
+  groups: [{ name: 'Ortskatalog Pflege', hasPermissions: true }, { name: 'Ortskatalog Tester', hasPermissions: true }, { name: 'Verteiler', hasPermissions: false }],
+  members: [
+    { id: 'd4', name: 'Alex Muster', kind: 'person' }, { id: 'c3', name: 'Kim Beispiel', kind: 'person' }, { id: 'b2', name: 'Sam Probe', kind: 'person' },
+    { id: 'timetable-service', name: 'timetable-service', kind: 'service' },
+  ],
+  connections: [
+    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c11', caller: 'a1', client: 'code-assistant', createdAt: daysAgo(9) },
+    { id: '0b6f1c0e-5d0a-4d0e-9a57-2f2f0f6f4c12', caller: 'c3', client: null, createdAt: daysAgo(4) },
+  ],
+};
 
 export const callers: CallerInfo[] = [
   {

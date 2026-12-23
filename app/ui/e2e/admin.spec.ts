@@ -64,12 +64,34 @@ test('without anybody the page says when somebody is shown', async ({ page }) =>
 
 test('the people and services are shown with what they may do', async ({ page }) => {
   await page.goto('/admin/callers');
-  const kim = page.getByRole('row', { name: /Kim Beispiel/ });
+  const kim = page.getByRole('region', { name: 'Menschen' }).getByRole('row', { name: /Kim Beispiel/ });
   await expect(kim.getByRole('cell', { name: 'Ja' })).toHaveCount(2);
   await expect(kim.getByRole('cell', { name: 'Nein' })).toHaveCount(3);
   await expect(kim.getByRole('img', { name: 'An 3 von 30 Tagen benutzt' })).toBeVisible();
   await expect(page.getByRole('row', { name: /timetable-service/ })).toContainText('9.640');
   await expect(page.getByRole('link', { name: 'Benutzer und Gruppen verwalten' })).toHaveAttribute('href', 'https://id.example/people');
+});
+
+test('the administration shows who has access and ends a connection', async ({ page }) => {
+  await page.goto('/admin/callers');
+  await expect(page.getByRole('region', { name: 'Zugang, aber noch nie hier' }).getByRole('listitem')).toContainText(['Alex Muster']);
+  await expect(page.getByRole('region', { name: 'Gruppen' }).getByRole('listitem')).toHaveText(['Ortskatalog Pflege', 'Ortskatalog Tester', 'Verteiler (gibt keine Rechte)']);
+
+  const connections = page.getByRole('region', { name: 'Verbundene Assistenten' });
+  await expect(connections.getByRole('row', { name: /code-assistant/ })).toBeVisible();
+  await connections.getByRole('button', { name: 'Ohne Namen von Kim Beispiel trennen' }).click();
+  const sure = page.getByRole('dialog', { name: 'Verbindung trennen?' });
+  await expect(sure).toContainText('„Ohne Namen“ von Kim Beispiel');
+  await sure.getByRole('button', { name: 'Trennen' }).click();
+  await expect(page.getByText('Verbindung getrennt')).toBeVisible();
+  await expect(connections.getByRole('row', { name: /Kim Beispiel/ })).toHaveCount(0);
+});
+
+test('without an answer of the provider the page still shows who was here', async ({ page }) => {
+  await page.route('**/api/v1/admin/directory', (route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }));
+  await page.goto('/admin/callers');
+  await expect(page.getByRole('row', { name: /Kim Beispiel/ })).toBeVisible();
+  await expect(page.getByText('Die Anmeldung sagt gerade nicht, wer Zugang hat')).toBeVisible();
 });
 
 test('everybody sees only what they may', async ({ page, baseURL }) => {
@@ -94,6 +116,6 @@ test.describe('on a phone', () => {
     await expect(pages(page).filter({ hasText: 'Datenqualität' })).toBeInViewport({ ratio: 0.9 });
     await expect(pages(page).first()).not.toBeInViewport();
     await page.goto('/admin/callers');
-    await expect(page.getByRole('row', { name: /Kim Beispiel/ })).toContainText('Suchen, Melden');
+    await expect(page.getByRole('region', { name: 'Menschen' }).getByRole('row', { name: /Kim Beispiel/ })).toContainText('Suchen, Melden');
   });
 });

@@ -133,7 +133,7 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public static string Token(
         string[] permissions, string issuer = Issuer, string audience = Audience, TimeSpan? lifetime = null, SigningCredentials? credentials = null,
-        string access = "{}", string user = "u1", string? name = "Test Editor", string? client = null)
+        string access = "{}", string user = "u1", string? name = "Test Editor", string? client = null, string? connection = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(5));
         var claims = new Dictionary<string, object>
@@ -150,6 +150,11 @@ public class PlatformHost(string connection, string environment = "Production") 
         if (client is not null)
         {
             claims["azp"] = client;
+        }
+
+        if (connection is not null)
+        {
+            claims["oi_au_id"] = connection;
         }
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -262,7 +267,7 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
 /// <summary>Base of the tests of one database. Checks after each of them that no way of writing left other facts behind.</summary>
 public abstract class PlatformTests(Platform platform) : IClassFixture<Platform>, IAsyncLifetime
 {
-    protected static readonly JsonSerializerOptions Json = Options();
+    internal static readonly JsonSerializerOptions Json = Options();
 
     protected static readonly double[] Vienna = [16.1, 48.1, 16.6, 48.4];
 

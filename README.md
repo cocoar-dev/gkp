@@ -74,25 +74,29 @@ The identity provider grants them, in the claim that `Auth__PermissionClaim` nam
 | `suggest` | `gkp:suggest` | `Auth__Permissions__Suggest` | To report what is wrong at a place |
 | `edit` | `gkp:edit` | `Auth__Permissions__Edit` | To change places and to decide about reports and reviews. Includes `suggest`. |
 | `publish` | `gkp:publish` | `Auth__Permissions__Publish` | To check and publish imports |
-| `admin` | `gkp:admin` | `Auth__Permissions__Admin` | To see how the service is, who uses it and what was done. It changes nothing, and no other permission includes it. |
+| `admin` | `gkp:admin` | `Auth__Permissions__Admin` | To see how the service is, who uses it and what was done. It changes no place, and no other permission includes it. |
 
 A change at the provider holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens to `Auth__ClientId`: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends, after 8 hours at most.
 
 ## Administration
 
-With the permission `admin`, three endpoints say what somebody who looks after the service needs to know:
+With the permission `admin`, these endpoints say what somebody who looks after the service needs to know:
 
 | Endpoint | Answer |
 |---|---|
 | `GET /api/v1/admin/state` | Versions, size, the last backup, the age of the imported data, the load, and as `concerns` what needs attention |
 | `GET /api/v1/admin/callers` | Who used the service in the last 30 days, and in which way: `web`, `agent` or `api` |
 | `GET /api/v1/admin/activity` | What was done, the newest first. `actor` and `kind` filter it, and `before` takes the `next` of an answer to go on. What a report says is only shown with `edit` as well. |
+| `GET /api/v1/admin/directory` | Who has access, in which groups, and which assistants people connected. Only with Modgud. |
+| `DELETE /api/v1/admin/connections/{id}` | Ends the connection of an assistant. Its tokens stop to count at once. |
 
 The service counts the requests of each caller by day and deletes the numbers after 90 days. It keeps no IP address, no path and nothing of what somebody looked for.
 
 | Setting | Meaning |
 |---|---|
 | `Auth__PeopleAddress` | The page of the identity provider on which people, groups and permissions are managed. The user interface links to it. |
+| `Auth__Directory__App` | With [Modgud](https://github.com/cocoar-dev/modgud) as the provider: the identifier of the application there. Without it the administration only knows who used the service. |
+| `Auth__Directory__ClientId`, `Auth__Directory__ClientSecret` | A service account for its management API with the permissions `app-scope:read`, `oauth-authorization:read` and `oauth-authorization:revoke`. Its client has to be bound to the application. |
 | `Health__MaxAgeDays` | Beyond this age (60) the data of a region should be imported again. |
 | `Health__MaxBackupAgeHours` | Beyond this age (26) the last good backup is too old. |
 
