@@ -20,7 +20,7 @@ public sealed class PlaceReader
         p.operating_status, p.curated, p.conflicts, p.facts #> '{short_description,value}', p.facts #> '{features,value}',
         p.position_doubt is not null, p.facts #> '{image,value}',
         (select array_agg(distinct coalesce(r.source_key, '{{EditorialKey}}'))
-         from jsonb_each(p.facts) f left join catalog.record r on r.id = (f.value #>> '{origin,record}')::bigint)
+         from (select distinct (f.value #>> '{origin,record}')::bigint as record from jsonb_each(p.facts) f) o left join catalog.record r on r.id = o.record)
         """;
 
     /// <summary>The number of columns that <see cref="Summary"/> takes.</summary>

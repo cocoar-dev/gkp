@@ -92,6 +92,27 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
         Assert.Empty(await Names("q=albertina&category=food"));
     }
 
+    /// <summary>With a well-known answer nothing that is only similar belongs to it, and without one it does.</summary>
+    [Fact]
+    public async Task Names_that_are_only_similar_come_when_no_place_has_the_words()
+    {
+        Assert.Equal(["Praterstern"], (await Names("q=praterstern")).Take(1));
+        Assert.Contains("Stephansdom", await Names("q=stefansdom"));
+        Assert.Contains("Stephansdom", await Names("q=stephansdm"));
+        Assert.Equal("Schloss Schönbrunn", (await Names("q=" + Uri.EscapeDataString("schloss s")))[0]);
+    }
+
+    /// <summary>The nearest and the best known places are read from indexes of their own, each with the conditions of the question.</summary>
+    [Fact]
+    public async Task Keeps_to_the_area_with_every_index()
+    {
+        Assert.Equal(["Albertina"], await Names("q=museum&lat=48.2046&lon=16.3681&radius=800"));
+        Assert.Equal(["Albertina"], await Names("q=museum&bbox=16.36,48.20,16.375,48.21"));
+        Assert.Equal(["Albertina", "Belvedere"], (await Names("q=museum&bbox=16.0,48.0,16.8,48.4")).Order());
+        Assert.Equal(["Belvedere"], await Names("q=b&bbox=16.375,48.19,16.385,48.20"));
+        Assert.Empty(await Names("lat=48.2046&lon=16.3681&radius=5"));
+    }
+
     [Fact]
     public async Task Shows_an_area()
     {
