@@ -28,7 +28,7 @@ export function useFeedback() {
 
   return {
     describe,
-    done: (message: string) => void toast.success(message),
+    done: (message: string, action?: { label: string; callback: () => void }) => void toast.success(message, { action }),
     fail(error: unknown) {
       const signedOut = error instanceof ApiError && error.status === 401;
       toast.error(describe(error), {

@@ -4,7 +4,7 @@ import { ref } from 'vue';
 import { useText } from '../i18n';
 
 /** Asks before a change of the state of something, and why. Closes with the note, which may be empty. */
-defineProps<{ text: string; action: string; danger?: boolean; close: (note?: string) => void }>();
+defineProps<{ text: string; action: string; label?: string; danger?: boolean; close: (note?: string) => void }>();
 const { t } = useText();
 const note = ref('');
 </script>
@@ -12,7 +12,7 @@ const note = ref('');
 <template>
   <div class="stack">
     <p>{{ text }}</p>
-    <CoarFormField :label="t('change.note')">
+    <CoarFormField :label="label ?? t('change.note')">
       <CoarTextInput v-model="note" :rows="2" />
     </CoarFormField>
     <CoarDialogFooter>

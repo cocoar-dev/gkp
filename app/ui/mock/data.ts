@@ -1,4 +1,4 @@
-import type { BatchInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, RecordInfo, ReviewInfo, Schedule } from '../src/api/contracts';
+import type { BatchInfo, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
 
 // Invented places for developing without a platform. None of them exists.
 
@@ -148,6 +148,13 @@ export const places: MockPlace[] = rows.map(([name, category, lat, lon, street, 
 
 export const editorName = 'Alex Example';
 
+/** Who the server takes the browser for, by its cookie `mock-user`. */
+export const users: Record<string, { name: string; permissions: Permission[] }> = {
+  editor: { name: editorName, permissions: ['read', 'suggest', 'edit', 'publish'] },
+  reporter: { name: 'Kim Beispiel', permissions: ['read', 'suggest'] },
+  reader: { name: 'Robin Muster', permissions: ['read'] },
+};
+
 export function enter(target: MockPlace, attribute: string, value: JsonValue, revision: number, source: Partial<EntryInfo['source']> = {}, seen?: JsonValue[]): void {
   const entry: EntryInfo = {
     id: crypto.randomUUID(),
@@ -249,6 +256,20 @@ export const reviews: MockReview[] = [
     proposed: { name: 'Ramen Kohaku', category: 'restaurant', position: { lat: 48.2141, lon: 16.3507 }, address: { street: 'Kleegasse 8', locality: 'Musterstadt' }, website: 'https://ramen-kohaku.example/' },
     placeId: uuid(17),
     candidateIds: [],
+  },
+];
+
+export type MockReport = Omit<ReportInfo, 'place' | 'placeChanged'> & { placeId: string; placeRevision: number };
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+export const reports: MockReport[] = [
+  { id: 4, placeId: uuid(9), placeRevision: 1, topic: 'opening_hours', text: 'Am Dienstag stand ein Schild am Eingang: über die Feiertage erst ab 8 Uhr.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(2), status: 'open', decisions: [] },
+  { id: 3, placeId: uuid(7), placeRevision: 1, topic: 'other', text: 'Der Aufgang ist gerade gesperrt.', reportedBy: 'Sam Probe', reportedAt: hoursAgo(20), status: 'open', decisions: [] },
+  { id: 2, placeId: uuid(17), placeRevision: 1, topic: 'closed', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(30), status: 'open', decisions: [] },
+  {
+    id: 1, placeId: uuid(11), placeRevision: 1, topic: 'position', text: 'Der Punkt liegt auf dem Parkplatz.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(120),
+    status: 'declined', decisions: [{ status: 'declined', note: 'Der Eingang ist wirklich dort, hinter dem Parkplatz.', at: hoursAgo(96), by: editorName }],
   },
 ];
 

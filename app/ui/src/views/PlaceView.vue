@@ -3,7 +3,7 @@ import { CoarButton, CoarMenu, CoarMenuItem, CoarNotice, CoarPopover, CoarSpinne
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '../api/client';
-import type { EditPlace, EntryInput, FactAlternative, HoursAnswer, PlaceAnswer, PlaceProfile, PlaceSummary } from '../api/contracts';
+import type { EditPlace, EntryInput, FactAlternative, HoursAnswer, PlaceAnswer, PlaceProfile, PlaceSummary, ReportInfo } from '../api/contracts';
 import ConflictCard from '../components/ConflictCard.vue';
 import HoursWeek from '../components/HoursWeek.vue';
 import MergeDialog from '../components/MergeDialog.vue';
@@ -16,6 +16,8 @@ import PlaceMap from '../components/PlaceMap.vue';
 import PlacePicture from '../components/PlacePicture.vue';
 import PlaceRow from '../components/PlaceRow.vue';
 import PlaceSources from '../components/PlaceSources.vue';
+import ReportBox from '../components/ReportBox.vue';
+import ReportCard from '../components/ReportCard.vue';
 import StateMessage from '../components/StateMessage.vue';
 import StatusText from '../components/StatusText.vue';
 import { useCategoryName } from '../components/category-name';
@@ -26,6 +28,8 @@ import { walkMinutes } from '../domain/walk';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
+import { refreshOpenReports } from '../open-reports';
+import { useReportActions } from '../report-actions';
 import { forgetResults, toMap } from '../search-session';
 import { may } from '../session';
 import { arrive } from '../way-back';
@@ -69,6 +73,27 @@ watch(() => place.value?.id, async (id) => {
   const answer = await api.search({ ...place.value!.position, radius: NEXT_DOOR, at: 'now', limit: 30 }).catch(() => null);
   if (place.value?.id === id && answer) around.value = answer.items.filter((p) => p.id !== id);
 }, { immediate: true });
+
+// What people reported
+
+const reports = shallowRef<ReportInfo[]>([]);
+/** An editor sees what is open, everybody else what became of the own reports. */
+async function loadReports(): Promise<void> {
+  const id = place.value?.id;
+  if (!id || !may('suggest')) return;
+  // Without them the page still has all of the place.
+  const answer = await api.reports({ place: id, status: may('edit') ? 'open' : undefined, limit: may('edit') ? 50 : 3 }).catch(() => null);
+  if (place.value?.id === id && answer) reports.value = answer.items;
+}
+watch(() => place.value?.id, () => {
+  reports.value = [];
+  void loadReports();
+}, { immediate: true });
+const { busy: deciding, close: closeReported, settle, decline } = useReportActions(() => Promise.all([reload(), loadReports()]));
+function reported(): void {
+  void loadReports();
+  if (may('edit')) void refreshOpenReports();
+}
 
 /** The app for maps that the device most likely has. */
 const directions = computed(() => {
@@ -210,6 +235,9 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
         <CoarNotice v-if="answer?.resolution === 'redirected'" variant="info">{{ t('resolution.redirected') }}</CoarNotice>
         <CoarNotice v-if="answer?.resolution === 'withdrawn'" variant="warning">{{ t('resolution.withdrawn') }}</CoarNotice>
         <CoarNotice v-if="place.positionDoubtful" variant="warning">{{ t('place.doubtfulText') }}</CoarNotice>
+        <template v-if="may('edit')">
+          <ReportCard v-for="report in reports" :key="report.id" class="reported" :report="report" actions :busy="deciding" @close="closeReported(report)" @settle="settle(report)" @decline="decline(report)" />
+        </template>
         <ConflictCard
           v-for="attribute in place.conflicts"
           :key="attribute"
@@ -230,6 +258,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
               <div class="sheets tab">
                 <HoursWeek v-if="place.operatingStatus !== 'permanently_closed'" class="sheet" :place="place" @read="hours = $event" />
                 <PlaceFacts class="sheet" :place="place" :editable="editable" :busy="busy" @fix="fix" />
+                <ReportBox class="sheet" :place-id="place.id" @sent="reported" />
               </div>
             </template>
           </CoarTab>
@@ -245,6 +274,10 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
         <div v-else class="sheets">
           <HoursWeek v-if="place.operatingStatus !== 'permanently_closed'" class="sheet" :place="place" @read="hours = $event" />
           <PlaceFacts class="sheet" :place="place" :editable="false" :busy="busy" />
+          <div v-if="may('suggest')" class="sheet reporting">
+            <ReportBox :place-id="place.id" @sent="reported" />
+            <ReportCard v-for="report in reports" :key="report.id" class="own" :report="report" />
+          </div>
         </div>
 
         <aside>
@@ -352,6 +385,21 @@ header.pictured:not(:has(figure)) {
   padding: 24px 28px;
   border-radius: var(--coar-radius-xl);
   background: var(--coar-background-neutral-primary);
+}
+
+.reported {
+  border-radius: var(--coar-radius-xl);
+  background: var(--coar-background-neutral-primary);
+}
+
+.reporting {
+  display: grid;
+  gap: 16px;
+}
+
+.own {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--coar-border-neutral-tertiary);
 }
 
 .tab {

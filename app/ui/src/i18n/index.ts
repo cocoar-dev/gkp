@@ -1,6 +1,7 @@
 import { createCoarLocalization, useLocalization } from '@cocoar/vue-localization';
 import { computed } from 'vue';
 import type { Weekday } from '../api/contracts';
+import { since } from '../domain/days';
 import { de } from './de';
 import { en } from './en';
 
@@ -37,12 +38,15 @@ export function useText() {
   const weekdayFormat = format({ weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const weekdayName = format({ weekday: 'short', timeZone: 'UTC' });
   const momentFormat = format({ dateStyle: 'medium', timeStyle: 'short' });
+  const dateFormat = format({ dateStyle: 'medium' });
+  const relativeFormat = computed(() => new Intl.RelativeTimeFormat(language.value, { numeric: 'auto' }));
   const numberFormat = computed(() => new Intl.NumberFormat(language.value));
   const percentFormat = computed(() => new Intl.NumberFormat(language.value, { style: 'percent' }));
   const plural = computed(() => new Intl.PluralRules(language.value));
 
   const t = (key: TextKey, params?: Record<string, string | number>): string => service.t(key, params);
   const number = (value: number) => numberFormat.value.format(value);
+  const date = (time: string) => dateFormat.value.format(new Date(time));
 
   return {
     language,
@@ -58,6 +62,12 @@ export function useText() {
     // 5 January 2026 was a Monday.
     weekday: (day: Weekday) => weekdayName.value.format(Date.UTC(2026, 0, 5 + ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].indexOf(day))),
     monthDay: (day: string) => new Intl.DateTimeFormat(language.value, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`2024-${day}T00:00:00Z`)),
+    /** The day of a moment, where the reader is. */
+    date,
+    ago(time: string): string {
+      const past = since(time);
+      return past ? relativeFormat.value.format(-past.count, past.unit) : date(time);
+    },
     moment: (time: string) => momentFormat.value.format(new Date(time)),
     async setLanguage(next: Language) {
       localStorage.setItem(STORED, next);

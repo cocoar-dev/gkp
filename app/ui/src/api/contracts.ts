@@ -246,6 +246,8 @@ export interface EditPlace {
   entries?: EntryInput[];
   retract?: string[];
   note?: Optional<string>;
+  /** The report that this change settles. */
+  report?: number;
 }
 
 export interface ChangePlaceState {
@@ -402,6 +404,56 @@ export interface DecideReview {
   note?: Optional<string>;
 }
 
+// Reports
+
+export type ReportTopic = 'closed' | 'opening_hours' | 'position' | 'other';
+
+export type ReportStatus = 'open' | 'done' | 'declined';
+
+/** What somebody noticed about a place. It changes nothing until an editor decides. */
+export interface ReportInfo {
+  id: number;
+  /** The one that counts today, also when the reported one was merged into it. */
+  place: PlaceSummary;
+  topic: ReportTopic;
+  text?: Optional<string>;
+  reportedBy: string;
+  reportedAt: string;
+  /** The place changed after the report. */
+  placeChanged: boolean;
+  status: ReportStatus;
+  /** The oldest first. */
+  decisions: ReportDecision[];
+}
+
+export interface ReportDecision {
+  status: ReportStatus;
+  /** The answer to whoever reported it. */
+  note?: Optional<string>;
+  at: string;
+  /** Only for editors, as the revision of the change that settled it. */
+  by?: Optional<string>;
+  revision?: Optional<number>;
+}
+
+export interface ReportList {
+  /** All open ones that the user may see, whatever the question asked for. */
+  open: number;
+  items: ReportInfo[];
+}
+
+export interface CreateReport {
+  topic: ReportTopic;
+  /** `other` needs one. */
+  text?: Optional<string>;
+}
+
+/** An open report is done or declined, and a decided one opens again. */
+export interface DecideReport {
+  status: ReportStatus;
+  note?: Optional<string>;
+}
+
 // Overview
 
 export interface QualityAnswer {
@@ -488,7 +540,7 @@ export interface SourceInfo {
   attribution?: Optional<string>;
 }
 
-export type Permission = 'read' | 'edit' | 'publish';
+export type Permission = 'read' | 'suggest' | 'edit' | 'publish';
 
 export interface MeAnswer {
   name: string;

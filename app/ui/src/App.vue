@@ -7,7 +7,7 @@ import SettingsPanel from './components/SettingsPanel.vue';
 import StateMessage from './components/StateMessage.vue';
 import { useFeedback } from './feedback';
 import { type TextKey, useText } from './i18n';
-import { openReviews, refreshOpenReviews } from './open-reviews';
+import { openReports, refreshOpenReports } from './open-reports';
 import { loadSession, may, session, signIn } from './session';
 
 const route = useRoute();
@@ -18,14 +18,17 @@ const pages = computed(() =>
   (
     [
       { name: 'home', text: 'nav.home', icon: 'compass', shown: may('read') },
-      { name: 'reviews', text: 'nav.reviews', icon: 'list-checks', shown: may('edit'), count: openReviews.value },
+      { name: 'reports', text: 'nav.care', icon: 'list-checks', shown: may('edit'), count: openReports.value },
+      { name: 'reports', text: 'nav.reports', icon: 'flag', shown: may('suggest') && !may('edit') },
       { name: 'imports', text: 'nav.imports', icon: 'database', shown: may('publish') },
       { name: 'quality', text: 'nav.quality', icon: 'shield', shown: may('edit') },
       { name: 'connect', text: 'nav.connect', icon: 'plug', shown: may('read') },
     ] satisfies { name: string; text: TextKey; icon: string; shown: boolean; count?: number }[]
   ).filter((page) => page.shown),
 );
-const current = computed(() => (route.name === 'place' || route.name === 'discover' ? 'home' : route.name));
+/** The page of the navigation that another one belongs to. */
+const parts: Record<string, string> = { place: 'home', discover: 'home', reviews: 'reports' };
+const current = computed(() => parts[String(route.name)] ?? route.name);
 const initials = computed(() => (session.me?.name ?? '').split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join(''));
 const allowed = computed(() => may(route.meta.needs ?? 'read'));
 
@@ -33,7 +36,7 @@ watchEffect(() => {
   const page = pages.value.find((p) => p.name === current.value);
   document.title = page ? `${t(page.text)} · ${t('app.name')}` : t('app.name');
 });
-watch(() => session.state, (state) => state === 'ready' && may('edit') && refreshOpenReviews());
+watch(() => session.state, (state) => state === 'ready' && may('edit') && refreshOpenReports());
 </script>
 
 <template>

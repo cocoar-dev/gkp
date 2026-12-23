@@ -3,7 +3,7 @@ import reference from '../../../database/reference/categories.json' with { type:
 import type * as C from '../src/api/contracts';
 import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
-import { type MockPlace, ambiguous, batches, editorName, enter, imported, intake, places, record, reviews, sources } from './data';
+import { type MockPlace, type MockReport, ambiguous, batches, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
 import { description, tile } from './town';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
@@ -338,6 +338,40 @@ function decide(id: number, { decision, placeId }: C.DecideReview): null {
   return null;
 }
 
+const isEditor = (user: string) => users[user]!.permissions.includes('edit');
+
+function reportInfo({ placeId, placeRevision, ...report }: MockReport, user: string): C.ReportInfo {
+  const reported = find(placeId);
+  const place = reported.mergedInto ? find(reported.mergedInto) : reported;
+  const decisions = report.decisions.map((d) => (isEditor(user) ? d : { ...d, by: undefined, revision: undefined }));
+  return { ...report, place: summary(place), placeChanged: place.revision > placeRevision, decisions };
+}
+
+function reportList(query: URLSearchParams, user: string): C.ReportList {
+  const mine = reports.filter((r) => isEditor(user) || r.reportedBy === users[user]!.name);
+  const states = query.get('status')?.split(',');
+  const family = query.has('place') ? [query.get('place'), ...mergedInto(find(query.get('place')!)).map((p) => p.id)] : null;
+  const items = mine.filter((r) => (!states || states.includes(r.status)) && (!family || family.includes(r.placeId)));
+  return { open: mine.filter((r) => r.status === 'open').length, items: items.slice(0, Number(query.get('limit') ?? 50)).map((r) => reportInfo(r, user)) };
+}
+
+function report(id: string, { topic, text }: C.CreateReport, user: string): C.ReportInfo {
+  if (topic === 'other' && !text) throw new Problem(400, 'invalid', "'other' needs a text.");
+  const place = find(id);
+  const added: MockReport = { id: Math.max(0, ...reports.map((r) => r.id)) + 1, placeId: id, placeRevision: place.revision, topic, text, reportedBy: users[user]!.name, reportedAt: new Date().toISOString(), status: 'open', decisions: [] };
+  reports.unshift(added);
+  return reportInfo(added, user);
+}
+
+function decideReport(id: number, { status, note }: C.DecideReport, by: string, settledBy?: number): MockReport {
+  const found = reports.find((r) => r.id === id);
+  if (!found) throw new Problem(404, 'not_found', `There is no report ${id}.`);
+  if ((found.status === 'open') === (status === 'open')) throw new Problem(409, 'conflict', `The report is ${found.status} already.`);
+  found.status = status;
+  found.decisions.push({ status, note, at: new Date().toISOString(), by, revision: settledBy });
+  return found;
+}
+
 const batch = (id: number): C.BatchInfo => {
   const found = batches.find((b) => b.id === id);
   if (!found) throw new Problem(404, 'not_found', 'There is no such batch.');
@@ -370,18 +404,21 @@ function publish(id: number, force: boolean): C.BatchInfo {
   return target;
 }
 
-type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string }) => unknown;
+type Handler = (args: { params: string[]; query: URLSearchParams; body: never; origin: string; user: string }) => unknown;
 
 const edit = (action: string, apply: (place: MockPlace, body: C.EditPlace & C.MergePlace) => void): Handler =>
   ({ params, body }) => {
     const request = body as C.EditPlace & C.MergePlace;
-    return change(params[0]!, request.expectedRevision, action, request.note, (place) => apply(place, request));
+    const settles = request.report;
+    if (settles && reports.find((r) => r.id === settles)?.status !== 'open') throw new Problem(409, 'conflict', 'The report is not open any more.');
+    const result = change(params[0]!, request.expectedRevision, action, request.note, (place) => apply(place, request));
+    if (settles) decideReport(settles, { status: 'done' }, editorName, revision);
+    return result;
   };
 
 const routes: [method: string, path: RegExp, handler: Handler][] = [
-  ['GET', /^\/me$/, ({ origin }): C.MeAnswer => ({
-    name: editorName,
-    permissions: ['read', 'edit', 'publish'],
+  ['GET', /^\/me$/, ({ origin, user }): C.MeAnswer => ({
+    ...users[user]!,
     signIn: 'development',
     map: { tilesUrl: `${origin}/mock-map.json`, glyphsUrl: `${origin}/mock-map/letters/{fontstack}/{range}.pbf` },
     agentAddress: 'https://places.example/mcp',
@@ -410,6 +447,9 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/quality$/, quality],
   ['GET', /^\/reviews$/, ({ query }) => reviewList(query.get('kind'))],
   ['POST', /^\/reviews\/(\d+)\/decide$/, ({ params, body }) => decide(Number(params[0]), body)],
+  ['GET', /^\/reports$/, ({ query, user }) => reportList(query, user)],
+  ['POST', /^\/places\/([^/]+)\/reports$/, ({ params, body, user }) => report(params[0]!, body, user)],
+  ['POST', /^\/reports\/(\d+)\/decide$/, ({ params, body, user }) => reportInfo(decideReport(Number(params[0]), body, users[user]!.name), user)],
   ['GET', /^\/intake$/, () => intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],
   ['GET', /^\/batches$/, () => batches],
@@ -445,10 +485,11 @@ async function respond(request: IncomingMessage, response: ServerResponse, next:
   try {
     if (request.method !== 'GET' && request.headers['x-gkp-request'] !== '1') throw new Problem(403, 'forbidden', 'The header X-GKP-Request is missing.');
     const path = url.pathname.slice('/api/v1'.length);
+    const user = /mock-user=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'editor';
     for (const [method, pattern, handler] of routes) {
       const match = pattern.exec(path);
       if (!match || method !== request.method) continue;
-      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request), origin });
+      const result = await handler({ params: match.slice(1), query: url.searchParams, body: await readBody(request), origin, user });
       const unknown = method === 'GET' && (result as C.PlaceAnswer | null)?.resolution === 'unknown_id';
       return send(result === null ? 204 : unknown ? 404 : 200, result);
     }
