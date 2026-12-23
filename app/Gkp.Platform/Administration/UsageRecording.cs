@@ -94,12 +94,16 @@ internal sealed class UsageRecording(
     {
         try
         {
+            // The token of an agent holds only a part of what the person may. It counts as long as there is no other.
             await connection.Execute("""
-                with caller as (
+                with own as (select max(last_at) as last_at from access.use where identifier = $1 and way <> 'agent'),
+                caller as (
                   insert into access.caller as c (identifier, name, permissions, interactive, first_at, last_at) values ($1, $2::text, $3, $4 <> 'api', $5, $6)
                   on conflict (identifier) do update set
                     name = case when excluded.last_at >= c.last_at then coalesce(excluded.name, c.name) else coalesce(c.name, excluded.name) end,
-                    permissions = case when excluded.last_at >= c.last_at then excluded.permissions else c.permissions end,
+                    permissions = case when excluded.last_at >= (
+                      select case when $4 = 'agent' then case when own.last_at is null then c.last_at else 'infinity' end else coalesce(own.last_at, '-infinity') end from own)
+                      then excluded.permissions else c.permissions end,
                     interactive = c.interactive or excluded.interactive,
                     first_at = least(c.first_at, excluded.first_at),
                     last_at = greatest(c.last_at, excluded.last_at)),

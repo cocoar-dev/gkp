@@ -475,7 +475,7 @@ public enum CallerKind
 /// <summary>Somebody who uses the service. The numbers are of the last 30 days and a minute old at most.</summary>
 /// <param name="Id">The identifier of the sign-in.</param>
 /// <param name="Name">Null when no token had one.</param>
-/// <param name="Permissions">At the last use.</param>
+/// <param name="Permissions">At the last use. What only an agent may do counts as long as nothing else is known.</param>
 /// <param name="Uses">The last one first.</param>
 /// <param name="Days">In their order, without those on which nothing was asked.</param>
 public sealed record CallerInfo(
