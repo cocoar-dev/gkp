@@ -25,7 +25,12 @@ internal static class IdentitySetup
     private const string ChangeHeader = "X-GKP-Request";
 
     private static readonly string[] Algorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
-    private static readonly TimeSpan Session = TimeSpan.FromHours(8);
+
+    /// <summary>How long a session holds after its last use when the provider is asked in between.</summary>
+    private static readonly TimeSpan Lasting = TimeSpan.FromDays(30);
+
+    /// <summary>How long a session holds whose permissions nobody can ask for again. Whoever leaves the browser open signs in again on the next day.</summary>
+    private static readonly TimeSpan Unasked = TimeSpan.FromHours(8);
 
     public static void AddIdentity(this WebApplicationBuilder builder, AuthSettings settings)
     {
@@ -35,7 +40,7 @@ internal static class IdentitySetup
         // The log would name the provider.
         builder.Services.AddHttpClient(SignInProbe.Client).RemoveAllLoggers();
         builder.Services.AddHttpClient(AccessDirectory.Client).RemoveAllLoggers();
-        // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
+        // For the way to the provider and back. A session needs no key of the service, see SessionStore.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
         var authorization = builder.Services.AddAuthorizationBuilder();
@@ -81,7 +86,7 @@ internal static class IdentitySetup
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
-            builder.Services.AddSingleton<Sessions>();
+            builder.Services.AddSingleton<ProviderClient>().AddSingleton<SessionStore>().AddSingleton<Sessions>();
             builder.Services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<Sessions>((o, sessions) => o.SessionStore = sessions);
         }
     }
@@ -137,6 +142,8 @@ internal static class IdentitySetup
 
             return Results.NoContent();
         }).AllowAnonymous().ExcludeFromDescription();
+
+        app.MapSignInPage(settings);
     }
 
     /// <summary>Only a path of this site, so that a link to the sign-in cannot lead somewhere else.</summary>
@@ -176,9 +183,21 @@ internal static class IdentitySetup
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.Path = "/";
-        // Whoever leaves the browser open signs in again on the next day.
-        options.ExpireTimeSpan = Session;
-        options.SlidingExpiration = false;
+        options.TicketDataFormat = new SessionCookie();
+        options.ExpireTimeSpan = Unasked;
+        options.SlidingExpiration = true;
+        options.Events.OnCheckSlidingExpiration = context =>
+        {
+            context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
+            return Task.CompletedTask;
+        };
+        options.Events.OnSigningIn = context =>
+        {
+            var lasts = context.Properties.GetTokenValue(ProviderClient.RefreshToken) is { Length: > 0 };
+            (context.Properties.IsPersistent, context.Properties.AllowRefresh) = (lasts, lasts);
+            context.Properties.ExpiresUtc = context.Properties.IssuedUtc + (lasts ? Lasting : Unasked);
+            return Task.CompletedTask;
+        };
         // The API answers with a status, the user interface decides when to sign in.
         options.Events.OnRedirectToLogin = context => Status(context, StatusCodes.Status401Unauthorized);
         options.Events.OnRedirectToAccessDenied = context => Status(context, StatusCodes.Status403Forbidden);
@@ -200,7 +219,8 @@ internal static class IdentitySetup
         options.ResponseType = "code";
         options.ResponseMode = "query";
         options.UsePkce = true;
-        options.SaveTokens = false;
+        // For the session, which takes the two it needs.
+        options.SaveTokens = true;
         options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
         options.NonceCookie.SameSite = SameSiteMode.Lax;
@@ -219,15 +239,6 @@ internal static class IdentitySetup
 
         options.Events = new()
         {
-            OnTokenValidated = context =>
-            {
-                if (context.TokenEndpointResponse?.RefreshToken is { Length: > 0 } token)
-                {
-                    context.Properties!.Items[Sessions.RefreshToken] = token;
-                }
-
-                return Task.CompletedTask;
-            },
             OnTicketReceived = context =>
             {
                 context.Principal = Used(context.Principal!, settings, permissions);
@@ -253,5 +264,5 @@ internal static class IdentitySetup
             Provider, "name", null));
     }
 
-    private static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
+    internal static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
 }

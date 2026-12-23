@@ -1,28 +1,21 @@
-using System.Buffers.Text;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Gkp.Platform.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Gkp.Platform.Identity;
 
 /// <summary>
-/// The sessions of the user interface. They live in this process and end with it, and a browser only holds the key of its own.
-/// While somebody works, the provider is asked every minute what that person may do. It ends the session of an account that is locked.
+/// The sessions of the user interface. The ones in use are in memory, and all of them in the <see cref="SessionStore"/>. While somebody
+/// works, the provider is asked every minute what that person may do. It ends the session of an account that is locked.
 /// </summary>
-internal sealed class Sessions(
-    IOptionsMonitor<OpenIdConnectOptions> provider, AuthSettings settings, Permissions permissions, TimeProvider clock, ILogger<Sessions> log)
-    : ITicketStore, IDisposable
+internal sealed class Sessions(SessionStore store, ProviderClient provider, TimeProvider clock, ILogger<Sessions> log) : ITicketStore, IDisposable
 {
-    /// <summary>The item of a new session with the token that asks the provider again. Without one the permissions stay as they are.</summary>
-    public const string RefreshToken = "refresh_token";
+    /// <summary>An item that every ticket of a session has, and none of a sign-in.</summary>
+    private const string Known = "known";
 
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
@@ -32,35 +25,45 @@ internal sealed class Sessions(
     /// <summary>How long the provider may take. Its answer holds the only refresh token that still counts, so it is worth the wait.</summary>
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
-    private readonly MemoryCache _sessions = new(new MemoryCacheOptions());
+    /// <summary>How long a session stays in memory that nobody uses.</summary>
+    private static readonly TimeSpan Unused = TimeSpan.FromHours(1);
+
+    private readonly MemoryCache _used = new(new MemoryCacheOptions());
 
     public async Task<string> StoreAsync(AuthenticationTicket ticket)
     {
-        var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        await RenewAsync(key, ticket);
+        var key = SessionCookie.NewKey();
+        await Open(key, ticket);
         return key;
     }
 
-    public Task RenewAsync(string key, AuthenticationTicket ticket)
+    /// <summary>ASP.NET Core calls this to prolong a session, and also when somebody signs in who has one.</summary>
+    public async Task RenewAsync(string key, AuthenticationTicket ticket)
     {
-        _sessions.Set(key, new Session(ticket, clock.GetUtcNow()), ticket.Properties.ExpiresUtc!.Value);
-        return Task.CompletedTask;
+        if (!ticket.Properties.Items.ContainsKey(Known))
+        {
+            await Open(key, ticket);
+        }
+        else if (await Find(key) is { } session)
+        {
+            await Change(key, session, now => Ticket(now.Principal, now.Properties, ticket.Properties.IssuedUtc, ticket.Properties.ExpiresUtc));
+        }
     }
 
     /// <returns>Null when the session ended.</returns>
     public async Task<AuthenticationTicket?> RetrieveAsync(string key)
     {
-        if (!_sessions.TryGetValue(key, out Session? session))
+        if (await Find(key) is not { } session)
         {
             return null;
         }
 
         Task check;
-        lock (session!)
+        lock (session)
         {
             // Requests at the same time wait for one answer: a refresh token counts only once.
             var now = clock.GetUtcNow();
-            if (session.RefreshToken is not null && now - session.CheckedAt >= Interval)
+            if (session.Ticket?.Properties.GetTokenValue(ProviderClient.RefreshToken) is not null && now - session.CheckedAt >= Interval)
             {
                 (session.CheckedAt, session.Check) = (now, Wait(Check(key, session)));
             }
@@ -72,96 +75,196 @@ internal sealed class Sessions(
         return session.Ticket;
     }
 
-    public Task RemoveAsync(string key)
-    {
-        _sessions.Remove(key);
-        return Task.CompletedTask;
-    }
-
-    public void Dispose() => _sessions.Dispose();
-
-    private async Task Wait(Task check)
+    /// <summary>The page itself opens without the database. Everything else says that it is away, because that is no sign-out.</summary>
+    public async Task<AuthenticationTicket?> RetrieveAsync(string key, HttpContext http, CancellationToken cancellationToken)
     {
         try
         {
-            await check.WaitAsync(Patience);
+            return await RetrieveAsync(key);
+        }
+        catch (Exception exception) when (exception is NpgsqlException or ProblemException
+            && HttpMethods.IsGet(http.Request.Method) && http.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            return null;
+        }
+    }
+
+    public async Task RemoveAsync(string key)
+    {
+        var session = await Find(key);
+        await store.Delete(key);
+        _used.Remove(key);
+        if (session is { Ticket: { } ticket })
+        {
+            session.Ticket = null;
+            await Wait(provider.Revoke(ticket.Properties.GetTokenValue(ProviderClient.RefreshToken)));
+        }
+    }
+
+    public void Dispose() => _used.Dispose();
+
+    private async Task Open(string key, AuthenticationTicket ticket)
+    {
+        var opened = Ticket(ticket.Principal, ticket.Properties, ticket.Properties.IssuedUtc, ticket.Properties.ExpiresUtc);
+        await store.Open(key, opened);
+        lock (_used)
+        {
+            Keep(key, Task.FromResult<Session?>(new(opened, clock.GetUtcNow())));
+        }
+    }
+
+    private async Task<Session?> Find(string key)
+    {
+        Task<Session?> found;
+        lock (_used)
+        {
+            // Requests at the same time have to share one session, see the refresh token above.
+            if (_used.TryGetValue(key, out Task<Session?>? known) && known is { IsFaulted: false })
+            {
+                found = known;
+            }
+            else
+            {
+                Keep(key, found = Read(key));
+            }
+        }
+
+        var session = await found;
+        if (session is null)
+        {
+            _used.Remove(key);
+        }
+
+        return session;
+    }
+
+    private void Keep(string key, Task<Session?> session) => _used.Set(key, session, new MemoryCacheEntryOptions { SlidingExpiration = Unused });
+
+    // Nobody asked the provider for a while, so the first request does.
+    private async Task<Session?> Read(string key) => await store.Read(key) is { } ticket ? new(ticket, DateTimeOffset.MinValue) : null;
+
+    /// <summary>Changes a session here and in the database, one change after the other: only the last refresh token counts.</summary>
+    private async Task Change(string key, Session session, Func<AuthenticationTicket, AuthenticationTicket> change)
+    {
+        await session.Turn.WaitAsync();
+        try
+        {
+            if (session.Ticket is not { } ticket)
+            {
+                return;
+            }
+
+            session.Ticket = change(ticket);
+            if (!await store.Write(key, session.Ticket))
+            {
+                (ticket, session.Ticket) = (session.Ticket, null);
+                await provider.Revoke(ticket.Properties.GetTokenValue(ProviderClient.RefreshToken));
+            }
+        }
+        catch (Exception exception) when (exception is NpgsqlException or ProblemException)
+        {
+            log.LogWarning("A session is not written ({Kind}). It goes on, but would not outlast a restart of the service.", exception.GetType().Name);
+        }
+        finally
+        {
+            session.Turn.Release();
+        }
+    }
+
+    private async Task Wait(Task work)
+    {
+        try
+        {
+            await work.WaitAsync(Patience);
         }
         catch (TimeoutException)
         {
-            log.LogWarning("The provider takes long to say what somebody may do. The last permissions hold until then.");
+            log.LogWarning("The provider takes long to answer. A session goes on with its last permissions until then.");
         }
     }
 
     private async Task Check(string key, Session session)
     {
-        var options = provider.Get(IdentitySetup.Provider);
         using var end = new CancellationTokenSource(Limit);
         try
         {
-            var addresses = await options.ConfigurationManager!.GetConfigurationAsync(end.Token);
-            using var answer = await options.Backchannel.PostAsync(addresses.TokenEndpoint, new FormUrlEncodedContent(new Dictionary<string, string>
+            if (session.Ticket is not { } before)
             {
-                ["grant_type"] = "refresh_token",
-                ["refresh_token"] = session.RefreshToken!,
-                ["client_id"] = settings.ClientId!,
-                ["client_secret"] = settings.ClientSecret ?? "",
-            }), end.Token);
-            if (answer.StatusCode == HttpStatusCode.BadRequest && Text(await Json(answer, end.Token), "error") == "invalid_grant")
-            {
-                End(key, session);
                 return;
             }
 
-            var tokens = await Json(answer.EnsureSuccessStatusCode(), end.Token);
+            var answer = await provider.Refresh(before.Properties.GetTokenValue(ProviderClient.RefreshToken)!, end.Token);
+            if (answer.Error == "invalid_grant")
+            {
+                await End(key, session);
+                return;
+            }
+
+            answer.EnsureSuccess();
             // Kept before anything else can fail, because the one before may not count any more.
-            session.RefreshToken = Text(tokens, "refresh_token") ?? session.RefreshToken;
-
-            using var question = new HttpRequestMessage(HttpMethod.Get, addresses.UserInfoEndpoint);
-            question.Headers.Authorization = new AuthenticationHeaderValue(IdentitySetup.Bearer, Text(tokens, "access_token"));
-            using var about = await options.Backchannel.SendAsync(question, end.Token);
-            var said = await Json(about.EnsureSuccessStatusCode(), end.Token);
-            var identity = new ClaimsIdentity();
-            foreach (var action in options.ClaimActions)
+            await Change(key, session, now => Ticket(now.Principal, WithTokens(now.Properties, answer), now.Properties.IssuedUtc, now.Properties.ExpiresUtc));
+            var user = await provider.Person(answer.Text(ProviderClient.AccessToken) ?? "", end.Token);
+            if (user.Identifier() != before.Principal.Identifier())
             {
-                action.Run(said, identity, IdentitySetup.Provider);
+                await End(key, session);
             }
-
-            var user = IdentitySetup.Used(new(identity), settings, permissions);
-            if (session.Ticket is not { } ticket || user.Identifier() != ticket.Principal.Identifier())
+            else if (!Says(user).SetEquals(Says(before.Principal)))
             {
-                End(key, session);
-                return;
+                await Change(key, session, now => Ticket(user, now.Properties, now.Properties.IssuedUtc, now.Properties.ExpiresUtc));
             }
-
-            session.Ticket = new(user, ticket.Properties, ticket.AuthenticationScheme);
         }
-        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+        catch (Exception exception) when (ProviderClient.IsMissing(exception))
         {
             log.LogWarning("The provider did not say again what somebody may do ({Kind}). The last permissions hold.", exception.GetType().Name);
         }
     }
 
-    private void End(string key, Session session)
+    private async Task End(string key, Session session)
     {
         session.Ticket = null;
-        _sessions.Remove(key);
+        try
+        {
+            await store.Delete(key);
+            _used.Remove(key);
+        }
+        catch (Exception exception) when (exception is NpgsqlException or ProblemException)
+        {
+            // It is over here, and after a restart the provider refuses it again.
+            log.LogWarning("An ended session is not deleted yet ({Kind}).", exception.GetType().Name);
+        }
     }
 
-    private static async Task<JsonElement> Json(HttpResponseMessage answer, CancellationToken cancellationToken) =>
-        await answer.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+    /// <summary>A session holds two tokens and its times. The sign-in leaves more behind.</summary>
+    private static AuthenticationTicket Ticket(ClaimsPrincipal user, AuthenticationProperties from, DateTimeOffset? issued, DateTimeOffset? expires)
+    {
+        var properties = new AuthenticationProperties { IssuedUtc = issued, ExpiresUtc = expires, IsPersistent = from.IsPersistent, AllowRefresh = from.AllowRefresh };
+        properties.StoreTokens(from.GetTokens().Where(t => t.Name is ProviderClient.AccessToken or ProviderClient.RefreshToken && t.Value.Length > 0));
+        properties.Items[Known] = "";
+        return new(user, properties, IdentitySetup.Cookie);
+    }
 
-    private static string? Text(JsonElement answer, string name) =>
-        answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static AuthenticationProperties WithTokens(AuthenticationProperties now, ProviderAnswer answer)
+    {
+        var result = new AuthenticationProperties { IsPersistent = now.IsPersistent, AllowRefresh = now.AllowRefresh };
+        result.StoreTokens(
+        [
+            new() { Name = ProviderClient.AccessToken, Value = answer.Text(ProviderClient.AccessToken) ?? "" },
+            new() { Name = ProviderClient.RefreshToken, Value = answer.Text(ProviderClient.RefreshToken) ?? now.GetTokenValue(ProviderClient.RefreshToken)! },
+        ]);
+        return result;
+    }
+
+    private static HashSet<(string, string)> Says(ClaimsPrincipal user) => [.. user.Claims.Select(claim => (claim.Type, claim.Value))];
 
     private sealed class Session(AuthenticationTicket ticket, DateTimeOffset checkedAt)
     {
-        /// <summary>Null when the provider ended it. Requests that already found the session still see that.</summary>
+        /// <summary>Null when the session ended. Requests that already found it still see that.</summary>
         public AuthenticationTicket? Ticket { get; set; } = ticket;
-
-        public string? RefreshToken { get; set; } = ticket.Properties.Items.TryGetValue(Sessions.RefreshToken, out var token) ? token : null;
 
         public DateTimeOffset CheckedAt { get; set; } = checkedAt;
 
         public Task Check { get; set; } = Task.CompletedTask;
+
+        public SemaphoreSlim Turn { get; } = new(1);
     }
 }
