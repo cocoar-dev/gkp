@@ -21,6 +21,7 @@ import StatusText from '../components/StatusText.vue';
 import { useCategoryName } from '../components/category-name';
 import { useFeatureText } from '../components/feature-text';
 import { inLanguage, webLink } from '../domain/attributes';
+import { longestWord } from '../domain/names';
 import { walkMinutes } from '../domain/walk';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
@@ -190,7 +191,7 @@ async function unmerge(merged: PlaceSummary): Promise<void> {
       <header :class="{ pictured: place.image }">
         <PlaceImage v-if="place.image" :image="place.image" :name="place.name" />
         <div class="intro">
-          <h1 ref="heading" tabindex="-1">{{ place.name }}</h1>
+          <h1 ref="heading" class="display" :style="{ '--longest': longestWord(place.name) }" tabindex="-1">{{ place.name }}</h1>
           <p class="lead">{{ [categoryName(place.category), town].filter(Boolean).join(', ') }}<template v-if="about"><br />{{ about }}</template></p>
           <p v-for="feature in place.features" :key="feature.key"><CoarTag variant="accent">{{ featureText(feature) }}</CoarTag></p>
           <p class="row states">
@@ -308,15 +309,10 @@ header.pictured:not(:has(figure)) {
 }
 
 .intro {
+  container-type: inline-size;
   display: grid;
   justify-items: start;
   gap: 14px;
-}
-
-h1 {
-  font: 540 var(--title-display) / 1.02 var(--coar-font-family-title);
-  letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
 }
 
 .lead {

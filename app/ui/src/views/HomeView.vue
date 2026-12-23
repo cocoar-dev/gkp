@@ -9,6 +9,7 @@ import PlaceMap from '../components/PlaceMap.vue';
 import PlacePicture from '../components/PlacePicture.vue';
 import { useCategoryName } from '../components/category-name';
 import { inLanguage } from '../domain/attributes';
+import { longestWord } from '../domain/names';
 import { type Bounds, EVERYTHING, type SearchState, toQuery } from '../domain/search';
 import { walkMinutes } from '../domain/walk';
 import { useFeedback } from '../feedback';
@@ -20,7 +21,7 @@ import { toMap } from '../search-session';
 
 const router = useRouter();
 const toast = useToast();
-const { t, number, language } = useText();
+const { t, counted, number, language } = useText();
 const { fail } = useFeedback();
 const categoryName = useCategoryName();
 const map = useTemplateRef('map');
@@ -33,6 +34,7 @@ const VISIT = 'pub,bar,cafe,market,museum,gallery,park,attraction,historic_site'
 const WALK = 1200;
 
 const region = shallowRef<Region | undefined>(covered(storedView()?.center));
+const title = computed(() => region.value?.name ?? t('app.name'));
 const others = computed(() => regions().filter((r) => r.key !== region.value?.key));
 const overview = shallowRef<OverviewAnswer | null>(null);
 const known = shallowRef<PlaceSummary[]>([]);
@@ -136,8 +138,8 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
     <section class="hero">
       <PlaceMap v-if="placed" ref="map" class="chart" embedded :covered="400" :places="markers" @select="(id) => router.push(open(id))" @moved="moved" @vue:mounted="map && moved(map.area())" />
       <form class="cartouche" role="search" @submit.prevent="ask">
-        <h1>{{ region?.name ?? t('app.name') }}</h1>
-        <p v-if="overview" class="quiet num">{{ overview.places ? t('home.places', { count: number(overview.places) }) : t('home.nothing') }}</p>
+        <h1 class="display" :style="{ '--longest': longestWord(title) }">{{ title }}</h1>
+        <p v-if="overview" class="quiet num">{{ overview.places ? counted('home.places', overview.places) : t('home.nothing') }}</p>
         <label class="visually-hidden" for="question">{{ t('home.ask') }}</label>
         <CoarTextInput id="question" v-model="text" size="l" :placeholder="t('search.placeholder')" clearable>
           <template #prefix><CoarIcon name="search" size="m" /></template>
@@ -219,6 +221,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 }
 
 .cartouche {
+  container-type: inline-size;
   position: absolute;
   top: 50%;
   left: max(24px, calc((100% - 1240px) / 2 + 24px));
@@ -234,9 +237,6 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 
 .cartouche h1 {
   margin-bottom: -6px;
-  font: 520 var(--title-display) / 1 var(--coar-font-family-title);
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
 }
 
 .content {

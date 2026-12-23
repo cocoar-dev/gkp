@@ -82,6 +82,15 @@ h1 {
   text-wrap: balance;
 }
 
+/* A name as large as its longest word fits into the container around it. `--longest` counts the letters. */
+.display {
+  font-size: clamp(28px, 100cqi / (var(--longest) * 0.58), var(--title-display));
+  font-weight: 540;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
 h2,
 h3 {
   font-size: inherit;

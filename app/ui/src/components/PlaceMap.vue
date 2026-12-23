@@ -131,7 +131,9 @@ function mark(): void {
   element.className = 'chart-flare';
   element.innerHTML =
     '<svg width="58" height="58" viewBox="0 0 32 32" aria-hidden="true"><path class="flame" d="M10.5 21.5C11 13.500 16.600 4.200 24.600 3.600c3.600-.2 5 2.900 3.600 6.200C25.200 16.400 17 20.600 10.500 21.500Z"/><circle class="dot" cx="9" cy="23" r="4"/></svg><span></span>';
-  element.querySelector('span')!.textContent = place.name;
+  // The map of a single place needs no name: the page around it has it as its title.
+  if (props.around) element.querySelector('span')!.remove();
+  else element.querySelector('span')!.textContent = place.name;
   flare = new Marker({ element, anchor: 'top-left', offset: [-16.3, -41.7] }).setLngLat([place.position.lon, place.position.lat]).addTo(map);
 }
 

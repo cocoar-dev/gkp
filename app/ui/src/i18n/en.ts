@@ -31,7 +31,7 @@ export const en: typeof de = {
     signed_out: 'The session has ended. Please sign in again.',
   },
   home: {
-    places: '{count} places. Filled dots are open right now.',
+    places: { one: '{count} place. Filled dots are open right now.', other: '{count} places. Filled dots are open right now.' },
     nothing: 'There are no places here yet.',
     ask: 'Search places',
     others: 'Also in the catalog',

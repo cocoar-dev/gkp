@@ -34,7 +34,7 @@ li {
 
 /* Numbers to read. The accent stays with what people mark. */
 .bar {
-  --coar-background-accent-primary: var(--coar-text-neutral-secondary);
+  --coar-progress-accent-color: var(--coar-text-neutral-secondary);
 
   grid-column: 1 / -1;
 }

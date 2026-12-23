@@ -41,7 +41,7 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
       <!-- Every other number on this page is a part of this one. -->
       <CoarCard borderless class="lead">
         <span>{{ t('quality.places') }}</span>
-        <strong class="coar-title num">{{ number(data.places) }}</strong>
+        <strong class="coar-title">{{ number(data.places) }}</strong>
       </CoarCard>
       <dl class="totals">
         <div v-for="total in totals" :key="total.text">
@@ -75,7 +75,7 @@ const sourceName = (key: string) => session.reference.sources.find((s) => s.key 
                 <td>{{ row.release }}</td>
                 <td class="count num">{{ number(row.records) }}</td>
                 <td>{{ day(row.retrievedAt) }}</td>
-                <td class="count"><CoarButton size="xs" variant="tertiary" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
+                <td class="count"><CoarButton size="xs" variant="ghost" icon-start="map-pin" :to="{ name: 'discover', query: { area: row.bounds.join(',') } }">{{ t('quality.show') }}</CoarButton></td>
               </tr>
             </tbody>
           </CoarTable>

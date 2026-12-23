@@ -28,7 +28,7 @@ export const de = {
     signed_out: 'Die Sitzung ist abgelaufen. Bitte neu anmelden.',
   },
   home: {
-    places: '{count} Orte. Gefüllte Punkte haben gerade offen.',
+    places: { one: '{count} Ort. Gefüllte Punkte haben gerade offen.', other: '{count} Orte. Gefüllte Punkte haben gerade offen.' },
     nothing: 'Hier gibt es noch keine Orte.',
     ask: 'Orte suchen',
     others: 'Auch im Katalog',
