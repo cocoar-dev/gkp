@@ -40,8 +40,8 @@ public sealed class UsageTests(Platform platform, DatabaseServer server) : Platf
     public async Task Counts_each_way_by_itself()
     {
         var user = NewUser();
-        using var api = Client(user, client: "script");
-        using var other = Client(user, client: "assistant", permissions: "suggest");
+        using var api = Client(user, client: "script", permissions: "suggest");
+        using var other = Client(user, client: "assistant");
         await api.GetAsync("/api/v1/me");
         await api.GetAsync("/api/v1/places?q=secret");
         await using (var agent = await Platform.Host.Agent(other))
@@ -171,6 +171,26 @@ public sealed class UsageTests(Platform platform, DatabaseServer server) : Platf
         Assert.Equal(4, await Platform.Scalar<long>($"select requests from access.use where identifier = '{user}'"));
         Assert.Equal("New Name read,edit 00:03:00", await Platform.Scalar<string>(
             $"select concat_ws(' ', name, array_to_string(permissions, ','), last_at - first_at) from access.caller where identifier = '{user}'"));
+    }
+
+    [Theory]
+    [InlineData("web 0 edit, agent 1 read", "edit")]
+    [InlineData("agent 0 read", "read")]
+    [InlineData("agent 0 read, agent 1 suggest", "suggest")]
+    [InlineData("agent 2 read, web 1 edit", "edit")]
+    [InlineData("web 1 edit, agent 5 read, api 3 publish", "publish")]
+    [InlineData("web 3 edit, web 1 publish", "edit")]
+    public async Task An_agent_does_not_hide_what_the_person_may(string uses, string expected)
+    {
+        var user = NewUser();
+        foreach (var use in uses.Split(", ").Select(u => u.Split(' ')))
+        {
+            var counter = new UsageCounter();
+            counter.Count(Key(user, use[0]), Use("Kim", int.Parse(use[1]), use[2]));
+            await Recording(counter, Platform.Service<NpgsqlDataSource>()).Write();
+        }
+
+        Assert.Equal(expected, await Platform.Scalar<string>($"select array_to_string(permissions, ' ') from access.caller where identifier = '{user}'"));
     }
 
     [Fact]
