@@ -28,4 +28,7 @@ test('the language can be changed and stays', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Data quality');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Data quality');
+  // One clock for everything: opening hours have no AM and PM either.
+  await page.goto('/admin/state');
+  await expect(page.getByText(/running since \d+ \w+ \d{4}, \d\d:\d\d$/)).toBeVisible();
 });
