@@ -31,4 +31,7 @@ test('the language can be changed and stays', async ({ page }) => {
   // One clock for everything: opening hours have no AM and PM either.
   await page.goto('/admin/state');
   await expect(page.getByText(/running since \d+ \w+ \d{4}, \d\d:\d\d$/)).toBeVisible();
+  // And one order of day and month: a date field writes them as every text does.
+  await page.goto('/new');
+  await expect(page.getByLabel('Observed on')).toHaveAttribute('placeholder', 'DD/MM/YYYY');
 });

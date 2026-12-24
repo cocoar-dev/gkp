@@ -1,4 +1,4 @@
-import { createCoarLocalization, useLocalization } from '@cocoar/vue-localization';
+import { createCoarLocalization, IntlLocaleDataSource, useLocalization } from '@cocoar/vue-localization';
 import { computed } from 'vue';
 import type { Weekday } from '../api/contracts';
 import { since } from '../domain/days';
@@ -13,6 +13,9 @@ type CountKey = TextKey extends infer K ? (K extends `${infer Base}.other` ? Bas
 
 const STORED = 'gkp.language';
 
+/** Opening hours have the 24-hour clock in both languages. Plain English would write other times with AM and PM, and the month before the day. */
+const localeOf = (language: string) => (language === 'en' ? 'en-GB' : language);
+
 function preferred(): Language {
   const stored = localStorage.getItem(STORED);
   if (stored === 'de' || stored === 'en') return stored;
@@ -23,6 +26,9 @@ export function createLocalization() {
   const language = preferred();
   document.documentElement.lang = language;
   const plugin = createCoarLocalization({ defaultLanguage: language });
+  // The components of the design system write dates and times themselves, such as a date field.
+  const formats = new IntlLocaleDataSource();
+  plugin.service.addLocaleDataSource({ load: (language) => formats.load(localeOf(language)) });
   plugin.service.i18nStore.setTranslations('de', de);
   plugin.service.i18nStore.setTranslations('en', en);
   return plugin;
@@ -32,8 +38,7 @@ export function createLocalization() {
 export function useText() {
   const service = useLocalization()!;
   const language = computed(() => service.language.value as Language);
-  // Opening hours have the 24-hour clock in both languages, and plain English would write other times with AM and PM.
-  const locale = computed(() => (language.value === 'en' ? 'en-GB' : language.value));
+  const locale = computed(() => localeOf(language.value));
   const format = (options: Intl.DateTimeFormatOptions) => computed(() => new Intl.DateTimeFormat(locale.value, options));
   // A date without a time belongs to no time zone.
   const dayFormat = format({ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
