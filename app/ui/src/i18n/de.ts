@@ -312,7 +312,7 @@ export const de = {
     exceptionNote: 'Anlass',
     holidays: 'An Feiertagen',
     holidaysUnknown: 'Unbekannt',
-    holidaysRegular: 'Wie an anderen Tagen',
+    holidaysRegular: 'Wie sonst',
     holidaysClosed: 'Geschlossen',
     validFrom: 'Zeitplan gilt ab',
     validUntil: 'Zeitplan gilt bis',
