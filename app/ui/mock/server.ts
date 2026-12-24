@@ -5,6 +5,7 @@ import type * as C from '../src/api/contracts';
 import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
 import { type MockPlace, type MockReport, ambiguous, batches, callers, directory, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
+import { now } from './now';
 import { description, tile } from './town';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
@@ -14,6 +15,8 @@ let revision = 20;
 
 const regions: C.CoverageInfo[] = [
   { source: 'overture', region: 'sample-city', release: '2026-11-19.0', records: 24, retrievedAt: '2026-12-02T06:00:00Z', bounds: [...imported] },
+  // The newer delivery is blocked, so this one stays until it is too old.
+  { source: 'osm', region: 'sample-city', release: '2026-09-25', records: 3, retrievedAt: '2026-10-01T05:00:00Z', bounds: [...imported] },
 ];
 
 class Problem extends Error {
@@ -179,7 +182,7 @@ const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna', date
 /** The moment a question is about, in the time of the sample town. */
 function moment(text: string | null): string | undefined {
   if (!text) return undefined;
-  if (text === 'now') return local.format(new Date()).replace(' ', 'T');
+  if (text === 'now') return local.format(now()).replace(' ', 'T');
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(text)) throw new Problem(400, 'invalid', "'at' is 'now' or a time such as 2026-12-26T18:00.");
   return text;
 }
@@ -256,7 +259,7 @@ function change(id: string, expected: number, action: string, note: string | nul
     before: before[attribute]?.value ?? null,
     after: after[attribute]?.value ?? null,
   }));
-  holder.history.unshift({ revision, at: new Date().toISOString(), actor: editorName, action, note: note ?? null, changes });
+  holder.history.unshift({ revision, at: now().toISOString(), actor: editorName, action, note: note ?? null, changes });
   return answer(id);
 }
 
@@ -268,7 +271,7 @@ function write(place: MockPlace, entries: C.EntryInput[], retract: string[] = []
     }
   }
   for (const { attribute, value, pinned, validUntil, origin } of entries) {
-    enter(place, attribute, value, revision, { ...origin, pinned: pinned ?? false, validUntil, recordedAt: new Date().toISOString() });
+    enter(place, attribute, value, revision, { ...origin, pinned: pinned ?? false, validUntil, recordedAt: now().toISOString() });
   }
 }
 
@@ -279,7 +282,7 @@ function create(entries: C.EntryInput[]): C.PlaceAnswer {
   revision++;
   const place: MockPlace = { id: crypto.randomUUID(), revision, withdrawn: false, mergedInto: null, entries: [], known: new Map(), records: [], history: [] };
   write(place, entries);
-  place.history.push({ revision, at: new Date().toISOString(), actor: editorName, action: 'create', note: null, changes: entries.map((e) => ({ attribute: e.attribute, after: e.value })) });
+  place.history.push({ revision, at: now().toISOString(), actor: editorName, action: 'create', note: null, changes: entries.map((e) => ({ attribute: e.attribute, after: e.value })) });
   places.push(place);
   return answer(place.id);
 }
@@ -360,7 +363,7 @@ function reportList(query: URLSearchParams, user: string): C.ReportList {
 function report(id: string, { topic, text }: C.CreateReport, user: string): C.ReportInfo {
   if (topic === 'other' && !text) throw new Problem(400, 'invalid', "'other' needs a text.");
   const place = find(id);
-  const added: MockReport = { id: Math.max(0, ...reports.map((r) => r.id)) + 1, placeId: id, placeRevision: place.revision, topic, text, reportedBy: users[user]!.name, reportedAt: new Date().toISOString(), status: 'open', decisions: [] };
+  const added: MockReport = { id: Math.max(0, ...reports.map((r) => r.id)) + 1, placeId: id, placeRevision: place.revision, topic, text, reportedBy: users[user]!.name, reportedAt: now().toISOString(), status: 'open', decisions: [] };
   reports.unshift(added);
   return reportInfo(added, user);
 }
@@ -370,7 +373,7 @@ function decideReport(id: number, { status, note }: C.DecideReport, by: string, 
   if (!found) throw new Problem(404, 'not_found', `There is no report ${id}.`);
   if ((found.status === 'open') === (status === 'open')) throw new Problem(409, 'conflict', `The report is ${found.status} already.`);
   found.status = status;
-  found.decisions.push({ status, note, at: new Date().toISOString(), by, revision: settledBy });
+  found.decisions.push({ status, note, at: now().toISOString(), by, revision: settledBy });
   return found;
 }
 
@@ -386,7 +389,7 @@ function seal(id: number): C.BatchInfo {
   const [{ source, release, region, retrievedAt, records }] = intake.splice(index, 1) as [C.IntakeInfo];
   const sealed: C.BatchInfo = {
     id: Math.max(...batches.map((b) => b.id)) + 1,
-    source, release, region, retrievedAt, sealedAt: new Date().toISOString(), sealedBy: editorName, records: records ?? 0,
+    source, release, region, retrievedAt, sealedAt: now().toISOString(), sealedBy: editorName, records: records ?? 0,
     status: 'checked', findings: [{ code: 'unknown_category', severity: 'info', count: 1 }], result: null,
   };
   batches.unshift(sealed);
@@ -423,12 +426,12 @@ function activity(query: URLSearchParams): C.ActivityAnswer {
   return { items: asked.slice(before, before + limit), next: asked.length > before + limit ? String(before + limit) : null };
 }
 
-const started = new Date().toISOString();
+const started = now().toISOString();
 
 function state(): C.StateAnswer {
   const ages = regions.map(({ source, region, release, retrievedAt }) => {
-    const ageDays = Math.floor((Date.now() - Date.parse(retrievedAt)) / 86_400_000);
-    return { source, name: sources.find((s) => s.key === source)!.name, region, release, retrievedAt, ageDays, overdue: true };
+    const ageDays = Math.floor((now().getTime() - Date.parse(retrievedAt)) / 86_400_000);
+    return { source, name: sources.find((s) => s.key === source)!.name, region, release, retrievedAt, ageDays, overdue: ageDays > 60 };
   });
   return {
     service: { version: '0.1.0', startedAt: started },

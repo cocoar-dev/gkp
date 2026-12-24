@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All checks, the same on a developer machine and in CI:
 #   ./check                 everything
-#   ./check engine dotnet   only the named parts: scripts, audit, engine, dotnet, ui, image
+#   ./check engine dotnet   only the named parts: scripts, docs, audit, engine, dotnet, ui, image
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -26,6 +26,8 @@ ui() (
   # The cache of the browsers belongs to all projects of the computer: do not tidy it up.
   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
   pnpm e2e
+  # Whether the pictures of the documentation can still be taken. How they look is for people to judge.
+  PICTURES_OUT="$PWD/test-results/pictures" pnpm pictures
 )
 
 # With IMAGE set, the image exists already and is only tested.
@@ -41,6 +43,10 @@ scripts() {
   actionlint
 }
 
+docs() {
+  node docs/check.mjs
+}
+
 # Known vulnerabilities of what is delivered. NuGet looks for them in every restore, and its warnings are errors.
 audit() (
   cargo audit
@@ -51,13 +57,13 @@ audit() (
 
 parts=("$@")
 if [[ $# -eq 0 ]]; then
-  parts=(scripts audit engine dotnet ui image)
+  parts=(scripts docs audit engine dotnet ui image)
 fi
 for part in "${parts[@]}"; do
   case "$part" in
-    engine | ui | image | scripts | audit) run=$part ;;
+    engine | ui | image | scripts | docs | audit) run=$part ;;
     dotnet) run=dotnet_ ;;
-    *) echo "Unknown check: $part. There are: scripts audit engine dotnet ui image" >&2; exit 2 ;;
+    *) echo "Unknown check: $part. There are: scripts docs audit engine dotnet ui image" >&2; exit 2 ;;
   esac
   echo "── $part"
   "$run"

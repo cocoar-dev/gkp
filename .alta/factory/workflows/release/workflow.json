@@ -64,7 +64,7 @@
         "rework",
         "stop"
       ],
-      "prompt": "Release **v{input.version}** now?\n\nThe results below are of the commit this run started from. Look closer when one of them is missing or names something open. A title listed under `titles` stands under Misc in the generated notes unless you rename its pull request on GitHub first.",
+      "prompt": "Release **v{input.version}** now?\n\nThe results below are of the commit this run started from. Look closer when one of them is missing or names something open. A title listed under `titles` stands under Misc in the generated notes unless you rename its pull request on GitHub first. What `documentation` names is missing in `docs/`: choose `stop`, add it with a pull request, and start again, or release without it.",
       "source": "summary",
       "reads": [
         "preflight",
@@ -74,8 +74,10 @@
       ],
       "shows": [
         "audit.summary",
+        "audit.documentation",
         "audit.findings",
         "notes.titles",
+        "notes.pictures",
         "notes.tour"
       ],
       "portDescriptions": {

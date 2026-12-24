@@ -1,4 +1,5 @@
 import type { BatchInfo, CallerInfo, DirectoryAnswer, EntryInfo, Evidence, HistoryItem, IntakeInfo, JsonValue, Permission, RecordInfo, ReportInfo, ReviewInfo, Schedule } from '../src/api/contracts';
+import { now } from './now';
 
 // Invented places for developing without a platform. None of them exists.
 
@@ -25,7 +26,7 @@ export const sources = [
 /** West, south, east and north of the only imported region. */
 export const imported = [16.18, 48.12, 16.55, 48.32] as const;
 
-const releases: Record<string, string> = { overture: '2026-11-19.0', osm: '2026-12-01', wikidata: '2026-12-02' };
+const releases: Record<string, string> = { overture: '2026-11-19.0', osm: '2026-09-25', wikidata: '2026-12-02' };
 let nextRecord = 1;
 
 export function record(source: string, claims: Record<string, JsonValue>, placeId: string | null, extra: Partial<RecordInfo> = {}): RecordInfo {
@@ -181,13 +182,25 @@ museum.records.push(
     evidence: [{ verdict: 'same', metres: 7, name: 0.91, reasons: ['same_website', 'same_kind'] }],
   }),
 );
-// The third one only adds to a place that others know.
-museum.records.push(
-  record('wikidata', { name: 'Museum am Lindenplatz', position: { lat: 48.2053, lon: 16.36 }, short_description: { de: 'Kunstmuseum in Musterstadt', en: 'art museum in Musterstadt' }, image: { url: 'https://pictures.example/museum.svg', page: 'https://commons.example/wiki/File:Museum.svg', author: 'Erika Muster', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' }, source_articles: 12 }, museum.id, {
-    linkKind: 'matched',
-    confidence: null,
-  }),
-);
+// The third one only adds to places that others know.
+const known: [n: number, picture: string, de: string, en: string, articles: number][] = [
+  [1, 'museum', 'Kunstmuseum in Musterstadt', 'art museum in Musterstadt', 12],
+  [2, 'gallery', 'Galerie für junge Kunst', 'gallery of young art', 1],
+  [3, 'cafe', 'Café mit Frühstück ab halb acht', 'café with breakfast from half past seven', 0],
+  [4, 'park', 'Park mit alten Rosensorten', 'park with old kinds of roses', 3],
+  [5, 'restaurant', 'Gasthaus in einer alten Wassermühle', 'restaurant in an old watermill', 1],
+  [6, 'theatre', 'Theater in einem Innenhof', 'theatre in a courtyard', 4],
+  [7, 'monument', 'Aussichtsturm auf einem Hügel', 'lookout tower on a hill', 6],
+  [9, 'market', 'Wochenmarkt am Fluss', 'weekly market at the river', 2],
+  [10, 'bar', 'Bar in einem Hinterhof', 'bar in a backyard', 0],
+  [11, 'place_of_worship', 'Kirche mit Aussicht vom Turm', 'church with a view from its tower', 5],
+];
+for (const [n, picture, de, en, articles] of known) {
+  const { id, records } = places[n - 1]!;
+  const { name, position } = records[0]!.claims;
+  const image = { url: `https://pictures.example/${picture}.webp`, page: `https://commons.example/wiki/File:${picture}.webp`, author: 'Erika Muster', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' };
+  records.push(record('wikidata', { name: name!, position: position!, short_description: { de, en }, image, source_articles: articles }, id, { linkKind: 'matched', confidence: null }));
+}
 enter(museum, 'phone', '+43 1 5550199', 5, { url: 'https://museum-lindenplatz.example/contact', observedOn: '2026-12-09' }, []);
 enter(museum, 'opening_hours', winterHours as JsonValue, 5, { url: 'https://museum-lindenplatz.example/visit', note: 'Winter hours on the notice at the entrance', observedOn: '2026-12-09' }, []);
 museum.revision = 5;
@@ -262,15 +275,15 @@ export const reviews: MockReview[] = [
 
 export type MockReport = Omit<ReportInfo, 'place' | 'placeChanged'> & { placeId: string; placeRevision: number };
 
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const hoursAgo = (hours: number) => new Date(now().getTime() - hours * 3_600_000).toISOString();
 
 export const reports: MockReport[] = [
-  { id: 4, placeId: uuid(9), placeRevision: 1, topic: 'opening_hours', text: 'Am Dienstag stand ein Schild am Eingang: über die Feiertage erst ab 8 Uhr.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(2), status: 'open', decisions: [] },
-  { id: 3, placeId: uuid(7), placeRevision: 1, topic: 'other', text: 'Der Aufgang ist gerade gesperrt.', reportedBy: 'Sam Probe', reportedAt: hoursAgo(20), status: 'open', decisions: [] },
+  { id: 4, placeId: uuid(9), placeRevision: 1, topic: 'opening_hours', text: 'A sign at the entrance says: over the holidays only from 8:00.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(2), status: 'open', decisions: [] },
+  { id: 3, placeId: uuid(7), placeRevision: 1, topic: 'other', text: 'The stairs are closed at the moment.', reportedBy: 'Sam Probe', reportedAt: hoursAgo(20), status: 'open', decisions: [] },
   { id: 2, placeId: uuid(17), placeRevision: 1, topic: 'closed', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(30), status: 'open', decisions: [] },
   {
-    id: 1, placeId: uuid(11), placeRevision: 1, topic: 'position', text: 'Der Punkt liegt auf dem Parkplatz.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(120),
-    status: 'declined', decisions: [{ status: 'declined', note: 'Der Eingang ist wirklich dort, hinter dem Parkplatz.', at: hoursAgo(96), by: editorName }],
+    id: 1, placeId: uuid(11), placeRevision: 1, topic: 'position', text: 'The marker is on the car park.', reportedBy: 'Kim Beispiel', reportedAt: hoursAgo(120),
+    status: 'declined', decisions: [{ status: 'declined', note: 'The entrance really is there, behind the car park.', at: hoursAgo(96), by: editorName }],
   },
 ];
 
@@ -301,7 +314,7 @@ export const batches: BatchInfo[] = [
   },
 ];
 
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const daysAgo = (days: number) => new Date(now().getTime() - days * 86_400_000).toISOString();
 const used = (requests: number[]) => requests.map((count, i) => ({ day: daysAgo(requests.length - 1 - i).slice(0, 10), requests: count })).filter((day) => day.requests);
 
 /** Who has access, as an identity provider would say it. One of the people was never here. */
