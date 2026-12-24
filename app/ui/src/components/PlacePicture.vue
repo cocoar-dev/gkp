@@ -24,7 +24,7 @@ watch(() => props.image?.url, () => (missing.value = false));
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-secondary);
   color: var(--coar-text-neutral-tertiary);
 }

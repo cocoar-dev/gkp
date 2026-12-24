@@ -383,12 +383,12 @@ header.pictured:not(:has(figure)) {
 
 .sheet {
   padding: 24px 28px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 
 .reported {
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 
@@ -409,7 +409,7 @@ header.pictured:not(:has(figure)) {
 .map {
   height: 320px;
   overflow: hidden;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
 }
 
 aside > section {
@@ -426,7 +426,7 @@ aside ul {
   align-items: center;
   gap: 14px;
   padding: 8px;
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   color: inherit;
   text-decoration: none;
 }
@@ -442,7 +442,7 @@ aside ul {
 .shot {
   width: 56px;
   height: 48px;
-  border-radius: var(--coar-radius-m);
+  border-radius: var(--coar-card-radius);
 }
 
 .words {

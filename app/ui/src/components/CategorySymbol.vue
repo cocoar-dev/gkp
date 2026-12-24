@@ -20,13 +20,14 @@ defineProps<{ category: string; label?: string }>();
   align-self: center;
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-tertiary);
   color: var(--chart-ink);
 }
 
 /* As the letter on the chart. */
 .label {
+  border-radius: 50%;
   background: var(--chart-ink);
   color: var(--chart-paper);
   font-weight: 650;

@@ -89,7 +89,7 @@ const { t } = useText();
     bottom: 16px;
     left: 50%;
     display: block;
-    border-radius: var(--coar-radius-full);
+    border-radius: var(--coar-button-radius);
     box-shadow: var(--coar-shadow-l);
     transform: translateX(-50%);
   }

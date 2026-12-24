@@ -58,7 +58,7 @@ const about = computed(() => inLanguage(props.place.shortDescription, language.v
   align-items: center;
   gap: 14px;
   padding: 10px;
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   color: inherit;
   font-size: 15px;
   text-decoration: none;

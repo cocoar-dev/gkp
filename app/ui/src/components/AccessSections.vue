@@ -61,7 +61,7 @@ async function disconnect(connection: Connection): Promise<void> {
       <p class="muted">{{ since ? t('admin.access.waitingSince', { day: day(since) }) : t('admin.access.waitingText') }}</p>
       <ul class="who">
         <li v-for="member in waiting" :key="member.id">
-          <CoarAvatar v-if="member.kind === 'person'" :name="member.name" :initials="initials(member.name)" size="s" />
+          <CoarAvatar v-if="member.kind === 'person'" shape="square" :name="member.name" :initials="initials(member.name)" size="s" />
           <CoarIcon v-else name="server" size="m" />
           {{ member.name }}
         </li>

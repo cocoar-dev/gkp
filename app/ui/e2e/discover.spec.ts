@@ -181,6 +181,14 @@ test('the page about assistants gives the address of the service', async ({ page
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test('the first page names the source of the chart where nothing covers it', async ({ page }) => {
+    await page.goto('/');
+    const source = page.locator('.maplibregl-ctrl-attrib');
+    await expect(source).toHaveText('Sample map');
+    // A click that something else would receive fails.
+    await source.click({ trial: true });
+  });
+
   test('the list turns to the map, and a place on it shows itself before it opens', async ({ page }) => {
     await page.goto('/search?q=museum%20am%20lindenplatz');
     await expect(hits(page)).toHaveCount(1);

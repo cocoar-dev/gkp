@@ -167,7 +167,7 @@ onMounted(async () => {
 }
 
 .opened {
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-accent-tertiary);
 }
 
