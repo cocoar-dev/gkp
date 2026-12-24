@@ -35,7 +35,8 @@ const rows = computed(() =>
 
 function times(interval: HoursInterval): string {
   if (interval.from === '00:00' && interval.until === '24:00') return t('hours.allDay');
-  return `${interval.from} – ${interval.until}`;
+  // The spaces do not break: a second interval goes to the next line as a whole.
+  return `${interval.from}\u00a0–\u00a0${interval.until}`;
 }
 function admission({ lastAdmission, lastAdmissionNextDay }: HoursInterval): string {
   return lastAdmission ? t('hours.lastAdmission', { time: lastAdmissionNextDay ? t('hours.nextDay', { time: lastAdmission }) : lastAdmission }) : '';
@@ -221,6 +222,12 @@ li {
 
   li {
     font-size: 14px;
+  }
+
+  /* Two intervals stand below each other, so that the line keeps its length. */
+  .time {
+    max-width: 6.6em;
+    padding: 4px 0;
   }
 }
 </style>
