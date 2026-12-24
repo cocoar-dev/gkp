@@ -110,7 +110,7 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         }
 
         var me = (await _browser.GetFromJsonAsync<MeAnswer>("/api/v1/me", PlatformTests.Json))!;
-        Assert.Equal(("u2", "Browser User", "oidc", true), (me.Id, me.Name, me.SignIn, me.Passkeys));
+        Assert.Equal(("browser-user", "Browser User", "oidc", true), (me.Id, me.Name, me.SignIn, me.Passkeys));
         Assert.Equal(["read", "suggest", "edit"], me.Permissions);
         // Modgud limits the attempts of each browser, not those of the service.
         Assert.Equal([("mail", "203.0.113.7"), ("code", "203.0.113.7"), ("code", "203.0.113.7")], _provider.ForBrowsers);
@@ -262,7 +262,7 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         var cookie = (await SignIn()).Split(';')[0];
         await _host.DisposeAsync();
         // The provider is asked at once, because nobody did for a while, and only once by requests at the same time.
-        _provider.User = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:read" } };
+        _provider.User = new { sub = "browser-user", name = "Browser User", permission = new[] { "gkp:read" } };
         using var browser = Browser(await Start(), cookie);
         Assert.All(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => May(browser))), may => Assert.Equal("read", may));
         Assert.Equal(1, _provider.Refreshed);
@@ -317,7 +317,7 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
     {
         var key = (await SignIn()).Split(';')[0].Split('=')[1];
         var row = await Scalar<string>("select encode(id, 'base64') || encode(id, 'escape') || encode(content, 'escape') from access.session");
-        foreach (var known in new[] { key, "first", "opaque", "Browser User", "u2" })
+        foreach (var known in new[] { key, "first", "opaque", "Browser User", "browser-user" })
         {
             Assert.DoesNotContain(known, row);
         }
