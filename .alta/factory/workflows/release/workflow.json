@@ -58,20 +58,31 @@
     {
       "id": "approval",
       "type": "wait",
-      "description": "Reviews the inventory, English release tour, and audit before tagging.",
+      "description": "Shows the audit and the tour, and waits for the decision to release.",
       "ports": [
         "release",
         "rework",
         "stop"
       ],
-      "prompt": "This is the last step before releasing **v{input.version}**. Review the inventory, the latest `changes` and tour from `notes`, and the coverage and findings from `audit`. Titles listed under `titles` land under Misc in the generated notes unless you rename the pull requests first.\n\n**release** tags the verified commit as `v{input.version}` and pushes the tag to `origin`. GitHub Actions (`release.yml`) then checks everything again, builds and tests the image, pushes it to GHCR, and creates the GitHub release. Afterward, `set-tour` places the approved tour above the generated notes. **rework** sends the draft back to `notes` with your note. **stop** ends the run without releasing.",
+      "prompt": "Release **v{input.version}** now?\n\nThe results below are of the commit this run started from. Look closer when one of them is missing or names something open. A title listed under `titles` stands under Misc in the generated notes unless you rename its pull request on GitHub first.",
       "source": "summary",
       "reads": [
         "preflight",
         "inventory",
         "notes",
         "audit"
-      ]
+      ],
+      "shows": [
+        "audit.summary",
+        "audit.findings",
+        "notes.titles",
+        "notes.tour"
+      ],
+      "portDescriptions": {
+        "release": "Tags the checked commit as v{input.version}. GitHub then builds and tests the image, pushes it to GHCR and creates the release, and the tour goes above its notes.",
+        "rework": "Sends your note to the writer of the tour. The tour is audited again, and you decide again.",
+        "stop": "Ends the run. Nothing is tagged or published."
+      }
     },
     {
       "id": "tag",

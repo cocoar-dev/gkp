@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All checks, the same on a developer machine and in CI:
 #   ./check                 everything
-#   ./check engine dotnet   only the named parts: scripts, engine, dotnet, ui, image
+#   ./check engine dotnet   only the named parts: scripts, audit, engine, dotnet, ui, image
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -41,15 +41,23 @@ scripts() {
   actionlint
 }
 
+# Known vulnerabilities of what is delivered. NuGet looks for them in every restore, and its warnings are errors.
+audit() (
+  cargo audit
+  cd app/ui
+  # A registry that does not answer is no finding.
+  pnpm audit --prod --audit-level=moderate --ignore-registry-errors
+)
+
 parts=("$@")
 if [[ $# -eq 0 ]]; then
-  parts=(scripts engine dotnet ui image)
+  parts=(scripts audit engine dotnet ui image)
 fi
 for part in "${parts[@]}"; do
   case "$part" in
-    engine | ui | image | scripts) run=$part ;;
+    engine | ui | image | scripts | audit) run=$part ;;
     dotnet) run=dotnet_ ;;
-    *) echo "Unknown check: $part. There are: scripts engine dotnet ui image" >&2; exit 2 ;;
+    *) echo "Unknown check: $part. There are: scripts audit engine dotnet ui image" >&2; exit 2 ;;
   esac
   echo "── $part"
   "$run"
