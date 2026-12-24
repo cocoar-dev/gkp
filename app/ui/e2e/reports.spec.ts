@@ -59,7 +59,7 @@ test('the form shows the report it is about, and saving settles it', async ({ pa
   const badge = page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: /Pflege/ });
   const open = Number((await badge.textContent())!.replace(/\D/g, ''));
   await page.getByRole('article', { name: 'Markt an der Brücke' }).getByRole('link', { name: 'Korrigieren' }).click();
-  await expect(page.getByRole('article', { name: 'Gemeldet: Andere Öffnungszeiten' })).toContainText('erst ab 8 Uhr');
+  await expect(page.getByRole('article', { name: 'Gemeldet: Andere Öffnungszeiten' })).toContainText('only from 8:00');
   await expect(page.getByRole('textbox', { name: 'Notiz zur Quelle' })).toHaveValue(/^Meldung vom /);
   await page.getByRole('textbox', { name: 'Telefon' }).fill('+43 1 5550177');
   await page.getByRole('button', { name: 'Speichern' }).click();
