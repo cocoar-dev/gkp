@@ -34,7 +34,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 
 | Command | Purpose |
 |---|---|
-| `./check` | Everything CI checks. `./check engine` runs one part: `scripts`, `engine`, `dotnet`, `ui` or `image`. Needs `shellcheck` and `actionlint`. |
+| `./check` | Everything CI checks. `./check engine` runs one part: `scripts`, `audit`, `engine`, `dotnet`, `ui` or `image`. Needs `shellcheck`, `actionlint` and `cargo-audit`. |
 | `cargo test --workspace` | Rules of the engine |
 | `cargo clippy --workspace --all-targets` and `cargo fmt --check` | Lints and format |
 | `dotnet build Gkp.slnx` | Builds the engine and the .NET projects |
@@ -42,5 +42,6 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 
 ## Commits and pull requests
 
-- Write commit subjects and pull request titles in imperative English and start with the effect of the change: `Add`, `Fix`, `Enhance`, `Refactor`, `Update` or `Breaking Change`. The release notes group by this word.
+- Write commit subjects and pull request titles in imperative English and start with the effect of the change: `Add`, `Fix`, `Enhance`, `Refactor`, `Update` or `Breaking Change`. The release notes group by this word, and `Update ci …` stands under Maintenance.
+- The Factory workflow `release` makes a release: it writes the tour, asks for approval, pushes the tag `v<version>` and waits for `release.yml`. The tag is the version, nothing in the repository stores it.
 - Never create or push a release tag without an explicit request.
