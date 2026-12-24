@@ -14,10 +14,12 @@ No change is ever lost: the history knows every value, and an entry can be retra
 
 ## Edit a place
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/edit-dark.webp">
   <img src="img/edit-light.webp" alt="The form to edit a place, with the position on the map next to it">
 </picture>
+</p>
 
 Change what you know better and leave the rest. Only what you change becomes an entry of yours. Click the map or drag the marker to set the position.
 
@@ -25,10 +27,12 @@ If somebody changes the place at the same time, the page takes over their values
 
 ### Opening hours
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/edit-hours-dark.webp">
   <img src="img/edit-hours-light.webp" alt="The editor for opening hours with several days and their times">
 </picture>
+</p>
 
 - If a place closes after midnight, enter the time of the next day, such as `02:00`.
 - **Copy to all days** saves typing.
@@ -39,10 +43,12 @@ If somebody changes the place at the same time, the page takes over their values
 
 ### Where you know it from
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/edit-origin-dark.webp">
   <img src="img/edit-origin-light.webp" alt="The fields for the origin of the values: a link, a note, the day, an end and the switch to pin">
 </picture>
+</p>
 
 At the end of the form you say where the values are from. It applies to everything that changes with this save.
 
@@ -59,26 +65,32 @@ Pictures come from Wikimedia Commons only. The page of the file names the author
 
 ## Decide a conflict
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/conflict-dark.webp">
   <img src="img/conflict-light.webp" alt="The page of a museum where a source gives other opening hours than the person who checked them">
 </picture>
+</p>
 
 Both values stand side by side with their origin. **Confirm my value** keeps yours, **Use the source** retracts it.
 
 ## Sources and history
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/sources-dark.webp">
   <img src="img/sources-light.webp" alt="The sources of a place: own values and imported records">
 </picture>
+</p>
 
 **Sources** shows your own values and every imported record. Here you retract an entry or undo a merge. A record that is *missing in the latest import* says nothing about whether the place still exists.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/history-dark.webp">
   <img src="img/history-light.webp" alt="The history of a place with who changed what and when">
 </picture>
+</p>
 
 **History** shows who changed what, with the value before and after.
 
@@ -98,10 +110,12 @@ No place is ever deleted, because others may have kept its identifier. The menu 
 
 ## Reports
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/reports-dark.webp">
   <img src="img/reports-light.webp" alt="Three reports with the buttons to fix, settle or decline them">
 </picture>
+</p>
 
 People report what they notice. A report changes nothing by itself.
 
@@ -111,10 +125,12 @@ People report what they notice. A report changes nothing by itself.
 
 ## Matching
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/matching-dark.webp">
   <img src="img/matching-light.webp" alt="A record of a source next to the place of the catalog that may be the same">
 </picture>
+</p>
 
 An import finds out which records mean the same place. When it is not certain, it asks here instead of guessing, the best known places first.
 

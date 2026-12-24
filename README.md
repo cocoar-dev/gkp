@@ -2,10 +2,12 @@
 
 A catalog of places that brings together what several sources know, and lets people correct it. It finds *“a pub near here that is open on Boxing Day at six”*, says where each fact is from, and never takes “nobody knows” for “no”.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/home-dark.webp">
   <img src="docs/img/home-light.webp" alt="The start page of GKP: a map of a sample city with a card to search on it, and below it kinds of places to choose from">
 </picture>
+</p>
 
 - **Search** by name, kind, street or area, in English and German, with typing errors, and by what is open at any moment.
 - **Care**: edit places with an origin for every value, settle contradictions between sources, answer the reports of others, merge doubles.

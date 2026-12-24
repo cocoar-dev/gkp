@@ -2,10 +2,12 @@
 
 Claude and other assistants can ask the catalog while you talk to them: *“Christmas Eve, after 6 pm: where can we still get something to eat?”* They use your sign-in, see what you may see, and can change nothing.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/connect-dark.webp">
   <img src="img/connect-light.webp" alt="The page to connect an assistant, with its address and an example of a question">
 </picture>
+</p>
 
 ## Connect one
 

@@ -10,10 +10,12 @@ What you see here depends on your [permissions](operation.md#permissions).
 
 ## State
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/state-dark.webp">
   <img src="img/state-light.webp" alt="The state of the service: one thing needs attention, everything else is fine">
 </picture>
+</p>
 
 The headline says whether something needs you. What does stands on top, with the way to fix it:
 
@@ -25,19 +27,23 @@ The headline says whether something needs you. What does stands on top, with the
 
 ## Activities
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/activities-dark.webp">
   <img src="img/activities-light.webp" alt="What was done, day by day, with who did it">
 </picture>
+</p>
 
 Everything that happened, the newest first. Narrow it to a topic, or click a name to see only what that person did. What a report says is only shown to people who may edit.
 
 ## People and services
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/people-dark.webp">
   <img src="img/people-light.webp" alt="Who uses the catalog, what they may do and how often they came in the last 30 days">
 </picture>
+</p>
 
 Who used the catalog in the last 30 days, what they may do and in which way they came: with the user interface, with an assistant or as a program. The service counts requests by day and forgets them after 90 days. It keeps no IP address, no path and nothing of what somebody looked for.
 
@@ -51,10 +57,12 @@ People and their groups are managed at the identity provider. **Manage users and
 
 ## Imports
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/imports-dark.webp">
   <img src="img/imports-light.webp" alt="New deliveries that wait for a check, and checked ones that are ready or blocked">
 </picture>
+</p>
 
 An [import tool](import.md) delivers, and a person decides:
 
@@ -66,9 +74,11 @@ What people entered stays. A place that is missing in a delivery is not closed.
 
 ## Data quality
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/quality-dark.webp">
   <img src="img/quality-light.webp" alt="How many places there are, how old the data of each region are and which facts are known">
 </picture>
+</p>
 
 How many places there are, how fresh each region is, and for how many places a fact is known. The numbers of open conflicts and matching cases show where care is worth it most.
