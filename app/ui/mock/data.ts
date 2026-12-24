@@ -51,6 +51,7 @@ export function record(source: string, claims: Record<string, JsonValue>, placeI
 
 const daily = (from: string, until: string, lastAdmission?: string): Schedule => ({
   weekly: [{ days: ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'], intervals: [{ from, until, ...(lastAdmission ? { lastAdmission } : {}) }] }],
+  publicHolidays: 'regular',
 });
 
 const museumHours: Schedule = {
@@ -78,6 +79,7 @@ const cafeHours: Schedule = {
     { days: ['mo', 'tu', 'we', 'th', 'fr'], intervals: [{ from: '07:30', until: '12:00' }, { from: '13:00', until: '19:00' }] },
     { days: ['sa'], intervals: [{ from: '08:00', until: '14:00' }] },
   ],
+  publicHolidays: 'regular',
 };
 
 const barHours: Schedule = {
@@ -86,6 +88,7 @@ const barHours: Schedule = {
     { days: ['fr', 'sa'], intervals: [{ from: '18:00', until: '02:00', lastAdmission: '01:30' }] },
     { days: ['mo', 'tu', 'su'], intervals: [] },
   ],
+  publicHolidays: 'regular',
 };
 
 type Row = [name: string, category: string, lat: number, lon: number, street: string | null, extra?: Record<string, JsonValue>];
@@ -99,7 +102,7 @@ const rows: Row[] = [
   ['Theater im Hof', 'theatre', 48.2074, 16.3712, 'Hofzeile 3', { website: 'https://theater-im-hof.example/' }],
   ['Turm der Winde', 'monument', 48.2115, 16.3735, 'Windplatz', {}],
   ['Hotel Silberlinde', 'hotel', 48.2005, 16.3632, 'Silbergasse 20', { opening_hours: daily('00:00', '24:00') as JsonValue, email: 'desk@silberlinde.example' }],
-  ['Markt an der Brücke', 'market', 48.1989, 16.3571, 'Brückenstraße 1', { opening_hours: { weekly: [{ days: ['fr', 'sa'], intervals: [{ from: '06:00', until: '14:00' }] }] } }],
+  ['Markt an der Brücke', 'market', 48.1989, 16.3571, 'Brückenstraße 1', { opening_hours: { weekly: [{ days: ['fr', 'sa'], intervals: [{ from: '06:00', until: '14:00' }] }], publicHolidays: 'regular' } }],
   ['Bar Nachtfalter', 'bar', 48.2062, 16.3768, 'Faltergasse 9', { opening_hours: barHours as JsonValue, features: [{ key: 'speakeasy', note: { de: 'Tür im Innenhof', en: 'door in the courtyard' } }] }],
   ['Kirche St. Aurelia', 'place_of_worship', 48.2129, 16.3681, 'Aureliaplatz 2', {}],
   ['Hallenbad Nordwind', 'swimming', 48.2203, 16.3622, 'Badgasse 5', { opening_hours: daily('08:00', '21:00', '20:00') as JsonValue }],

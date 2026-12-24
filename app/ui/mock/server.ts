@@ -161,6 +161,7 @@ function search(query: URLSearchParams): C.SearchAnswer {
 
 type Openable = Pick<C.PlaceProfile, 'operatingStatus' | 'openingHours'>;
 
+/** Every sample says that its hours hold on public holidays, so that no rule for them is needed here. */
 function hoursOfDay({ operatingStatus, openingHours: schedule }: Openable, date: string): C.HoursDay {
   if (operatingStatus === 'permanently_closed' || operatingStatus === 'temporarily_closed') {
     return { date, status: operatingStatus === 'permanently_closed' ? 'closed' : 'unknown', reason: operatingStatus, intervals: [] };
@@ -214,7 +215,7 @@ function hours(id: string, from: string, until: string, at: string | undefined):
   const days: C.HoursDay[] = [];
   for (let date = from; date <= until; date = addDays(date, 1)) days.push(hoursOfDay(place, date));
   const fact = place.facts.opening_hours;
-  return { id, revision, known: !!place.openingHours, state: fact?.state ?? 'known', timeZone: place.timeZone, holidaysKnown: false, source: fact?.source, days, opening: at ? openingAt(place, at) : undefined };
+  return { id, revision, known: !!place.openingHours, state: fact?.state ?? 'known', timeZone: place.timeZone, holidaysKnown: true, source: fact?.source, days, opening: at ? openingAt(place, at) : undefined };
 }
 
 function overview(): C.OverviewAnswer {
@@ -435,7 +436,7 @@ function state(): C.StateAnswer {
   });
   return {
     service: { version: '0.1.0', startedAt: started },
-    database: { version: '18.1', sizeBytes: 48_300_000, migration: '0012_administration' },
+    database: { version: '18.1', sizeBytes: 48_300_000, migration: '0014_sessions' },
     catalog: { revision, changedAt: started, places: active().length, openReviews: reviews.length, openReports: reports.filter((r) => r.status === 'open').length },
     backup: { finishedAt: started, succeeded: true, sizeBytes: 5_450_000, note: null, lastSuccessAt: started },
     signIn: { kind: 'development', answers: null },

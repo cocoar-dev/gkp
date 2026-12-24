@@ -40,12 +40,15 @@ The search understands names, kinds and places in one line, in English and Germa
 | You type | You get |
 |---|---|
 | `museum` | Museums, the best known first |
-| `pubs in Example Town` | Pubs there |
+| `pubs in Example Town` | Pubs there. A district will do as well. |
+| `cafés near Example Tower` | Cafés around that landmark |
 | `Example Books High Street` | The branch in that street |
 
 Move the map and choose **Search this area** to look somewhere else. **Filters** narrows the list to kinds of places and to features such as *Speakeasy*. The address of the page holds the whole search, so you can bookmark or send it.
 
 When nothing was found, the page says why. If no source was imported for an area, there may well be places that the catalog does not know.
+
+**Position doubtful** marks a place that is probably somewhere else, for example because its address does not fit its position. Such places come last.
 
 ### What is open then?
 
@@ -69,7 +72,7 @@ The hours of a place turn amber when it closes within the hour.
 </picture>
 </p>
 
-**Get there** opens the way in your map application. Below follow the opening hours, the facts and what is right next door.
+**Get there** opens the way in your map application. Below follow the opening hours, the facts and what is right next door. Each fact stands with its source: an import, or the person who entered it. **Not known** lists what nobody has said yet.
 
 ### Opening hours
 
@@ -80,7 +83,7 @@ The hours of a place turn amber when it closes within the hour.
 </picture>
 </p>
 
-Each day has a bar, and the line in it is now. Hours after midnight belong to the evening before. *Unknown* means that nobody has said anything about this day, never that the place is closed.
+Each day has a bar, and the line in it is now. Hours after midnight belong to the evening before. *Unknown* means that nobody has said anything about this day, never that the place is closed. That includes public holidays, unless somebody has said how the hours are then. Where the catalog does not know the holidays, the page says so.
 
 Below the hours stands who says so. **Checked by a person** means that somebody entered them by hand.
 

@@ -1,6 +1,6 @@
 # Run the service
 
-GKP is one container and needs PostgreSQL with PostGIS, nothing else. Each [release](https://github.com/cocoar-dev/gkp/releases) names its image, `ghcr.io/cocoar-dev/gkp:<version>`.
+GKP is one container and needs PostgreSQL with PostGIS, nothing else. Each [release](https://github.com/cocoar-dev/gkp/releases) names its image, `ghcr.io/cocoar-dev/gkp:<version>`, for linux/amd64. To run it you need the permission that the [license](../LICENSE) asks for.
 
 ## Start
 
@@ -41,7 +41,7 @@ A single caller gets at most three quarters of the turns, so that one program ca
 
 ### Map
 
-The streets come from [OpenFreeMap](https://openfreemap.org), so the browser of a user asks its server for them.
+The streets come from [OpenFreeMap](https://openfreemap.org), so the browser of a user asks its server for them. The pictures of places come from Wikimedia Commons in the same way.
 
 | Setting | Meaning |
 |---|---|
