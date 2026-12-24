@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Gkp.Platform.Identity;
@@ -114,7 +115,8 @@ internal static class IdentitySetup
         var settings = app.Services.GetRequiredService<AuthSettings>();
         app.MapGet("/auth/sign-in", async (HttpContext http, string? returnUrl) =>
         {
-            var target = IsLocal(returnUrl) ? returnUrl! : "/";
+            // Only a page of this site, so that a link to the sign-in cannot lead somewhere else.
+            var target = RedirectHttpResult.IsLocalUrl(returnUrl) ? returnUrl! : "/";
             if (!settings.HasProvider)
             {
                 http.Response.Redirect(target);
@@ -148,10 +150,6 @@ internal static class IdentitySetup
 
         app.MapSignInPage(settings);
     }
-
-    /// <summary>Only a path of this site, so that a link to the sign-in cannot lead somewhere else.</summary>
-    internal static bool IsLocal(string? url) =>
-        url is ['/', ..] && !url.StartsWith("//", StringComparison.Ordinal) && !url.Contains('\\') && !url.Any(char.IsControl);
 
     private static bool HasToken(HttpContext http) =>
         http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);

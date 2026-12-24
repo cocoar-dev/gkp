@@ -164,13 +164,4 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     [Fact]
     public void Refuses_a_map_that_would_change_the_policy() =>
         Assert.Throws<InvalidOperationException>(() => WebDefaults.MapSource("https://tiles.example; script-src */planet"));
-
-    [Theory]
-    [InlineData("/places?q=a", true)]
-    [InlineData("//evil.example", false)]
-    [InlineData("/\\evil.example", false)]
-    [InlineData("https://evil.example", false)]
-    [InlineData("/\t/evil.example", false)]
-    [InlineData(null, false)]
-    public void A_sign_in_leads_back_to_this_site(string? url, bool local) => Assert.Equal(local, IdentitySetup.IsLocal(url));
 }

@@ -7,7 +7,7 @@ const files = import.meta.glob<string>(
 );
 
 const svgs = Object.fromEntries(
-  Object.entries(files).map(([path, svg]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), svg.replace(/<!--.*?-->\s*/s, '').replace('stroke-width="2"', 'stroke-width="1.75"')]),
+  Object.entries(files).map(([path, svg]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), svg.slice(svg.indexOf('<svg')).replace('stroke-width="2"', 'stroke-width="1.75"')]),
 );
 
 export const iconSource = new CoarIconMapSource(svgs);

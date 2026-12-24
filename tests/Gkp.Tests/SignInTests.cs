@@ -34,6 +34,16 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         _provider.Dispose();
     }
 
+    [Theory]
+    [InlineData("/places?q=a", "/places?q=a")]
+    [InlineData("//evil.example", "/")]
+    [InlineData("/\\evil.example", "/")]
+    [InlineData("https://evil.example", "/")]
+    [InlineData("/\t/evil.example", "/")]
+    [InlineData("", "/")]
+    public async Task Leads_back_to_this_site_only(string asked, string target) =>
+        Assert.Equal(target, (await SignIn(asked)).Headers.Location!.OriginalString);
+
     private async Task<HttpResponseMessage> SignIn(string returnUrl = "/places")
     {
         var start = await _browser.GetAsync($"/auth/sign-in?returnUrl={Uri.EscapeDataString(returnUrl)}");
