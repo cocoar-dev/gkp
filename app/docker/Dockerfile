@@ -35,6 +35,9 @@ RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) e
       -p:SkipCargoBuild=true -p:EngineRid=$rid -p:EngineSource=/engine/libgkp_engine.so -p:Version=$VERSION
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
+# Without them the image has the name and the description of Ubuntu, on which it stands.
+LABEL org.opencontainers.image.title="GKP" \
+  org.opencontainers.image.description="A catalog of places that brings together what several sources know, and lets people correct it"
 WORKDIR /app
 COPY --from=platform /out ./
 COPY --from=ui /src/app/ui/dist ./wwwroot/
