@@ -106,7 +106,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
     private async Task<string> May() =>
         string.Join(' ', JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
 
-    private static object Person(params string[] permissions) => new { sub = "u2", name = "Browser User", permission = permissions };
+    private static object Person(params string[] permissions) => new { sub = "browser-user", name = "Browser User", permission = permissions };
 
     [Fact]
     public async Task Changed_permissions_hold_after_a_minute()
@@ -205,7 +205,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
     {
         _provider.User = new
         {
-            sub = "u2",
+            sub = "browser-user",
             name = "Browser User",
             resource_access = new { gkp = new { permissions = new[] { "gkp:edit" } }, other = new { permissions = new[] { "gkp:publish" } } },
         };
@@ -217,7 +217,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
     [Fact]
     public async Task The_use_of_a_session_is_counted_as_the_user_interface()
     {
-        _provider.User = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:admin" } };
+        _provider.User = new { sub = "browser-user", name = "Browser User", permission = new[] { "gkp:admin" } };
         await SignIn();
         // The page is no request to the API.
         await _browser.GetAsync("/");
@@ -225,7 +225,7 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         await _browser.GetAsync("/api/v1/overview");
         await _host.Services.GetRequiredService<UsageRecording>().Write();
         var caller = Assert.Single(JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/admin/callers")).RootElement.EnumerateArray());
-        Assert.Equal(("u2", "Browser User", "person"),
+        Assert.Equal(("browser-user", "Browser User", "person"),
             (caller.GetProperty("id").GetString(), caller.GetProperty("name").GetString(), caller.GetProperty("kind").GetString()));
         var use = Assert.Single(caller.GetProperty("uses").EnumerateArray());
         Assert.Equal(("web", JsonValueKind.Null, 2), (use.GetProperty("way").GetString(), use.GetProperty("client").ValueKind, use.GetProperty("requests").GetInt32()));

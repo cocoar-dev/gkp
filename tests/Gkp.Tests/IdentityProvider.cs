@@ -32,7 +32,7 @@ internal sealed class IdentityProvider : HttpMessageHandler
 
     public string Challenge { get; set; } = "";
 
-    public object User { get; set; } = new { sub = "u2", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } };
+    public object User { get; set; } = new { sub = "browser-user", name = "Browser User", permission = new[] { "gkp:edit", "other:all" } };
 
     /// <summary>The refresh token that counts now. Each one counts once.</summary>
     public string? Refresh { get; set; }
@@ -110,7 +110,7 @@ internal sealed class IdentityProvider : HttpMessageHandler
             Issuer = PlatformHost.Issuer,
             Audience = "gkp-ui",
             Expires = DateTime.UtcNow.AddMinutes(5),
-            Claims = new Dictionary<string, object> { ["sub"] = "u2", ["nonce"] = Nonce },
+            Claims = new Dictionary<string, object> { ["sub"] = "browser-user", ["nonce"] = Nonce },
             SigningCredentials = new(_key, SecurityAlgorithms.EcdsaSha256),
         }));
     }
