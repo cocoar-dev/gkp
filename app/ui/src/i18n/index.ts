@@ -32,7 +32,9 @@ export function createLocalization() {
 export function useText() {
   const service = useLocalization()!;
   const language = computed(() => service.language.value as Language);
-  const format = (options: Intl.DateTimeFormatOptions) => computed(() => new Intl.DateTimeFormat(language.value, options));
+  // Opening hours have the 24-hour clock in both languages, and plain English would write other times with AM and PM.
+  const locale = computed(() => (language.value === 'en' ? 'en-GB' : language.value));
+  const format = (options: Intl.DateTimeFormatOptions) => computed(() => new Intl.DateTimeFormat(locale.value, options));
   // A date without a time belongs to no time zone.
   const dayFormat = format({ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const weekdayFormat = format({ weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -64,7 +66,7 @@ export function useText() {
     dayOfWeek: (date: string) => weekdayFormat.value.format(new Date(`${date}T00:00:00Z`)),
     // 5 January 2026 was a Monday.
     weekday: (day: Weekday) => weekdayName.value.format(Date.UTC(2026, 0, 5 + ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].indexOf(day))),
-    monthDay: (day: string) => new Intl.DateTimeFormat(language.value, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`2024-${day}T00:00:00Z`)),
+    monthDay: (day: string) => new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`2024-${day}T00:00:00Z`)),
     /** The day of a moment, where the reader is. */
     date,
     ago(time: string): string {
