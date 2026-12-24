@@ -9,9 +9,9 @@ test('the administration opens with the state of the service', async ({ page }) 
   await expect(page).toHaveURL('/admin/state');
   await expect(page).toHaveTitle('Zustand · Ortskatalog');
   await expect(pages(page)).toHaveText(['Zustand', 'Tätigkeiten', 'Menschen und Dienste', 'Importe', 'Datenqualität']);
-  // The delivery of the samples is always too old.
+  // One delivery of the samples is always too old.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eine Sache braucht Aufmerksamkeit');
-  await expect(page.getByRole('list', { name: 'Was Aufmerksamkeit braucht' })).toContainText(/Overture Maps Places für sample-city ist \d+ Tage alt/);
+  await expect(page.getByRole('list', { name: 'Was Aufmerksamkeit braucht' })).toContainText(/OpenStreetMap für sample-city ist \d+ Tage alt/);
   await expect(page.getByText('Entwicklungsbenutzer, ohne Anmeldung')).toBeVisible();
   await page.getByRole('link', { name: 'Zu den Importen' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Importe');
@@ -50,7 +50,7 @@ test('the activities can be narrowed to a topic and to a person', async ({ page 
   await expect(page.getByText('Import geprüft')).toHaveCount(0);
   await page.getByRole('link', { name: 'Sam Probe' }).click();
   await expect(items).toHaveCount(1);
-  await expect(items).toContainText('Der Aufgang ist gerade gesperrt.');
+  await expect(items).toContainText('The stairs are closed at the moment.');
   await page.getByRole('button', { name: 'Nicht mehr nur Sam Probe zeigen' }).click();
   await expect(items).not.toHaveCount(1);
   await expect(page).toHaveURL(/topic=reports/);

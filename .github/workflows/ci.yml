@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   scripts:
-    name: Scripts and workflows
+    name: Scripts and documentation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,7 +32,7 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - run: ./check scripts
+      - run: ./check scripts docs
 
   audit:
     name: Dependencies
