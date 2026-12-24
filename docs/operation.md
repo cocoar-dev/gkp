@@ -1,6 +1,6 @@
 # Run the service
 
-GKP is one container and needs PostgreSQL with PostGIS, nothing else. Each [release](https://github.com/cocoar-dev/gkp/releases) names its image, `ghcr.io/cocoar-dev/gkp:<version>`, for linux/amd64. To run it you need the permission that the [license](../LICENSE) asks for.
+GKP is one container and needs PostgreSQL with PostGIS, nothing else. Each [release](https://github.com/cocoar-dev/gkp/releases) has an image for linux/amd64, `ghcr.io/cocoar-dev/gkp:<version>`. The image is private: whoever has the permission that the [license](../LICENSE) asks for gets access to it, and signs in with `docker login ghcr.io` before the first start.
 
 ## Start
 

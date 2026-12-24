@@ -10,12 +10,6 @@ version_prefix = "v"
 [changelog]
 owners = ["windischb"]
 body_template = '''
-## Container image
-
-```sh
-docker pull ghcr.io/cocoar-dev/gkp:{{ version }}
-```
-
 # Changes
 
 {{ changes }}
