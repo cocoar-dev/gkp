@@ -204,4 +204,11 @@ test.describe('on a phone', () => {
     await card.tap();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Museum am Lindenplatz');
   });
+
+  test('two opening times of a day leave room for the line of the day', async ({ page }) => {
+    await page.goto('/search?q=morgenrot');
+    await hits(page).first().click();
+    const day = page.getByRole('listitem').filter({ hasText: '07:30 – 12:00, 13:00 – 19:00' }).first();
+    expect((await day.locator('.line').boundingBox())!.width).toBeGreaterThan(110);
+  });
 });
