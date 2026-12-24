@@ -6,7 +6,7 @@ An import has two halves. The tool only delivers. The service checks the deliver
 
 ## Deliver
 
-The tool writes into the schema `intake` and nowhere else. Give it a role of its own with the rights of [importer-role.sql](../database/importer-role.sql).
+The tool is not in the container image. It runs from the source and needs the .NET SDK that [global.json](../global.json) names. It writes into the schema `intake` and nowhere else. Give it a role of its own with the rights of [importer-role.sql](../database/importer-role.sql).
 
 ```sh
 export GKP_IMPORT_CONNECTION="Host=…"

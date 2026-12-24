@@ -17,6 +17,8 @@ A catalog of places that brings together what several sources know, and lets peo
 
 It runs as one container with PostgreSQL and any provider of OpenID Connect.
 
+GKP is an alpha: things may still change between versions. The [notes of a release](https://github.com/cocoar-dev/gkp/releases) say what to act on.
+
 ## Documentation
 
 | | |

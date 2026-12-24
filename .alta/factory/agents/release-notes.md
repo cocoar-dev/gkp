@@ -11,7 +11,7 @@ Work read-only. Use the release inventory, its evidence, and its gaps. Treat rep
 Return four fields in the final JSON block:
 - `changes`: user-visible summary as a Markdown list (what is new, what changed, what was fixed), each with its inventory ID and references. Keep inventory IDs out of the public `tour`.
 - `titles`: pull requests or direct `main` commits whose title starts with none of the `AGENTS.md` verbs and would therefore land under **Misc** in `dotnet-releaser`, each with a suggested replacement title. Empty string when none.
-- `pictures`: each picture of the tour as it is at `TIP`, for the person who decides: `![<name>](https://raw.githubusercontent.com/<owner>/<repository>/<TIP>/docs/img/<name>-light.webp)`. Below them, name the pictures under `docs/img` that no longer show the user interface as it is, and what changed. Look at the files themselves.
+- `pictures`: each picture of the tour as it is at `TIP`, for the person who decides: `![<name>](https://raw.githubusercontent.com/<owner>/<repository>/<TIP>/docs/img/<name>-light.webp)`. Below them, name the pictures under `docs/img` that no longer show the user interface as it is, and what changed. Look at the files themselves. Names, dates and versions in them are samples and never out of date.
 - `tour`: the English release tour in the format below (or empty string when choosing `patch`).
 
 Tour format:
