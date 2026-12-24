@@ -229,7 +229,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
   gap: var(--coar-spacing-m);
   width: 400px;
   padding: 28px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
   box-shadow: var(--coar-shadow-l);
   transform: translateY(-50%);
@@ -260,7 +260,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 10px 8px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   color: inherit;
   text-decoration: none;
 }
@@ -272,7 +272,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 .cover {
   grid-column: 1 / -1;
   aspect-ratio: 4 / 5;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
 }
 
 .cover :deep(img) {
@@ -311,7 +311,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
   align-items: center;
   gap: var(--coar-spacing-m);
   padding: 10px 16px 10px 10px;
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
   color: inherit;
   text-decoration: none;
@@ -326,7 +326,7 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 .shot {
   width: 72px;
   height: 56px;
-  border-radius: var(--coar-radius-m);
+  border-radius: var(--coar-card-radius);
 }
 
 .words {
@@ -383,6 +383,11 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 
   .chart {
     height: 250px;
+  }
+
+  /* Above the part of the chart that the cartouche covers. */
+  .chart :deep(:is(.zoom, .maplibregl-ctrl-bottom-right)) {
+    translate: 0 -36px;
   }
 
   .cartouche {

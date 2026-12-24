@@ -181,7 +181,7 @@ summary {
 
 .rows > * {
   min-width: 0;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--row-surface, var(--coar-background-neutral-secondary));
 }
 
@@ -213,7 +213,7 @@ summary {
 }
 
 .maplibregl-ctrl-attrib {
-  border-top-left-radius: 8px;
+  border-top-left-radius: var(--coar-card-radius);
   background: color-mix(in srgb, var(--chart-land) 86%, transparent) !important;
   color: var(--chart-text) !important;
   font: 11px/1.4 var(--coar-font-family-body) !important;

@@ -385,7 +385,7 @@ defineExpose({
   align-self: flex-start;
   margin: 29px 0 0 -29px;
   padding: 5px 12px 6px;
-  border-radius: 16px;
+  border-radius: var(--coar-button-radius);
   background: var(--chart-paper);
   box-shadow: 0 1px 5px rgb(27 42 74 / 22%);
   color: var(--coar-text-accent-primary);

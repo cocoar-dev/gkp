@@ -157,7 +157,7 @@ li {
 .line {
   position: relative;
   height: 10px;
-  border-radius: 5px;
+  border-radius: var(--coar-button-radius);
   background: var(--chart-water);
 }
 
@@ -173,7 +173,7 @@ li {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 5px;
+  border-radius: var(--coar-button-radius);
   background: var(--chart-ink);
   opacity: 0.55;
 }

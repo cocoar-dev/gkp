@@ -69,7 +69,7 @@ watch(() => session.state, (state) => {
       <template #end>
         <CoarButton v-if="may('edit')" class="add" variant="secondary" size="s" icon-start="plus" :to="{ name: 'create' }" :aria-label="t('action.add')">{{ t('action.add') }}</CoarButton>
         <CoarPopover mode="click">
-          <CoarAvatar :name="session.me?.name" :initials="initials(session.me?.name ?? '')" size="s" clickable :aria-label="t('settings.title')" />
+          <CoarAvatar shape="square" :name="session.me?.name" :initials="initials(session.me?.name ?? '')" size="s" clickable :aria-label="t('settings.title')" />
           <template #content><SettingsPanel /></template>
         </CoarPopover>
       </template>
@@ -129,7 +129,7 @@ watch(() => session.state, (state) => {
   gap: 6px;
   min-height: 36px;
   padding: 0 12px;
-  border-radius: var(--coar-radius-full);
+  border-radius: var(--coar-button-radius);
   color: var(--coar-text-neutral-secondary);
   font-size: 15px;
   font-weight: 500;
@@ -187,7 +187,9 @@ main {
     display: inline;
   }
 
+  /* Only its sign, because the space for the thumb is as high as the bar. */
   .add {
+    --coar-background-neutral-secondary: transparent;
     aspect-ratio: 1;
     padding: 0;
   }

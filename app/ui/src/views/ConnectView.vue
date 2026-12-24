@@ -124,7 +124,7 @@ h1 {
   gap: 12px;
   padding: 8px 8px 8px 18px;
   border: 1px solid var(--coar-border-neutral-secondary);
-  border-radius: var(--coar-radius-l);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 
@@ -143,7 +143,7 @@ code {
   justify-self: end;
   max-width: 84%;
   padding: 14px 18px;
-  border-radius: 18px 18px 4px;
+  border-radius: var(--coar-card-radius);
   background: var(--chart-ink);
   color: var(--chart-paper);
 }
@@ -161,7 +161,7 @@ code {
   gap: 10px;
   max-width: 92%;
   padding: 16px 20px;
-  border-radius: 18px 18px 18px 4px;
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 
@@ -176,7 +176,7 @@ code {
   align-content: start;
   gap: 14px;
   padding: 26px 28px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 

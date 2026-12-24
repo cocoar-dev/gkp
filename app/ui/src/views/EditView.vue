@@ -407,7 +407,7 @@ onBeforeUnmount(() => {
 }
 
 .report {
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-secondary);
 }
 

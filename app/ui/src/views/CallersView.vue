@@ -67,7 +67,7 @@ const requests = (caller: CallerInfo) => caller.uses.reduce((sum, use) => sum + 
               <tr v-for="caller in callers" :key="caller.id">
                 <th scope="row">
                   <span class="who">
-                    <CoarAvatar v-if="kind === 'person'" :name="nameOf(caller)" :initials="initials(nameOf(caller))" size="s" />
+                    <CoarAvatar v-if="kind === 'person'" shape="square" :name="nameOf(caller)" :initials="initials(nameOf(caller))" size="s" />
                     <CoarIcon v-else name="server" size="m" />
                     <span>
                       {{ nameOf(caller) }}

@@ -45,7 +45,7 @@ const closed = computed(() => props.place.operatingStatus === 'temporarily_close
   gap: 12px;
   min-height: 52px;
   padding: 6px 12px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   color: inherit;
   text-decoration: none;
 }

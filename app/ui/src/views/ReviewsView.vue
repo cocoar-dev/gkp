@@ -174,7 +174,7 @@ async function next(decided: number): Promise<void> {
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   color: inherit;
   text-decoration: none;
 }

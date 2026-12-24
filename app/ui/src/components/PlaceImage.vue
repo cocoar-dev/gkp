@@ -33,7 +33,7 @@ figure {
 img {
   width: 100%;
   aspect-ratio: 3 / 2;
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-secondary);
   object-fit: cover;
 }
