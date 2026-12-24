@@ -315,7 +315,7 @@ export const en: typeof de = {
     exceptionNote: 'Occasion',
     holidays: 'On public holidays',
     holidaysUnknown: 'Unknown',
-    holidaysRegular: 'As on other days',
+    holidaysRegular: 'As usual',
     holidaysClosed: 'Closed',
     validFrom: 'Schedule applies from',
     validUntil: 'Schedule applies until',
