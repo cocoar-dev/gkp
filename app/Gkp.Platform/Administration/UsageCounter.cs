@@ -95,7 +95,10 @@ internal sealed class UsageCounter
 
 internal static class UsageCount
 {
-    /// <summary>Comes after the authorization, so that it only counts who was let in.</summary>
+    /// <summary>
+    /// Comes after the authorization, so that it only counts who was let in. An account without a permission may only ask who it is, and
+    /// is not counted: the provider may have many that have nothing to do with this service.
+    /// </summary>
     public static void UseUsageCount(this WebApplication app)
     {
         var counter = app.Services.GetRequiredService<UsageCounter>();
@@ -106,7 +109,8 @@ internal static class UsageCount
             var agent = http.Request.Path.StartsWithSegments(AgentEndpoint.Path);
             if ((agent || http.Request.Path.StartsWithSegments("/api"))
                 && http.GetEndpoint() is { } endpoint && endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null
-                && http.User.Find("sub", "client_id") is { } identifier)
+                && http.User.Find("sub", "client_id") is { } identifier
+                && permissions.Of(http.User) is { Count: > 0 } granted)
             {
                 var way = agent ? UsageCounter.Agent
                     : http.User.Identity?.AuthenticationType is IdentitySetup.Provider or DevelopmentHandler.SchemeName ? UsageCounter.Web
@@ -116,7 +120,7 @@ internal static class UsageCount
                     way == UsageCounter.Web
                         ? new(identifier, way, null, DateOnly.FromDateTime(now.UtcDateTime))
                         : new(identifier, way, http.User.Find("client_id", "azp"), DateOnly.FromDateTime(now.UtcDateTime), http.User.Find(AccessDirectory.ConnectionClaim)),
-                    new(http.User.Find("name", "preferred_username"), permissions.Of(http.User), now, now, 1));
+                    new(http.User.Find("name", "preferred_username"), granted, now, now, 1));
             }
 
             return next(http);

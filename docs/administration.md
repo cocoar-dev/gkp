@@ -45,7 +45,7 @@ Everything that happened, the newest first. Narrow it to a topic, or click a nam
 </picture>
 </p>
 
-Who used the catalog in the last 30 days, what they may do and in which way they came: with the user interface, with an assistant or as a program. The service counts requests by day and forgets them after 90 days. It keeps no IP address, no path and nothing of what somebody looked for.
+Who used the catalog in the last 30 days, what they may do and in which way they came: with the user interface, with an assistant or as a program. The service counts requests by day and forgets them after 90 days. It keeps no IP address, no path and nothing of what somebody looked for. Whoever signs in without a permission for GKP is not noted.
 
 With [Modgud](https://github.com/cocoar-dev/modgud) as the identity provider, the page also shows
 
