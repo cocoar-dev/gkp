@@ -22,6 +22,8 @@ test('the first page shows the region with its places and leads to a search', as
 });
 
 test('the first page shows results while somebody types', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   await expect(page.getByRole('region', { name: /Karte mit \d+ Orten/ })).toBeVisible();
   await question(page).fill('museum');
@@ -47,6 +49,7 @@ test('the first page shows results while somebody types', async ({ page }) => {
   await question(page).fill('zoo waldrand');
   await hits(page).getByRole('link').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zoo am Waldrand');
+  expect(errors).toEqual([]);
 });
 
 test('the preview of the first page leads to all results', async ({ page }) => {
