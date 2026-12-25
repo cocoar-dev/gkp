@@ -33,6 +33,14 @@ const scenes: Record<string, Scene> = {
   'sign-in': { path: '/', user: 'nobody' },
   home: { path: '/', user: 'reporter' },
   'home-phone': { path: '/', user: 'reporter', phone: true },
+  'home-typing': {
+    path: '/',
+    user: 'reporter',
+    steps: async (page) => {
+      await page.getByRole('textbox', { name: 'Search places' }).fill('ca');
+      await page.getByRole('list', { name: 'Search results' }).waitFor();
+    },
+  },
   search: { path: `/search?${CITY}`, user: 'reporter' },
   'search-open': { path: `/search?${CITY}&open=yes&at=2026-12-26T18:00`, user: 'reporter' },
   'search-phone': { path: `/search?${CITY}`, user: 'reporter', phone: true },

@@ -21,6 +21,42 @@ test('the first page shows the region with its places and leads to a search', as
   await expect(hits(page)).toHaveCount(1);
 });
 
+test('the first page shows results while somebody types', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: /Karte mit \d+ Orten/ })).toBeVisible();
+  await question(page).fill('museum');
+  await expect(hits(page).filter({ hasText: 'Museum am Lindenplatz' })).toBeVisible();
+  await expect(page).toHaveURL('/');
+
+  await page.keyboard.press('Escape');
+  await expect(hits(page)).toHaveCount(0);
+  await expect(question(page)).toBeFocused();
+
+  await question(page).fill('zoo waldrand');
+  await expect(hits(page)).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await expect(hits(page).getByRole('link')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(question(page)).toBeFocused();
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(hits(page)).toHaveCount(0);
+
+  await question(page).fill('gibt es nicht');
+  await expect(page.getByText('Kein Treffer')).toBeVisible();
+
+  await question(page).fill('zoo waldrand');
+  await hits(page).getByRole('link').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zoo am Waldrand');
+});
+
+test('the preview of the first page leads to all results', async ({ page }) => {
+  await page.goto('/');
+  await question(page).fill('museum');
+  await page.getByRole('button', { name: 'Alle zeigen' }).click();
+  await expect(page).toHaveURL(/\/search\?q=museum/);
+  await expect(hits(page).filter({ hasText: 'Museum am Lindenplatz' })).toBeVisible();
+});
+
 test('the position of the user is asked for by a click only, and finds what is around it', async ({ page, context }) => {
   await context.setGeolocation({ latitude: 48.21012, longitude: 16.36531 });
   await page.goto('/');

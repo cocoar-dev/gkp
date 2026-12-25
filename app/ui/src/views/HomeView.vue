@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { CoarButton, CoarIcon, CoarTextInput, useToast } from '@cocoar/vue-ui';
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue';
+import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api/client';
 import type { OverviewAnswer, PlaceSummary, Position } from '../api/contracts';
 import OpenState from '../components/OpenState.vue';
 import PlaceMap from '../components/PlaceMap.vue';
 import PlacePicture from '../components/PlacePicture.vue';
+import SearchPreview from '../components/SearchPreview.vue';
 import { useCategoryName } from '../components/category-name';
 import { inLanguage } from '../domain/attributes';
 import { longestWord } from '../domain/names';
@@ -61,6 +62,29 @@ const open = (id: string) => ({ name: 'place', params: { id } });
 function ask(): void {
   const q = text.value.trim();
   void router.push(q ? find({ q }) : find({ area: map.value?.area() ?? null }));
+}
+
+const question = useTemplateRef('question');
+/** The preview shows while the focus is in the field or in the preview itself. */
+const asking = ref(false);
+watch(text, () => (asking.value = true));
+
+function left({ relatedTarget }: FocusEvent): void {
+  if (!question.value!.contains(relatedTarget as Node | null)) asking.value = false;
+}
+
+/** The arrows lead from the field through the results and back. */
+function step(event: KeyboardEvent, by: number): void {
+  const stops = [...question.value!.querySelectorAll<HTMLElement>('input, .preview :is(a, button)')];
+  const next = stops[stops.indexOf(document.activeElement as HTMLElement) + by];
+  if (stops.length === 1) return;
+  event.preventDefault();
+  next?.focus();
+}
+
+function dismiss(): void {
+  question.value!.querySelector('input')!.focus();
+  asking.value = false;
 }
 
 async function askNearby(): Promise<void> {
@@ -141,9 +165,12 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
         <h1 class="display" :style="{ '--longest': longestWord(title) }">{{ title }}</h1>
         <p v-if="overview" class="quiet num">{{ overview.places ? counted('home.places', overview.places) : t('home.nothing') }}</p>
         <label class="visually-hidden" for="question">{{ t('home.ask') }}</label>
-        <CoarTextInput id="question" v-model="text" size="l" :placeholder="t('search.placeholder')" clearable>
-          <template #prefix><CoarIcon name="search" size="m" /></template>
-        </CoarTextInput>
+        <div ref="question" class="question" @focusin="asking = true" @focusout="left" @keydown.down="step($event, 1)" @keydown.up="step($event, -1)" @keydown.esc="dismiss">
+          <CoarTextInput id="question" v-model="text" size="l" :placeholder="t('search.placeholder')" autocomplete="off" clearable>
+            <template #prefix><CoarIcon name="search" size="m" /></template>
+          </CoarTextInput>
+          <SearchPreview v-if="asking && text.trim().length > 1" class="preview" :text="text.trim()" :center="() => map?.center() ?? null" @all="ask" />
+        </div>
         <div class="row">
           <CoarButton size="s" variant="secondary" icon-start="clock" type="button" @click="router.push(find({ open: 'yes', area: map?.area() ?? null }))">{{ t('search.open.now') }}</CoarButton>
           <CoarButton size="s" variant="secondary" icon-start="locate-fixed" type="button" @click="askNearby">{{ t('search.near') }}</CoarButton>
@@ -223,6 +250,8 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 .cartouche {
   container-type: inline-size;
   position: absolute;
+  /* The preview reaches over what follows the chart. */
+  z-index: 1;
   top: 50%;
   left: max(24px, calc((100% - 1240px) / 2 + 24px));
   display: grid;
@@ -233,6 +262,18 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
   background: var(--coar-background-neutral-primary);
   box-shadow: var(--coar-shadow-l);
   transform: translateY(-50%);
+}
+
+.question {
+  position: relative;
+}
+
+.preview {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
 }
 
 .cartouche h1 {
@@ -392,7 +433,6 @@ const from = computed<TextKey>(() => (here.value ? 'home.from.here' : 'home.from
 
   .cartouche {
     position: relative;
-    z-index: 1;
     top: auto;
     left: auto;
     width: auto;
