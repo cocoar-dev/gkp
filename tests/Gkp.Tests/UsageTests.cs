@@ -69,6 +69,8 @@ public sealed class UsageTests(Platform platform, DatabaseServer server) : Platf
         using var refused = Client(stranger, permissions: "other");
         using var client = Client(reader);
         Assert.Equal(HttpStatusCode.Forbidden, (await refused.GetAsync("/api/v1/places?q=a")).StatusCode);
+        // The user interface asks this after every sign-in, to say that the account has no permission.
+        Assert.Equal(HttpStatusCode.OK, (await refused.GetAsync("/api/v1/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/admin/state")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/data")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/nothing")).StatusCode);
