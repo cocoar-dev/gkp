@@ -9,9 +9,20 @@
 
 The start page shows the best known places around the middle of the map. A filled dot is open right now, a hollow one is closed or its hours are not known.
 
-- Type what you look for: a name, a kind of place or a street.
+- Type what you look for: a name, a kind of place or a street. The first results [show while you type](#results-while-you-type).
 - **Open now** and **Nearby** lead straight to an answer.
 - Further down you choose by mood, and see what is open within a walk of about twenty minutes.
+
+### Results while you type
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/home-typing-dark.webp">
+  <img src="img/home-typing-light.webp" alt="The start page with a text in the search field, and below the field the first results with small pictures and their opening state">
+</picture>
+</p>
+
+Choose a result to open its page. **Enter** or **Show all** leads to the whole [search](#search) with its map. The arrow keys move through the results, and Escape closes them.
 
 ## Sign in
 

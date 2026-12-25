@@ -21,6 +21,8 @@ const props = defineProps<{
   moment?: boolean;
   /** Its distances are from where the user is. */
   walk?: boolean;
+  /** Only what tells it from others, for a short list. */
+  compact?: boolean;
 }>();
 
 const { t, language } = useText();
@@ -31,12 +33,12 @@ const about = computed(() => inLanguage(props.place.shortDescription, language.v
 </script>
 
 <template>
-  <RouterLink :to="to" class="hit" :class="{ highlighted }">
+  <RouterLink :to="to" class="hit" :class="{ highlighted, compact }">
     <PlacePicture :image="place.image" :category="place.category" class="shot" />
     <span class="words">
       <span class="place-name">{{ place.name }}</span>
       <span class="line">{{ kind }}</span>
-      <span v-if="about" class="line about">{{ about }}</span>
+      <span v-if="about && !compact" class="line about">{{ about }}</span>
       <span class="now">
         <OpenState :opening="place.opening" :operating-status="place.operatingStatus" :moment="moment" />
         <span v-if="walk && place.metres != null" class="num">{{ t('walk.minutes', { count: walkMinutes(place.metres) }) }}</span>
@@ -45,7 +47,9 @@ const about = computed(() => inLanguage(props.place.shortDescription, language.v
         <StatusText v-if="place.positionDoubtful" tone="warning">{{ t('place.doubtful') }}</StatusText>
         <StatusText v-if="place.conflicts.length" tone="warning">{{ t('place.conflict') }}</StatusText>
       </span>
-      <CoarTag v-for="feature in place.features" :key="feature.key" size="s" variant="accent" class="feature">{{ featureText(feature) }}</CoarTag>
+      <template v-if="!compact">
+        <CoarTag v-for="feature in place.features" :key="feature.key" size="s" variant="accent" class="feature">{{ featureText(feature) }}</CoarTag>
+      </template>
       <slot />
     </span>
   </RouterLink>
@@ -82,6 +86,16 @@ const about = computed(() => inLanguage(props.place.shortDescription, language.v
 .shot {
   width: 104px;
   height: 84px;
+}
+
+.compact {
+  grid-template-columns: 72px minmax(0, 1fr);
+  padding: 6px;
+}
+
+.compact .shot {
+  width: 72px;
+  height: 60px;
 }
 
 .words {
