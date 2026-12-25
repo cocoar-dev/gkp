@@ -70,7 +70,8 @@ const asking = ref(false);
 watch(text, () => (asking.value = true));
 
 function left({ relatedTarget }: FocusEvent): void {
-  if (!question.value!.contains(relatedTarget as Node | null)) asking.value = false;
+  // A result that leads to another page loses the focus when this one is gone already.
+  if (!question.value?.contains(relatedTarget as Node | null)) asking.value = false;
 }
 
 /** The arrows lead from the field through the results and back. */
