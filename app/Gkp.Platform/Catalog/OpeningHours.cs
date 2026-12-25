@@ -61,7 +61,7 @@ public sealed class OpeningHours(CatalogReader catalog, PlaceReader places, Cata
         DateOnly.FromDayNumber(Math.Clamp(day.DayNumber + days, DateOnly.MinValue.DayNumber, DateOnly.MaxValue.DayNumber));
 
     private static HoursCalendar? Calendar(string zone, DateOnly from, DateOnly until) => HolidayCalendar.Holidays(zone, from, until) is { } holidays
-        ? new([.. holidays.Select(Iso)], [.. HolidayCalendar.SpecialDays(from, until).Select(Iso)])
+        ? new([.. holidays.Select(Iso)], [.. HolidayCalendar.SpecialDays(zone, from, until).Select(Iso)])
         : null;
 
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
