@@ -10,7 +10,7 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
     public async Task A_delivery_arrives_complete()
     {
         var file = Files.Write(string.Join(",\n", Files.Named("a", 10.5, 50.5, "A"), Files.Named("b", 10.6, 50.6, "B")));
-        using var places = OvertureRelease.Open(file, "2026-01-31.0", Files.Area);
+        using var places = OvertureRelease.Open(file, "2026-01-31.0", new Area(Files.Area));
         File.Delete(file);
 
         var (batch, records) = await Intake.DeliverAsync(database.Importer, Delivery("complete"), places.Read());
@@ -26,6 +26,22 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
         Assert.Equal(
             """{"name": "A", "position": {"lat": 50.5, "lon": 10.5}, "source_datasets": [{"dataset": "meta", "license": "CDLA-Permissive-2.0"}]}""",
             await database.ReadAsync<string>($"select claims::text from intake.record where batch_id = {batch} and external_id = 'a'"));
+    }
+
+    [Fact]
+    public async Task A_delivery_says_which_land_it_covers()
+    {
+        var delivery = Delivery("border") with { Area = Area.Parse(AreaTests.Triangle) };
+
+        await Intake.DeliverAsync(database.Importer, delivery, [Record("a")]);
+
+        Assert.Equal(
+            "true true false",
+            await database.ReadAsync<string>("""
+                select concat_ws(' ', st_isvalid(area)::text, st_covers(area, 'srid=4326;point(10.2 50.2)')::text,
+                  st_covers(area, 'srid=4326;point(10.8 50.8)')::text)
+                from intake.batch where region = 'border'
+                """));
     }
 
     [Fact]
@@ -71,7 +87,7 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
     }
 
-    private static Delivery Delivery(string region) => new("overture", "2026-01-31.0", region, Files.Area, RetrievedAt);
+    private static Delivery Delivery(string region) => new("overture", "2026-01-31.0", region, new Area(Files.Area), RetrievedAt);
 
     private static SourceRecord Record(string id) =>
         new(id, new Claims { Name = id, Position = new Position(50.5, 10.5), SourceDatasets = [new("meta", "CDLA-Permissive-2.0")] }, 0.5);

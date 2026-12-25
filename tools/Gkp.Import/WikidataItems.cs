@@ -45,10 +45,10 @@ internal sealed partial class WikidataItems : ISource
     /// <summary>The day it was read: the items change all the time, and nobody numbers their versions.</summary>
     public string Release { get; }
 
-    internal static async Task<WikidataItems> DownloadAsync(Arguments arguments)
+    internal static async Task<WikidataItems> DownloadAsync(Arguments arguments, Area area)
     {
         string[] ids;
-        using (var extract = await OsmExtract.DownloadAsync(arguments))
+        using (var extract = await OsmExtract.DownloadAsync(arguments, area))
         {
             // Some places name several items, and then nothing says which one is meant.
             ids = [.. extract.Read().Select(r => r.Claims.SourceWikidata).OfType<string>().Where(id => ItemId().IsMatch(id))

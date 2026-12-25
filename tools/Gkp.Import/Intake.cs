@@ -5,7 +5,7 @@ using NpgsqlTypes;
 
 namespace Gkp.Import;
 
-internal sealed record Delivery(string Source, string Release, string Region, Bounds Bounds, DateTimeOffset RetrievedAt);
+internal sealed record Delivery(string Source, string Release, string Region, Area Area, DateTimeOffset RetrievedAt);
 
 internal static class Intake
 {
@@ -24,7 +24,7 @@ internal static class Intake
         await using var open = new NpgsqlCommand(
             """
             insert into intake.batch (source_key, release, region, area, tool, retrieved_at)
-            values ($1, $2, $3, st_makeenvelope($4, $5, $6, $7, 4326), $8, $9)
+            values ($1, $2, $3, st_geomfromtext($4, 4326), $5, $6)
             returning id
             """,
             connection)
@@ -34,10 +34,7 @@ internal static class Intake
                 new() { Value = delivery.Source },
                 new() { Value = delivery.Release },
                 new() { Value = delivery.Region },
-                new() { Value = delivery.Bounds.West },
-                new() { Value = delivery.Bounds.South },
-                new() { Value = delivery.Bounds.East },
-                new() { Value = delivery.Bounds.North },
+                new() { Value = delivery.Area.WellKnownText },
                 new() { Value = $"Gkp.Import {typeof(Intake).Assembly.GetName().Version!.ToString(3)}" },
                 new() { Value = delivery.RetrievedAt },
             },

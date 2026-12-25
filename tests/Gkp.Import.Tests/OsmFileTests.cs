@@ -36,8 +36,8 @@ public sealed class OsmFileTests
         var undated = Write(OsmFiles.Header(null, Files.Area));
         try
         {
-            Assert.Throws<InvalidDataException>(() => OsmExtract.Open(tooSmall, null, Files.Area, null));
-            Assert.Throws<UsageException>(() => OsmExtract.Open(undated, null, Files.Area, null));
+            Assert.Throws<InvalidDataException>(() => OsmExtract.Open(tooSmall, null, new Area(Files.Area), null));
+            Assert.Throws<UsageException>(() => OsmExtract.Open(undated, null, new Area(Files.Area), null));
         }
         finally
         {
@@ -56,7 +56,7 @@ public sealed class OsmFileTests
             .. OsmFiles.Triangle([(50.2, 10.2), (50.2, 10.4), (50.4, 10.3)], ("name", "Park"), ("leisure", "park"))]);
         try
         {
-            using var places = OsmExtract.Open(path, null, Files.Area, null);
+            using var places = OsmExtract.Open(path, null, new Area(Files.Area), null);
 
             var record = Assert.Single(places.Read());
             Assert.Equal("2026-01-31", places.Release);

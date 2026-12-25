@@ -5,7 +5,8 @@ namespace Gkp.Import;
 
 /// <param name="Release">The version to read. Null for the latest, or for what the file says.</param>
 /// <param name="File">The extract of OpenStreetMap: a path or an address. Null for Overture. For Wikidata it says which items the places have.</param>
-internal sealed partial record Arguments(string Source, string Region, Bounds Bounds, string? Release = null, string? File = null)
+/// <param name="Border">The address of the border of the region, when it has no bounds.</param>
+internal sealed partial record Arguments(string Source, string Region, Bounds? Bounds, string? Release = null, string? File = null, string? Border = null)
 {
     internal const string Overture = "overture";
 
@@ -60,11 +61,13 @@ internal sealed partial record Arguments(string Source, string Region, Bounds Bo
         var known = Import.Region.Known.GetValueOrDefault(region);
         var bounds = options.TryGetValue("--bbox", out var bbox) ? ParseBounds(bbox)
             : known is { Bounds: [var west, var south, var east, var north] } ? new Bounds(west, south, east, north)
+            : known is { Border: not null } ? null
             : throw new UsageException($"The region '{region}' needs --bbox. Without it: {string.Join(", ", Import.Region.Known.Keys)}.");
+        var border = bounds is null ? known!.Border : null;
         var release = options.GetValueOrDefault("--release");
         return source == Overture
-            ? new Arguments(source, region, bounds, OvertureVersion(release))
-            : new Arguments(source, region, bounds, OsmDate(release), ExtractFile(options.GetValueOrDefault("--file") ?? known?.Osm));
+            ? new Arguments(source, region, bounds, OvertureVersion(release), Border: border)
+            : new Arguments(source, region, bounds, OsmDate(release), ExtractFile(options.GetValueOrDefault("--file") ?? known?.Osm), border);
     }
 
     private static string? OvertureVersion(string? release) =>

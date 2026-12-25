@@ -124,10 +124,5 @@ internal sealed partial class OsmTags(IReadOnlyDictionary<string, string> tags)
     [GeneratedRegex(@"^[a-z-]{2,12}:(?!List of |Liste )(?<title>[^#:/]+?)(?:[ _]\([^()]*\))?$")]
     private static partial Regex Article();
 
-    private static List<string> LoadVisitable()
-    {
-        using var file = typeof(OsmTags).Assembly.GetManifestResourceStream("source-categories.json")!;
-        using var categories = JsonDocument.Parse(file);
-        return [.. categories.RootElement.GetProperty("osm").EnumerateObject().Select(category => category.Name)];
-    }
+    private static List<string> LoadVisitable() => [.. SourceCategories.Of(Arguments.Osm).Keys];
 }

@@ -13,14 +13,16 @@ internal sealed class OvertureRelease : ISource
 
     private readonly DuckDBConnection _connection = new("Data Source=:memory:");
 
-    private readonly Bounds _bounds;
+    private readonly Area _area;
 
     private int _skipped;
 
-    private OvertureRelease(string release, Bounds bounds)
+    private int _businesses;
+
+    private OvertureRelease(string release, Area area)
     {
         Release = release;
-        _bounds = bounds;
+        _area = area;
         _connection.Open();
     }
 
@@ -36,9 +38,9 @@ internal sealed class OvertureRelease : ISource
         return catalog.RootElement.GetProperty("latest").GetString()!;
     }
 
-    internal static OvertureRelease Download(string release, Bounds bounds)
+    internal static OvertureRelease Download(string release, Area area)
     {
-        var places = new OvertureRelease(release, bounds);
+        var places = new OvertureRelease(release, area);
         try
         {
             places.Execute("install httpfs; load httpfs; set s3_region = 'us-west-2'");
@@ -52,16 +54,16 @@ internal sealed class OvertureRelease : ISource
         }
     }
 
-    internal static OvertureRelease Open(string files, string release, Bounds bounds)
+    internal static OvertureRelease Open(string files, string release, Area area)
     {
-        var places = new OvertureRelease(release, bounds);
+        var places = new OvertureRelease(release, area);
         places.Load(files);
         return places;
     }
 
     public IEnumerable<SourceRecord> Read()
     {
-        _skipped = 0;
+        _skipped = _businesses = 0;
         using var command = _connection.CreateCommand();
         command.CommandText = "select id, point, confidence, claims from place";
         using var reader = command.ExecuteReader();
@@ -72,8 +74,14 @@ internal sealed class OvertureRelease : ISource
             var position = ReadPoint(id, point);
 
             // The boxes in the files are rounded outwards and only narrow down what is read.
-            if (!_bounds.Contain(position))
+            if (!_area.Contain(position))
             {
+                continue;
+            }
+
+            if (reader.IsDBNull(3))
+            {
+                _businesses++;
                 continue;
             }
 
@@ -89,28 +97,35 @@ internal sealed class OvertureRelease : ISource
         }
     }
 
-    public IEnumerable<string> Report() => [$"{_skipped} skipped without a usable name"];
+    public IEnumerable<string> Report() => [$"{_businesses} businesses left out, {_skipped} skipped without a usable name"];
 
     public void Dispose() => _connection.Dispose();
 
     private void Load(string files)
     {
         using var command = _connection.CreateCommand();
+        // The last kind the catalog knows is the most specific one, as the service has it.
         command.CommandText = """
             create temp table place as
             select id, st_aswkb(geometry) as point, confidence,
-              to_json({
+              case when list_filter(taxonomy.hierarchy, lambda kind: list_contains(from_json($known, '["varchar"]'), kind))[-1]
+                in (select unnest(from_json($businesses, '["varchar"]'))) then null
+              else to_json({
                 names: names, taxonomy: taxonomy, addresses: addresses, websites: websites, emails: emails, phones: phones,
                 operating_status: operating_status, sources: sources
-              })::varchar as claims
+              })::varchar end as claims
             from read_parquet($files, hive_partitioning = false)
             where bbox.xmax >= $west and bbox.xmin <= $east and bbox.ymax >= $south and bbox.ymin <= $north
             """;
+        var categories = SourceCategories.Of(Arguments.Overture);
         command.Parameters.Add(new DuckDBParameter("files", files));
-        command.Parameters.Add(new DuckDBParameter("west", _bounds.West));
-        command.Parameters.Add(new DuckDBParameter("south", _bounds.South));
-        command.Parameters.Add(new DuckDBParameter("east", _bounds.East));
-        command.Parameters.Add(new DuckDBParameter("north", _bounds.North));
+        command.Parameters.Add(new DuckDBParameter("known", JsonSerializer.Serialize(categories.Keys)));
+        command.Parameters.Add(new DuckDBParameter("businesses", JsonSerializer.Serialize(
+            categories.Where(category => category.Value == SourceCategories.LeftOut).Select(category => category.Key))));
+        command.Parameters.Add(new DuckDBParameter("west", _area.Bounds.West));
+        command.Parameters.Add(new DuckDBParameter("south", _area.Bounds.South));
+        command.Parameters.Add(new DuckDBParameter("east", _area.Bounds.East));
+        command.Parameters.Add(new DuckDBParameter("north", _area.Bounds.North));
         command.ExecuteNonQuery();
     }
 
