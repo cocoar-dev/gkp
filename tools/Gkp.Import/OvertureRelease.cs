@@ -65,6 +65,8 @@ internal sealed class OvertureRelease : ISource
     {
         _skipped = _businesses = 0;
         using var command = _connection.CreateCommand();
+        // Otherwise the whole result lies in memory a second time, which for a country is gigabytes.
+        command.UseStreamingMode = true;
         command.CommandText = "select id, point, confidence, claims from place";
         using var reader = command.ExecuteReader();
         while (reader.Read())
