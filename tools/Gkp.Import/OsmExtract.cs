@@ -8,7 +8,7 @@ internal sealed class OsmExtract : ISource
 {
     private readonly DuckDBConnection _connection = new("Data Source=:memory:");
 
-    private readonly Bounds _bounds;
+    private readonly Area _area;
 
     private readonly string? _country;
 
@@ -20,10 +20,10 @@ internal sealed class OsmExtract : ISource
 
     private int _withHours;
 
-    private OsmExtract(string release, Bounds bounds, string? country)
+    private OsmExtract(string release, Area area, string? country)
     {
         Release = release;
-        _bounds = bounds;
+        _area = area;
         _country = country;
         _connection.Open();
     }
@@ -32,12 +32,12 @@ internal sealed class OsmExtract : ISource
 
     public string Release { get; }
 
-    internal static async Task<OsmExtract> DownloadAsync(Arguments arguments)
+    internal static async Task<OsmExtract> DownloadAsync(Arguments arguments, Area area)
     {
         var country = Region.Known.GetValueOrDefault(arguments.Region)?.Country;
         if (!arguments.File!.StartsWith("https://", StringComparison.Ordinal))
         {
-            return Open(arguments.File, arguments.Release, arguments.Bounds, country);
+            return Open(arguments.File, arguments.Release, area, country);
         }
 
         // Read several times, so it is not read over the network.
@@ -51,7 +51,7 @@ internal sealed class OsmExtract : ISource
                 await source.CopyToAsync(target);
             }
 
-            return Open(path, arguments.Release, arguments.Bounds, country);
+            return Open(path, arguments.Release, area, country);
         }
         finally
         {
@@ -59,7 +59,7 @@ internal sealed class OsmExtract : ISource
         }
     }
 
-    internal static OsmExtract Open(string path, string? release, Bounds bounds, string? country)
+    internal static OsmExtract Open(string path, string? release, Area area, string? country)
     {
         OsmFile file;
         using (var stream = File.OpenRead(path))
@@ -67,20 +67,20 @@ internal sealed class OsmExtract : ISource
             file = OsmFile.Read(stream);
         }
 
-        if (file.Bounds is { } cut && !Covers(cut, bounds))
+        if (file.Bounds is { } cut && !Covers(cut, area.Bounds))
         {
             throw new InvalidDataException($"The file does not cover the region. It only has {cut}. What is missing would look as if nothing were there.");
         }
 
         return Load(
             "ST_ReadOSM($file)", path, "install spatial; load spatial",
-            release ?? file.Date ?? throw new UsageException("The file does not say the date of its data: give it with --release."), bounds, country);
+            release ?? file.Date ?? throw new UsageException("The file does not say the date of its data: give it with --release."), area, country);
     }
 
     /// <param name="objects">A table function of DuckDB over <c>$file</c> with the columns of <c>ST_ReadOSM</c>.</param>
-    internal static OsmExtract Load(string objects, string file, string? setup, string release, Bounds bounds, string? country)
+    internal static OsmExtract Load(string objects, string file, string? setup, string release, Area area, string? country)
     {
-        var extract = new OsmExtract(release, bounds, country);
+        var extract = new OsmExtract(release, area, country);
         try
         {
             if (setup is not null)
@@ -131,7 +131,7 @@ internal sealed class OsmExtract : ISource
 
             // OpenStreetMap stores seven digits.
             var position = new Position(Math.Round(exact.Lat, 7), Math.Round(exact.Lon, 7));
-            if (!_bounds.Contain(position))
+            if (!_area.Contain(position))
             {
                 continue;
             }
@@ -274,7 +274,8 @@ internal sealed class OsmExtract : ISource
 
     private static bool Covers(Bounds outer, Bounds inner)
     {
-        const double Tolerance = 1e-6;
+        // About a metre: files with a border round more than the extracts cut out along it.
+        const double Tolerance = 1e-5;
         return outer.West <= inner.West + Tolerance && outer.South <= inner.South + Tolerance
             && outer.East >= inner.East - Tolerance && outer.North >= inner.North - Tolerance;
     }

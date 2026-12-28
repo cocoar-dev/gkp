@@ -11,16 +11,17 @@ try
     await Intake.CheckAsync(connectionString);
 
     Console.WriteLine($"Reading {arguments.Source} for {arguments.Region} ...");
+    var area = arguments.Bounds is { } bounds ? new Area(bounds) : await Area.DownloadAsync(arguments.Border!);
     var retrievedAt = DateTimeOffset.UtcNow;
     using ISource source = arguments.Source switch
     {
-        Arguments.Osm => await OsmExtract.DownloadAsync(arguments),
-        Arguments.Wikidata => await WikidataItems.DownloadAsync(arguments),
-        _ => OvertureRelease.Download(arguments.Release ?? await OvertureRelease.FindLatestAsync(), arguments.Bounds),
+        Arguments.Osm => await OsmExtract.DownloadAsync(arguments, area),
+        Arguments.Wikidata => await WikidataItems.DownloadAsync(arguments, area),
+        _ => OvertureRelease.Download(arguments.Release ?? await OvertureRelease.FindLatestAsync(), area),
     };
     Console.WriteLine($"Read {source.Release} after {watch.Elapsed.TotalSeconds:F1} s. Delivering ...");
 
-    var delivery = new Delivery(source.Key, source.Release, arguments.Region, arguments.Bounds, retrievedAt);
+    var delivery = new Delivery(source.Key, source.Release, arguments.Region, area, retrievedAt);
     var (batch, records) = await Intake.DeliverAsync(connectionString, delivery, source.Read());
     Console.WriteLine($"Delivery {batch} is complete: {records} records, {watch.Elapsed.TotalSeconds:F1} s.");
     foreach (var line in source.Report())

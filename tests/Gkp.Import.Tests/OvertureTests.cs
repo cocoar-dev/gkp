@@ -69,14 +69,32 @@ public sealed class OvertureTests
         var (records, report) = Read(file);
 
         Assert.Equal(["edge", "inside"], records.Select(record => record.ExternalId).Order());
-        Assert.Equal(["2 skipped without a usable name"], report);
+        Assert.Equal(["0 businesses left out, 2 skipped without a usable name"], report);
+    }
+
+    [Theory]
+    [InlineData("'services_and_business', 'legal_service', 'notary_public'", false)]
+    [InlineData("'services_and_business', 'new_kind'", false)]
+    [InlineData("'services_and_business', 'financial_service', 'bank_or_credit_union'", true)]
+    [InlineData("'services_and_business', 'shipping_or_delivery_service', 'post_office'", true)]
+    [InlineData("'new_kind'", true)]
+    [InlineData("'food_and_drink', 'pub'", true)]
+    public void Businesses_that_nobody_visits_are_left_out(string kinds, bool kept)
+    {
+        var file = Files.Write(Files.Named("kind", 10.5, 50.5, "Example").Replace(
+            "null, null)", $"null, {{'primary': null, 'hierarchy': [{kinds}], 'alternates': null}})", StringComparison.Ordinal));
+
+        var (records, report) = Read(file);
+
+        Assert.Equal(kept ? 1 : 0, records.Count);
+        Assert.Equal([$"{(kept ? 0 : 1)} businesses left out, 0 skipped without a usable name"], report);
     }
 
     private static (List<SourceRecord> Records, IEnumerable<string> Report) Read(string file)
     {
         try
         {
-            using var places = OvertureRelease.Open(file, "2026-01-31.0", Files.Area);
+            using var places = OvertureRelease.Open(file, "2026-01-31.0", new Area(Files.Area));
             return (places.Read().ToList(), places.Report().ToList());
         }
         finally

@@ -14,6 +14,19 @@ public sealed class ArgumentsTests
     }
 
     [Fact]
+    public void A_country_is_read_within_its_border()
+    {
+        var austria = Region.Known["austria"];
+
+        Assert.Equal(new Arguments("osm", "austria", null, File: austria.Osm, Border: austria.Border), Arguments.Parse(["osm", "--region", "austria"]));
+        Assert.Equal(new Arguments("overture", "austria", Vienna), Arguments.Parse(["overture", "--region", "austria", "--bbox", "16.18,48.11,16.58,48.33"]));
+    }
+
+    [Fact]
+    public void A_known_region_has_either_bounds_or_a_border() =>
+        Assert.All(Region.Known.Values, region => Assert.True(region.Bounds is { Length: 4 } != region.Border is not null));
+
+    [Fact]
     public void Any_region_can_be_given_with_its_area()
     {
         var area = new Bounds(-1.5, -2, 3, 4.25);

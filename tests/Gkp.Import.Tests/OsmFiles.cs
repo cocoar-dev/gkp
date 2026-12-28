@@ -18,7 +18,7 @@ internal static class OsmFiles
         try
         {
             File.WriteAllText(path, json);
-            return OsmExtract.Load(Columns, path, null, "2026-01-31", Files.Area, country);
+            return OsmExtract.Load(Columns, path, null, "2026-01-31", new Area(Files.Area), country);
         }
         finally
         {
