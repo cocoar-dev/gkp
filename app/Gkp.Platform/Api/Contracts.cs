@@ -407,7 +407,7 @@ public sealed record ReportList(int Open, IReadOnlyList<ReportInfo> Items);
 // Administration. What is null here says that there is none, so the answers do not leave it out.
 
 /// <summary>How the service is.</summary>
-/// <param name="Backup">Null when nobody ever noted one.</param>
+/// <param name="Backup">Null when nobody ever noted one, or when the service does not watch backups.</param>
 /// <param name="Concerns">What somebody should look after. Empty when all is well.</param>
 public sealed record StateAnswer(
     ServiceInfo Service,

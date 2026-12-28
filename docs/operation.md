@@ -109,7 +109,7 @@ A change at the provider holds with the next token. For the user interface that 
 | Setting | Default | Meaning |
 |---|---|---|
 | `Health__MaxAgeDays` | 60 | Beyond this age the data of a region should be imported again |
-| `Health__MaxBackupAgeHours` | 26 | Beyond this age the last good backup is too old |
+| `Health__MaxBackupAgeHours` | 26 | Beyond this age the last good backup is too old. `0` when nothing tells the service about backups: then the administration does not mention them. |
 
 The service makes no backup itself. Whatever runs it, such as `pg_dump`, tells the service about it with a row in `operation.backup` after each run, also after a failed one:
 

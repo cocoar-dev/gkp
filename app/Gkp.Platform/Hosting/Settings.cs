@@ -92,6 +92,9 @@ public sealed record HealthSettings
     /// <summary>Beyond this age the data of a region should be imported again.</summary>
     public int MaxAgeDays { get; init; } = 60;
 
-    /// <summary>Beyond this age the last good backup is too old. One a day has two hours to run.</summary>
+    /// <summary>
+    /// Beyond this age the last good backup is too old. One a day has two hours to run. With 0 the service says nothing about backups:
+    /// whoever runs them does not tell it.
+    /// </summary>
     public int MaxBackupAgeHours { get; init; } = 26;
 }
