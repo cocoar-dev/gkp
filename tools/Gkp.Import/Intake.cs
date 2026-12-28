@@ -17,7 +17,10 @@ internal static class Intake
     /// </summary>
     internal static async Task<(long Batch, int Records)> DeliverAsync(string connectionString, Delivery delivery, IEnumerable<SourceRecord> records)
     {
-        await using var connection = new NpgsqlConnection(connectionString);
+        // Once the last record has arrived, the database checks every one of them before it answers. For a country
+        // that takes longer than the 30 seconds a command has by default.
+        var patient = new NpgsqlConnectionStringBuilder(connectionString) { CommandTimeout = (int)TimeSpan.FromMinutes(30).TotalSeconds };
+        await using var connection = new NpgsqlConnection(patient.ConnectionString);
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
 
