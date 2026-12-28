@@ -63,7 +63,7 @@ Store the `revision` of the answer in which somebody chose the place, and send i
 
 The hours of most places are not known. They are `unknown`, never `closed`.
 
-Public holidays are known for places in Austria, and in England and Wales. `holidaysKnown` says whether they were considered.
+Public holidays are known for places in Austria, Denmark, England and Wales, Germany, Iceland, Norway and the east of the United States. On a day that is a holiday only in some German states, places without a statement about it are `unknown`. `holidaysKnown` says whether they were considered.
 
 ### Pictures and licenses
 
