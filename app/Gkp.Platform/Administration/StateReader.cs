@@ -21,10 +21,11 @@ internal sealed class StateReader(
 
     public async Task<StateAnswer> Read(HealthSettings health, CancellationToken cancellationToken)
     {
+        var watched = health.MaxBackupAgeHours > 0;
         // Together, so that a provider that does not answer costs its time only once.
         var provider = signIn.Answers(cancellationToken);
         var (database, content, backup, sources) = await catalog.Read(async snapshot => (
-            await Database(snapshot), await Catalog(snapshot), await Backup(snapshot), await snapshot.Ages(clock, health.MaxAgeDays)), cancellationToken);
+            await Database(snapshot), await Catalog(snapshot), watched ? await Backup(snapshot) : null, await snapshot.Ages(clock, health.MaxAgeDays)), cancellationToken);
         var answers = await provider;
 
         var oldest = clock.GetUtcNow().AddHours(-health.MaxBackupAgeHours);
@@ -37,7 +38,7 @@ internal sealed class StateReader(
             }
         }
 
-        Check(Concern.BackupMissing, backup is null);
+        Check(Concern.BackupMissing, watched && backup is null);
         Check(Concern.BackupFailed, backup is { Succeeded: false });
         Check(Concern.BackupOverdue, backup?.LastSuccessAt < oldest);
         Check(Concern.SourceOverdue, sources.Any(s => s.Overdue));

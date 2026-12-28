@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using Gkp.Platform.Administration;
 using Gkp.Platform.Api;
 using Gkp.Platform.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -114,6 +115,18 @@ public sealed class StateTests(DatabaseServer server) : IAsyncLifetime
         Assert.Equal(failed.FinishedAt, good.FinishedAt);
         good = await After("now(), true, 2000, null");
         Assert.Equal((true, 2000, good.FinishedAt), (good.Succeeded, good.SizeBytes, good.LastSuccessAt));
+    }
+
+    [Fact]
+    public async Task Says_nothing_about_backups_that_it_does_not_watch()
+    {
+        async Task<StateAnswer> Unwatched() => await _host.Services.GetRequiredService<StateReader>().Read(new() { MaxBackupAgeHours = 0 }, CancellationToken.None);
+        Assert.Empty((await Unwatched()).Concerns);
+
+        await Execute("insert into operation.backup (finished_at, succeeded) values (now() - interval '40 hours', false)");
+        var state = await Unwatched();
+        Assert.Empty(state.Concerns);
+        Assert.Null(state.Backup);
     }
 
     [Fact]

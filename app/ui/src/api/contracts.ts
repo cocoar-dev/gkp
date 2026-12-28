@@ -464,7 +464,7 @@ export interface StateAnswer {
   /** `migration` is the newest one that was applied. */
   database: { version: string; sizeBytes: number; migration: string };
   catalog: { revision: number; changedAt: string | null; places: number; openReviews: number; openReports: number };
-  /** The last run. Null when nobody ever noted one. */
+  /** The last run. Null when nobody ever noted one, or when the service does not watch backups. */
   backup: BackupInfo | null;
   /** `answers` is null without an identity provider. */
   signIn: { kind: MeAnswer['signIn']; answers: boolean | null };
