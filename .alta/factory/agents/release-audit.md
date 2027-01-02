@@ -1,6 +1,6 @@
 ---
 displayName: Check release notes
-description: Independently audits the release tour against the diff and inventory before human approval.
+description: Independently audits the release tour against the diff and inventory before the decision to release.
 ports: pass, rework, blocked
 outputs: coverage, documentation, findings
 ---

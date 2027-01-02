@@ -58,12 +58,15 @@
     {
       "id": "approval",
       "type": "wait",
-      "description": "Shows the audit and the tour, and waits for the decision to release.",
+      "description": "An agent checks the audit and the tour and decides to release. A person decides when it is not sure.",
       "ports": [
         "release",
         "rework",
         "stop"
       ],
+      "decisionMode": "agent",
+      "tier": "complex",
+      "decisionInstructions": "A release cannot be taken back: the tag and the image are public to everybody with access. Check the results yourself against the repository, do not only trust their summaries.\n\nChoose `release` only when all of this holds: preflight passed for the commit of this run; the audit is of the latest tour and passed; every finding it still lists is a remark and no error; the tour claims nothing that is not in the commit; every picture and link of the tour exists; what callers or operators have to do after the update is said; nothing names customers, internal plans, other projects, personal data or credentials, and nobody is invited to pull or run the image. A small gap in `documentation` does not hold up the release: name it in the note.\n\nChoose `rework` when the text of the tour can fix what is wrong, and say exactly what to change.\n\nNever choose `stop`. Escalate to the person, with the reason, when a fix needs a change of the repository or of a title on GitHub that matters to readers, when a whole feature or a breaking change is missing in `docs/`, when a result is missing or contradicts another one, or when you are not sure.",
       "prompt": "Release **v{input.version}** now?\n\nThe results below are of the commit this run started from. Look closer when one of them is missing or names something open. A title listed under `titles` stands under Misc in the generated notes unless you rename its pull request on GitHub first. What `documentation` names is missing in `docs/`: choose `stop`, add it with a pull request, and start again, or release without it.",
       "source": "summary",
       "reads": [
@@ -82,7 +85,7 @@
       ],
       "portDescriptions": {
         "release": "Tags the checked commit as v{input.version}. GitHub then builds and tests the image, pushes it to GHCR and creates the release, and the tour goes above its notes.",
-        "rework": "Sends your note to the writer of the tour. The tour is audited again, and you decide again.",
+        "rework": "Sends the note to the writer of the tour. The tour is audited again, and the decision is made again.",
         "stop": "Ends the run. Nothing is tagged or published."
       }
     },
