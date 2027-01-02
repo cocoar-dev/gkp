@@ -58,6 +58,9 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     /// <summary>The order of a place <c>p</c> when nothing else decides. The engine puts doubtful places last as well.</summary>
     internal const string BestKnown = "p.position_doubt is not null, p.prominence desc, p.id";
 
+    /// <summary>More places than these with the words of a text are too many to read and sort all of them.</summary>
+    private const int Frequent = 5_000;
+
     private const int MaxTextLength = 200;
     private const double MaxRadius = 100_000;
 
@@ -134,9 +137,10 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
             else
             {
                 await snapshot.Connection.Execute(
-                    "select set_config('pg_trgm.word_similarity_threshold', $1, true), set_config('pg_trgm.strict_word_similarity_threshold', $2, true)",
+                    // With less memory the database forgets which rows of a page it wants, and compares all of them.
+                    "select set_config('pg_trgm.word_similarity_threshold', $1, true), set_config('pg_trgm.strict_word_similarity_threshold', $2, true), set_config('work_mem', '16MB', true)",
                     snapshot.CancellationToken, Similar.ToString(CultureInfo.InvariantCulture), SimilarWords.ToString(CultureInfo.InvariantCulture));
-                await Direct(selected, keys, named);
+                await Direct(snapshot, selected, keys, named);
                 var known = selected.Found.Values.Where(c => !c.Doubtful && c.Prominence >= asked.Landmarks.Prominence).ToArray();
                 // One or two letters are only compared with the best known places, so one of them says nothing about the others.
                 var enough = (known.Length > 0 && keys.Any(k => k.Length > Prefix)) || selected.Found.Count >= Enough;
@@ -150,7 +154,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
                 {
                     landmarks = await Landmarks(
                         snapshot, question, [.. enough ? [] : asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
-                    await Further(selected, asked, kinds, landmarks, keys, similar: !enough);
+                    await Further(snapshot, selected, asked, kinds, landmarks, keys, similar: !enough);
                 }
             }
 
@@ -212,7 +216,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     /// The places whose name has every word of the text. Comparing names by their similarity takes many times longer, and is only
     /// needed when these are not enough. A text that names a kind of place is about all of that kind as well.
     /// </summary>
-    private static async Task Direct(Candidates candidates, string[] keys, Kind named)
+    private static async Task Direct(CatalogSnapshot snapshot, Candidates candidates, string[] keys, Kind named)
     {
         if (keys.All(k => k.Length <= Prefix))
         {
@@ -231,10 +235,28 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
             return;
         }
 
+        string HasWords(NpgsqlCommand command) =>
+            $"({string.Join(" or ", words.Select(k => $"({string.Join(" and ", k.Select(w => named.IsKnown ? IsWord(command, w) : HasWord(command, w)))})"))})";
+        if (await IsFrequent(snapshot, HasWords))
+        {
+            await using var best = candidates.Query();
+            best.SelectFrequent(NameOrder(best, keys), MaxCandidates, keys, HasWords(best.Command), named.IsKnown);
+            if (named.IsKnown)
+            {
+                best.SelectOfKind(named, MaxCandidates);
+            }
+
+            await best.Read();
+            if (candidates.Found.Count >= Enough)
+            {
+                candidates.Incomplete = true;
+                candidates.Trim(MaxCandidates);
+                return;
+            }
+        }
+
         await using var query = candidates.Query();
-        query.Select(
-            NameOrder(query, keys), MaxCandidates,
-            $"({string.Join(" or ", words.Select(k => $"({string.Join(" and ", k.Select(w => named.IsKnown ? IsWord(query.Command, w) : HasWord(query.Command, w)))})"))})");
+        query.Select(NameOrder(query, keys), MaxCandidates, HasWords(query.Command));
         if (named.IsKnown)
         {
             query.SelectOfKind(named, MaxCandidates);
@@ -242,6 +264,16 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
 
         await query.Read();
         candidates.Trim(MaxCandidates);
+    }
+
+    /// <summary>Whether a condition that an index answers holds for more places than can be read. Stops as soon as it knows.</summary>
+    private static async Task<bool> IsFrequent(CatalogSnapshot snapshot, Func<NpgsqlCommand, string> condition)
+    {
+        await using var command = snapshot.Connection.Command("");
+        command.CommandText = $"""
+            select exists(select from catalog.place p where p.merged_into is null and not p.withdrawn and {condition(command)} offset {Frequent})
+            """;
+        return (bool)(await command.ExecuteScalarAsync(snapshot.CancellationToken))!;
     }
 
     /// <summary>Both the nearest and the most prominent places can end up in front.</summary>
@@ -276,7 +308,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     /// <summary>Everything else that may be an answer to a text. Here as well, similar names are only compared without a better answer.</summary>
     /// <param name="similar">Whether to look for names with an address and for similar names, too.</param>
     private static async Task Further(
-        Candidates candidates, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks, string[] keys, bool similar)
+        CatalogSnapshot snapshot, Candidates candidates, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks, string[] keys, bool similar)
     {
         var around = kinds.Select(k => landmarks.Where(l => k.Asked.Landmark.Contains(l.Key)).ToArray()).ToArray();
         await using var query = candidates.Query();
@@ -287,10 +319,20 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
             query.SelectOfKind(kind, MaxOfKind, near, where.Metres, nearest: where.Address is not null);
         }
 
-        // `Example Street hotels`
+        // `Example Street hotels`. A city is in the address of too many places to read them, and those around its middle are selected already.
+        List<(KindSplit Asked, Kind Kind)> addressed = [];
+        foreach (var (kind, near) in kinds.Zip(around))
+        {
+            if (near.Length == 0 || kind.Asked.Address is not { } address || HasAddress(new(), address) is null
+                || !await IsFrequent(snapshot, command => HasAddress(command, address)!))
+            {
+                addressed.Add(kind);
+            }
+        }
+
         void SelectWithAddress(CandidateQuery query, Func<AskedText, string?> has)
         {
-            foreach (var (where, kind) in kinds)
+            foreach (var (where, kind) in addressed)
             {
                 if (where.Address is { } address && has(address) is { } condition)
                 {

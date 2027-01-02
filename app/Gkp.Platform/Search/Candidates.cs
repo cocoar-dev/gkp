@@ -111,6 +111,12 @@ internal sealed class CandidateQuery : IAsyncDisposable
     /// <summary>How many of the best known places are read from their index.</summary>
     private const int BestKnownRead = 10_000;
 
+    /// <summary>The same for a word that many places have. The search stops long before for most of them.</summary>
+    private const int FrequentRead = 1_000_000;
+
+    /// <summary>The same for the name of a kind. Most of its places are found by their category already.</summary>
+    private const int FrequentKindRead = 100_000;
+
     private readonly Candidates _candidates;
     private readonly SearchQuestion _question;
     private readonly string _columns;
@@ -147,7 +153,9 @@ internal sealed class CandidateQuery : IAsyncDisposable
     }
 
     /// <summary>Those among the best known places of the catalog that are in the area and fulfil a condition on their search text.</summary>
-    public void SelectBestKnown(string? condition, int limit)
+    /// <param name="read">How many of the best known places are looked at.</param>
+    /// <param name="first">With so many of them the search stops. Without it, it looks at all.</param>
+    public void SelectBestKnown(string? condition, int limit, int read = BestKnownRead, int? first = null)
     {
         // Everything inside is in the index, so no place is read that is not among them.
         var inIndex = PlaceSearch.Area(Command, _question, byText: true).Concat(_candidates.InIndex(Command));
@@ -160,8 +168,8 @@ internal sealed class CandidateQuery : IAsyncDisposable
             p.id = any(array(
               select p.id from (
                 select id, search_text, operating_status, category, position from catalog.place
-                where merged_into is null and not withdrawn and position_doubt is null order by prominence desc, id limit {BestKnownRead}) p
-              where {string.Join(" and ", inIndex)}))
+                where merged_into is null and not withdrawn and position_doubt is null order by prominence desc, id limit {read}) p
+              where {string.Join(" and ", inIndex)}{(first is null ? "" : $" limit {first}")}))
             """);
     }
 
@@ -196,6 +204,29 @@ internal sealed class CandidateQuery : IAsyncDisposable
         if (nearest)
         {
             Select($"least({string.Join(", ", points.Select(p => $"st_distance(p.position, {p})"))}), p.id", limit, near, answers: true);
+        }
+    }
+
+    /// <summary>
+    /// The best known places with a word that thousands have in their name, without reading all of them. In a small area, or around
+    /// the point of the question, all of them are read with the index of the position.
+    /// </summary>
+    /// <param name="ofKind">Whether the word names a kind, whose places are selected as well.</param>
+    public void SelectFrequent(string order, int limit, string[] keys, string condition, bool ofKind)
+    {
+        // The index of landmarks has exactly these.
+        Select(PlaceSearch.BestKnown, limit, $"p.search_keys && {Command.Parameter(keys)} and (p.prominence >= 0.5::float8 or p.category = 'district')");
+        if (_question.Reach <= Small)
+        {
+            Select(order, limit, condition, byText: false);
+            return;
+        }
+
+        // Most of the places drop out when only those with a feature or with known hours are wanted.
+        SelectBestKnown(condition, limit, ofKind ? FrequentKindRead : FrequentRead, _question.OnlyKnownHours || _question.Feature is not null ? 20 * limit : limit);
+        if (Point is not null)
+        {
+            Select(order, limit, $"st_dwithin(p.position, {Point}, {Command.Parameter(Small)}) and {condition}");
         }
     }
 
