@@ -38,6 +38,15 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
 
         await Create("QX Drogerie", "store", 48.2340, 16.3000, Entry("address", new { street = "Gumpendorfer Straße 9", locality = "Wien", country = "AT" }));
         await Create("Ylo", "store", 48.2360, 16.3000);
+        foreach (var (name, category, street, postcode, locality, lat) in new[]
+        {
+            ("Imbiss", "fast_food", "Ground Floor, 4 EXAMPLETON STREET", "AB1 2CD", "Exampleton", 48.2380), ("Wirtshaus", "pub", "9 Exampleton St", "AB1 2CD", "Exampleton", 48.2381),
+            ("Imbiss Nord", "fast_food", "4 Exampleton Street", "XY9 8ZZ", "Elsewhere", 48.2480),
+        })
+        {
+            await Create(name, category, lat, 16.3000, Entry("address", new { street, postcode, locality, country = "GB" }));
+        }
+
         await Platform.Import("overture", "city", Vienna);
         _filled = true;
     }
@@ -77,6 +86,48 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
     [Fact]
     public async Task Finds_a_short_name_that_is_asked_for_with_its_city() =>
         Assert.Equal("Ylo", (await Names("q=ylo%20vienna"))[0]);
+
+    [Theory]
+    [InlineData("Währinger Straße 12, 1090 Wien", "1090")]
+    [InlineData("waehringerstr. 12", "1090")]
+    [InlineData("12 Währinger Str", "1090")]
+    [InlineData("Gumpendorfer Straße 5", "1060")]
+    public async Task Finds_what_is_at_an_address(string query, string postcode)
+    {
+        await Fill();
+        var found = (await Search($"q={Uri.EscapeDataString(query)}")).Items;
+        Assert.Equal([("Lesestoff", postcode)], found.Select(p => (p.Name, p.Address?.Postcode)));
+    }
+
+    [Theory]
+    [InlineData("4 Exampleton St, Somewhere, Exampleton AB1 2CD, UK", "Imbiss")]
+    [InlineData("4 Exampleton Street Elsewhere", "Imbiss Nord,Imbiss")]
+    [InlineData("4 Exampleton Street Exampleton", "Imbiss,Imbiss Nord")]
+    [InlineData("8 Exampleton Street", "")]
+    public async Task Finds_what_is_at_an_address_with_a_postcode_of_a_few_houses(string query, string names)
+    {
+        await Fill();
+        var found = (await Search($"q={Uri.EscapeDataString(query)}")).Items.Select(p => p.Name);
+        Assert.Equal(names, string.Join(',', found));
+    }
+
+    [Theory]
+    [InlineData("4 Exampleton Street", "Imbiss,Imbiss Nord")]
+    [InlineData("ab12cd", "Imbiss,Wirtshaus")]
+    [InlineData("8 Exampleton Street AB1 2CD", "Imbiss,Wirtshaus")]
+    public async Task Finds_all_that_fit_an_address_as_well(string query, string names)
+    {
+        await Fill();
+        var found = (await Search($"q={Uri.EscapeDataString(query)}")).Items.Select(p => p.Name);
+        Assert.Equal(names, string.Join(',', found.Order(StringComparer.Ordinal)));
+    }
+
+    [Fact]
+    public async Task An_address_keeps_to_the_area_and_the_category()
+    {
+        Assert.Equal(["Imbiss"], await Names("q=4%20Exampleton%20Street&lat=48.2380&lon=16.3000&radius=100"));
+        Assert.Equal(["Wirtshaus"], await Names("q=AB1%202CD&category=pub"));
+    }
 
     [Fact]
     public async Task A_street_alone_does_not_find_what_is_in_it() =>

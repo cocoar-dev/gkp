@@ -1,4 +1,5 @@
 //! Search keys. The same function serves indexing and queries, so both always agree on what a letter is.
+use crate::address::{self, Lookup};
 use crate::rank::NEARBY;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -171,14 +172,18 @@ pub fn written_out(word: &str) -> &str {
     }
 }
 
-/// Whether a folded word can say which place or which street is meant. `Straße` cannot, nor can the number of a house.
-pub fn tells_apart(word: &str) -> bool {
-    let kind_of_street = matches!(
+/// Whether a folded word only says what kind of street it is: `Straße`, `Rd`.
+pub fn is_kind_of_street(word: &str) -> bool {
+    matches!(
         written_out(word),
         "strasse" | "gasse" | "platz" | "road" | "avenue" | "lane" | "drive" | "court" | "close" | "crescent" | "square"
-    );
+    )
+}
+
+/// Whether a folded word can say which place or which street is meant. `Straße` cannot, nor can the number of a house.
+pub fn tells_apart(word: &str) -> bool {
     let number_of_a_house = word.len() < 4 && word.starts_with(|c: char| c.is_ascii_digit());
-    word_weight(word) >= 1.0 && !kind_of_street && !number_of_a_house
+    word_weight(word) >= 1.0 && !is_kind_of_street(word) && !number_of_a_house
 }
 
 #[derive(Deserialize)]
@@ -195,6 +200,8 @@ pub struct Query {
     pub names: Vec<Asked>,
     pub splits: Vec<Split>,
     pub kinds: Vec<KindSplit>,
+    /// When the text has the number of a house or a postcode of a few.
+    pub address: Option<Lookup>,
     pub landmarks: Landmarks,
 }
 
@@ -264,6 +271,7 @@ pub fn query(request: &QueryRequest) -> Query {
         names: names.into_iter().map(|key| asked_name(key, request.similar)).collect(),
         splits: split(request),
         kinds: split_kinds(request),
+        address: address::lookup(&request.text),
         landmarks: Landmarks { prominence: 0.7, metres: NEARBY },
     }
 }

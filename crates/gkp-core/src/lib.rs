@@ -2,6 +2,7 @@
 //!
 //! Nothing here reads files, the network, a database or the clock. Whatever a rule needs, the host passes in,
 //! so the same input always gives the same result.
+pub mod address;
 pub mod doubt;
 pub mod geo;
 pub mod hours;

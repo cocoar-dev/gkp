@@ -48,6 +48,9 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     /// <summary>Candidates whose name and address share the text. The name has to match as well, so they are few.</summary>
     private const int MaxAddressed = 100;
 
+    /// <summary>Candidates with the number of a house and a street that starts like the one in the text, or with its postcode.</summary>
+    private const int MaxAtAddress = 100;
+
     /// <summary>Candidates at a landmark that the text names, and how many places of its name can be the one that is meant.</summary>
     private const int MaxAtLandmark = 100;
     private const int MaxLandmarks = 3;
@@ -57,6 +60,9 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
 
     /// <summary>The order of a place <c>p</c> when nothing else decides. The engine puts doubtful places last as well.</summary>
     internal const string BestKnown = "p.position_doubt is not null, p.prominence desc, p.id";
+
+    /// <summary>The street of a place <c>p</c> with the number of the house, as the index of them has it.</summary>
+    internal const string Street = "p.facts #>> '{address,value,street}'";
 
     /// <summary>More places than these with the words of a text are too many to read and sort all of them.</summary>
     private const int Frequent = 5_000;
@@ -156,6 +162,11 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
                         snapshot, question, [.. enough ? [] : asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
                     await Further(snapshot, selected, asked, kinds, landmarks, keys, similar: !enough);
                 }
+
+                if (asked.Address is { } address)
+                {
+                    await AtAddress(selected, address);
+                }
             }
 
             var (candidates, capped, incomplete) = (selected.Found, selected.Capped, selected.Incomplete);
@@ -170,8 +181,9 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
 
             var ranked = engine.Rank(new(
                 keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
+                asked.Address?.Text,
                 [.. candidates.Select(c => new RankCandidate(
-                    c.Key.ToString(), c.Value.Keys, c.Value.Name, c.Value.Address, c.Value.Position, named.Has(c.Value),
+                    c.Key.ToString(), c.Value.Keys, c.Value.Name, c.Value.Address, c.Value.Street, c.Value.Position, named.Has(c.Value),
                     [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Value)).Select(k => k.Index)], c.Value.Prominence, c.Value.Metres, c.Value.Doubtful))],
                 MaxCandidates));
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
@@ -362,6 +374,25 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
 
         SelectWithAddress(further, address => $"{further.Command.Parameter(address.Lookup)} <% catalog.address_text(p.facts)");
         await further.Read();
+    }
+
+    /// <summary>`9 Example Street, Town`: what may be in this house, and what has its postcode.</summary>
+    private static async Task AtAddress(Candidates candidates, AskedAddress address)
+    {
+        await using var query = candidates.Query();
+        var order = $"word_similarity({query.Command.Parameter(address.Text)}, catalog.address_text(p.facts)) desc, {query.Tie}";
+        if (address.Doors.Count > 0)
+        {
+            var doors = string.Join(" || ", address.Doors.Select(d => $"catalog.address_doors({query.Command.Parameter(d)})"));
+            query.Select(order, MaxAtAddress, $"catalog.address_doors({Street}) && ({doors})");
+        }
+
+        if (address.Postcode is { } postcode)
+        {
+            query.Select(order, MaxAtAddress, $"catalog.address_text(p.facts) ilike '%' || {query.Command.Parameter(postcode)} || '%'");
+        }
+
+        await query.Read();
     }
 
     /// <summary>Places with every word of the name, and at the landmark or with every word of the address that says where.</summary>

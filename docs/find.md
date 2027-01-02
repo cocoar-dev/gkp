@@ -9,7 +9,7 @@
 
 The start page shows the best known places around the middle of the map. A filled dot is open right now, a hollow one is closed or its hours are not known.
 
-- Type what you look for: a name, a kind of place or a street. The first results [show while you type](#results-while-you-type).
+- Type what you look for: a name, a kind of place or an address. The first results [show while you type](#results-while-you-type).
 - **Open now** and **Nearby** lead straight to an answer.
 - Further down you choose by mood, and see what is open within a walk of about twenty minutes.
 
@@ -54,6 +54,10 @@ The search understands names, kinds and places in one line, in English and Germa
 | `pubs in Example Town` | Pubs there. A district will do as well. |
 | `cafés near Example Tower` | Cafés around that landmark |
 | `Example Books High Street` | The branch in that street |
+| `9 High Street, Example Town` | What is in that house. The town or the postcode tells streets of the same name apart. |
+| `AB1 2CD` | What has this postcode. This works for British ones, which stand for a few houses. |
+
+An address needs the number of the house: a street alone does not list everything in it. It finds places of the catalog, so a house without one has no result. When only its neighbours are known, a British postcode leads to them.
 
 Move the map and choose **Search this area** to look somewhere else. **Filters** narrows the list to kinds of places and to features such as *Speakeasy*. The address of the page holds the whole search, so you can bookmark or send it.
 
