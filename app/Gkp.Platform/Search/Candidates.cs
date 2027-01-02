@@ -7,7 +7,8 @@ using Npgsql;
 namespace Gkp.Platform.Search;
 
 internal sealed record Candidate(
-    string Name, string Category, string[] Features, GeoPosition Position, bool Doubtful, string[] Keys, double Prominence, double? Metres, string Address);
+    string Name, string Category, string[] Features, GeoPosition Position, bool Doubtful, string[] Keys, double Prominence, double? Metres, string Address,
+    string Street);
 
 /// <param name="Full">Whether these are as many places as the selection may have.</param>
 internal readonly record struct Selected(int Rows, bool Full);
@@ -84,12 +85,13 @@ internal sealed class Candidates(
         await using var reader = await command.ExecuteReaderAsync(snapshot.CancellationToken);
         while (await reader.ReadAsync(snapshot.CancellationToken))
         {
-            rows[reader.GetInt32(11)]++;
+            rows[reader.GetInt32(12)]++;
             Found.TryAdd(reader.GetGuid(0), new(
                 reader.GetString(1), reader.GetString(2),
                 reader.IsDBNull(3) ? [] : [.. reader.GetFieldValue<JsonElement>(3).Deserialize<Feature[]>(CatalogEngine.Json)!.Select(f => f.Key)],
                 new(reader.GetDouble(4), reader.GetDouble(5)), reader.GetBoolean(6),
-                reader.GetFieldValue<string[]>(7), reader.GetFloat(8), reader.IsDBNull(9) ? null : Math.Round(reader.GetDouble(9), 1), reader.GetString(10)));
+                reader.GetFieldValue<string[]>(7), reader.GetFloat(8), reader.IsDBNull(9) ? null : Math.Round(reader.GetDouble(9), 1), reader.GetString(10),
+                reader.GetString(11)));
         }
 
         foreach (var ((most, answers), read) in limits.Zip(rows))
@@ -133,7 +135,8 @@ internal sealed class CandidateQuery : IAsyncDisposable
         // Only what the order depends on. The hits that make it into the answer are read as a whole afterwards.
         _columns = $"""
             p.id, p.name, p.category, p.facts #> '{"{features,value}"}', st_y(p.position::geometry), st_x(p.position::geometry), p.position_doubt is not null,
-            p.search_keys, p.prominence, {(Point is null ? "null::float8" : $"st_distance(p.position, {Point})")}, catalog.address_text(p.facts)
+            p.search_keys, p.prominence, {(Point is null ? "null::float8" : $"st_distance(p.position, {Point})")}, catalog.address_text(p.facts),
+            coalesce({PlaceSearch.Street}, '')
             """;
     }
 

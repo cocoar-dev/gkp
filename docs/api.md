@@ -20,7 +20,7 @@ GET /api/v1/places?category=pub&lat=48.2&lon=16.37&radius=800&at=2026-12-26T18:0
 
 | Parameter | Meaning |
 |---|---|
-| `q` | A name, a kind of place, a street or a combination, at most 200 characters |
+| `q` | A name, a kind of place, [an address](find.md#search) or a combination, at most 200 characters |
 | `category`, `feature` | Keys of `/api/v1/reference`, separated by commas. A category can also be a group. |
 | `lat`, `lon` | Orders by distance and adds `metres` |
 | `radius` | Only within this distance in metres, at most 100000 |

@@ -14,13 +14,14 @@ internal sealed class AgentTools(CatalogReader catalog, PlaceSearch search, Plac
     [McpServerTool(Name = "search_places", Title = "Search places", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("""
         Finds places by name, kind, address or area. Give a text, an area, or both. A text can combine them, such as 'pubs in Exampletown'
-        or 'Example Books High Street', and tolerates typing errors. For what is around a point, give lat, lon and radius without a text,
+        or 'Example Books High Street', and tolerates typing errors. An address with the number of the house, such as '9 High Street, Exampletown',
+        finds the places there. For what is around a point, give lat, lon and radius without a text,
         and a category to narrow it.
         It also tells what is open: 'which pubs near here are open at 18:00' is one search with at and opening='open'. Do not ask
         get_opening_hours place by place for that.
         """)]
     public Task<FoundPlaces> Search(
-        [Description("What to look for, in English or German: a name, a kind of place, a street or town, or a combination. Example: 'modern art museum'")]
+        [Description("What to look for, in English or German: a name, a kind of place, a street or town, an address, or a combination. Example: 'modern art museum'")]
         string? q = null,
         [Description("Only these categories or groups of list_categories, separated by commas. Example: 'museum,gallery'")]
         string? category = null,

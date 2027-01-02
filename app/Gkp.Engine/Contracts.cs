@@ -167,8 +167,14 @@ public sealed record HoursInterval(string From, string Until, string? LastAdmiss
 /// <param name="Names">One for each search key of the text.</param>
 /// <param name="Splits">The ways to read the text as the name of a place and its address that are worth asking for.</param>
 /// <param name="Kinds">The ways to read it as a kind of place and where to look for it. Only the host knows the kinds.</param>
+/// <param name="Address">Null when the text has neither the number of a house nor a postcode of a few.</param>
 public sealed record TextQuery(
-    IReadOnlyList<AskedText> Names, IReadOnlyList<TextSplit> Splits, IReadOnlyList<KindSplit> Kinds, LandmarkRule Landmarks);
+    IReadOnlyList<AskedText> Names, IReadOnlyList<TextSplit> Splits, IReadOnlyList<KindSplit> Kinds, AskedAddress? Address, LandmarkRule Landmarks);
+
+/// <param name="Text">The whole text. The more of it an address has, the better it is.</param>
+/// <param name="Doors">Numbers of houses, each with the words next to it.</param>
+/// <param name="Postcode">One that stands for a few houses, with its gap.</param>
+public sealed record AskedAddress(string Text, IReadOnlyList<string> Doors, string? Postcode);
 
 /// <param name="Lookup">What the index looks for: everything similar to this.</param>
 public sealed record AskedText(string Text, string Lookup);
@@ -190,8 +196,10 @@ public sealed record KindSplit(IReadOnlyList<string> Kind, AskedText? Address, I
 public sealed record LandmarkRule(double Prominence, double Metres);
 
 /// <param name="Landmarks">The landmarks and districts that a part of the query names.</param>
+/// <param name="Address">The text of an <see cref="AskedAddress"/>.</param>
 public sealed record RankRequest(
-    IReadOnlyList<string> Query, IReadOnlyList<Landmark> Landmarks, IReadOnlyList<RankKind> Kinds, IReadOnlyList<RankCandidate> Candidates, int Limit);
+    IReadOnlyList<string> Query, IReadOnlyList<Landmark> Landmarks, IReadOnlyList<RankKind> Kinds, string? Address, IReadOnlyList<RankCandidate> Candidates,
+    int Limit);
 
 /// <summary>A <see cref="KindSplit"/> whose kind the host knows.</summary>
 public sealed record RankKind(string? Address, IReadOnlyList<string> Landmark, double Metres);
@@ -202,12 +210,13 @@ public sealed record Landmark(string Key, double Lat, double Lon);
 /// <param name="Keys">The search keys of all names.</param>
 /// <param name="Name">What the place is called first.</param>
 /// <param name="Address">Street, postcode and town, as the place has them.</param>
+/// <param name="Street">The street alone, with the number of the house.</param>
 /// <param name="Named">The query is the name of its category.</param>
 /// <param name="Kinds">Which of the kinds of the request it is, by their position there.</param>
 /// <param name="Doubtful">It may well be somewhere else, so it comes after all others.</param>
 public sealed record RankCandidate(
-    string Id, IReadOnlyList<string> Keys, string Name, string Address, GeoPosition Position, bool Named, IReadOnlyList<int> Kinds, double Prominence, double? Metres,
-    bool Doubtful);
+    string Id, IReadOnlyList<string> Keys, string Name, string Address, string Street, GeoPosition Position, bool Named, IReadOnlyList<int> Kinds, double Prominence,
+    double? Metres, bool Doubtful);
 
 public sealed record RankedCandidate(string Id, double Score);
 

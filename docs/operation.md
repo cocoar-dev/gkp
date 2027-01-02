@@ -122,7 +122,7 @@ insert into operation.backup (succeeded, note) values (false, 'No space left');
 
 ## Update
 
-Make a backup, change the tag of the image and start it again. The service updates the database itself. An older version may not run on a newer database, so the way back is the backup.
+Make a backup, change the tag of the image and start it again. The service updates the database itself, before it answers anything. With millions of places this can take several minutes, so do not stop it meanwhile. An older version may not run on a newer database, so the way back is the backup.
 
 When the notes of a release say that the rules changed, derive the facts of all places anew. An import only does so for the places it touches:
 

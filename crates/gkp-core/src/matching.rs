@@ -604,14 +604,14 @@ pub fn website_key(website: &str) -> Option<String> {
 
 /// The numbers of a house, which can have several: `48-50`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Numbers {
+pub(crate) struct Numbers {
     from: u32,
     until: u32,
 }
 
 impl Numbers {
     /// Reads `14`, `14a` and `48-50`. In `5/13` the second number is a door.
-    fn new(word: &str) -> Option<Self> {
+    pub(crate) fn new(word: &str) -> Option<Self> {
         fn number(text: &str) -> Option<(u32, &str)> {
             let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
             Some((text[..end].parse().ok()?, &text[end..]))
@@ -622,7 +622,7 @@ impl Numbers {
         Some(Self { from, until: until.filter(|until| (from..from.saturating_add(100)).contains(until)).unwrap_or(from) })
     }
 
-    fn overlap(&self, other: &Self) -> bool {
+    pub(crate) fn overlap(&self, other: &Self) -> bool {
         self.from <= other.until && other.from <= self.until
     }
 }
