@@ -96,7 +96,7 @@ The identity provider grants them, in the claim that `Auth__PermissionClaim` nam
 | `read` | `gkp:read` | `Auth__Permissions__Read` | To search and read the catalog. Every other permission includes it. |
 | `suggest` | `gkp:suggest` | `Auth__Permissions__Suggest` | To report what is wrong at a place |
 | `edit` | `gkp:edit` | `Auth__Permissions__Edit` | To change places and to decide about reports and matching. Includes `suggest`. |
-| `publish` | `gkp:publish` | `Auth__Permissions__Publish` | To check and publish imports |
+| `publish` | `gkp:publish` | `Auth__Permissions__Publish` | To choose regions, and to check and publish imports |
 | `admin` | `gkp:admin` | `Auth__Permissions__Admin` | To see how the service is, who uses it and what was done. It changes no place, and no other permission includes it. |
 
 A change at the provider holds with the next token. For the user interface that takes a minute at most when the provider gives refresh tokens: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold, for 8 hours at most. Without refresh tokens they hold until the session ends.
@@ -119,7 +119,7 @@ A change at the provider holds with the next token. For the user interface that 
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Health__MaxAgeDays` | 60 | Beyond this age the data of a region should be imported again |
+| `Health__MaxAgeDays` | 60 | Beyond this age the data of a region should be imported again. A source that is [fetched](#regions) more rarely gets 14 days more than its interval. A newer region of the same source around it counts too. |
 | `Health__MaxBackupAgeHours` | 26 | Beyond this age the last good backup is too old |
 
 The service makes no backup itself. Whatever runs it, such as `pg_dump`, tells the service about it with a row in `operation.backup` after each run, also after a failed one:

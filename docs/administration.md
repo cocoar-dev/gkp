@@ -77,6 +77,7 @@ The map shows of which countries the catalog has places. Choose one, on the map 
 
 - Each source comes by itself, and only one import runs at a time. [Settings](operation.md#regions) say how often, and that it happens at night. What somebody chose just now does not wait for the night.
 - What passes the [check](#imports) is published without asking. Anything else waits for your decision, and the older data stay.
+- When a source cannot be fetched, the service tries again after 6 hours.
 - **Fetch now** does not wait for the next time.
 - **Stop** keeps the places. They only get no news any more.
 
