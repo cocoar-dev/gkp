@@ -18,31 +18,46 @@ internal sealed class ImportPlan
     private static readonly TimeSpan ToolPatience = TimeSpan.FromMinutes(3);
 
     private readonly IReadOnlyList<Region> _regions;
-    private readonly ImportSettings _settings;
     private readonly DateTimeOffset _now;
 
-    private ImportPlan(IReadOnlyList<Region> regions, ToolInfo? tool, ImportSettings settings, DateTimeOffset now) =>
-        (_regions, Tool, _settings, _now) = (regions, tool, settings, now);
+    private ImportPlan(
+        IReadOnlyList<Region> regions, ToolInfo? tool, IReadOnlyDictionary<string, SourceSchedule> schedules, DateTimeOffset now) =>
+        (_regions, Tool, Schedules, _now) = (regions, tool, schedules, now);
 
     /// <summary>Null when none was ever there.</summary>
     public ToolInfo? Tool { get; }
+
+    /// <summary>In the order in which the sources have their turn.</summary>
+    public IReadOnlyDictionary<string, SourceSchedule> Schedules { get; }
 
     public IEnumerable<RegionInfo> Regions => _regions.Select(Describe);
 
     public static async Task<ImportPlan> Read(NpgsqlConnection connection, ImportSettings settings, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var regions = (await connection.Query("""
-            select coalesce(r.key, k.key), r.name, r.countries, coalesce(r.part, false), coalesce(chosen.action = 'on', false), chosen.actor, chosen.at, asked.at
+            select coalesce(r.key, k.key), r.name, r.countries, coalesce(r.part, false), coalesce(chosen.action = 'on', false), chosen.actor, chosen.at
             from intake.region r
-              full join (select region as key from catalog.coverage union select region from intake.choice) k on k.key = r.key
+              full join (select region as key from catalog.coverage union select region from intake.choice where region is not null) k on k.key = r.key
               left join lateral (
                 select action, actor, at from intake.choice c where c.region = coalesce(r.key, k.key) and action <> 'now' order by id desc limit 1) chosen on true
-              left join lateral (
-                select at from intake.choice c where c.region = coalesce(r.key, k.key) and action = 'now' order by id desc limit 1) asked on true
             order by 1
             """, row => new Region(
                 row.GetString(0), row.Optional<string>(1), row.Optional<string[]>(2) ?? [], row.GetBoolean(3), row.GetBoolean(4),
-                row.Optional<string>(5), row.Optional<DateTimeOffset?>(6), row.Optional<DateTimeOffset?>(7)), cancellationToken)).ToDictionary(r => r.Key);
+                row.Optional<string>(5), row.Optional<DateTimeOffset?>(6)), cancellationToken)).ToDictionary(r => r.Key);
+
+        foreach (var (name, source, at) in await connection.Query(
+            "select region, source_key, max(at) from intake.choice where action = 'now' group by region, source_key",
+            row => (row.Optional<string>(0), row.Optional<string>(1), row.GetFieldValue<DateTimeOffset>(2)), cancellationToken))
+        {
+            // Who asked for all regions meant those that were chosen then.
+            foreach (var region in name is null ? regions.Values.Where(r => r.On && r.ChosenAt <= at) : [regions[name]])
+            {
+                foreach (var asked in source is null ? ImportSettings.Sources : [source])
+                {
+                    region.Of(asked).AskedAt = Later(region.Of(asked).AskedAt, at);
+                }
+            }
+        }
 
         foreach (var (region, source, published) in await connection.Query(
             "select region, source_key, batch_id, release, record_count, retrieved_at from catalog.coverage",
@@ -53,11 +68,12 @@ internal sealed class ImportPlan
         }
 
         foreach (var (region, source, job) in await connection.Query("""
-            select distinct on (j.region, j.source_key) j.region, j.source_key, j.started_at, j.finished_at, j.failure, i.id is not null, b.status
+            select distinct on (j.region, j.source_key) j.region, j.source_key, j.started_at, j.finished_at, j.failure, i.id is not null, b.status, j.created_at
             from intake.job j left join intake.batch i on i.id = j.delivery left join catalog.batch b on b.intake_id = j.delivery
             order by j.region, j.source_key, j.id desc
             """, row => (row.GetString(0), row.GetString(1), new LastJob(
-                row.Optional<DateTimeOffset?>(2), row.Optional<DateTimeOffset?>(3), row.Optional<string>(4), row.GetBoolean(5), row.Optional<string>(6))),
+                row.Optional<DateTimeOffset?>(2), row.Optional<DateTimeOffset?>(3), row.Optional<string>(4), row.GetBoolean(5), row.Optional<string>(6),
+                row.GetFieldValue<DateTimeOffset>(7))),
             cancellationToken))
         {
             if (regions.TryGetValue(region, out var known))
@@ -83,28 +99,38 @@ internal sealed class ImportPlan
 
         var tool = (await connection.Query("select version, seen_at from intake.tool", row => (row.GetString(0), row.GetFieldValue<DateTimeOffset>(1)), cancellationToken))
             .Select(t => new ToolInfo(t.Item1, t.Item2, now - t.Item2 < ToolPatience)).SingleOrDefault();
-        return new([.. regions.Values], tool, settings, now);
+        return new([.. regions.Values], tool, await SourceSchedule.Read(connection, settings, cancellationToken), now);
     }
 
+    /// <summary>What to ask for now, or null.</summary>
+    public UpcomingRun? Next() => Upcoming().FirstOrDefault(next => next.At <= _now);
+
     /// <summary>
-    /// What to ask for next, or null. A region gets all its sources before the next one has its turn. Somebody waits for what is
-    /// new, and the rest can wait for the night.
+    /// What will be asked for, in the order of its turn and with the earliest moment. Somebody waits for what is new, and the rest
+    /// waits for the hours of its source. What is due gets all its sources before the next region has its turn.
     /// </summary>
-    public (string Region, string Source)? Next()
+    public IReadOnlyList<UpcomingRun> Upcoming()
     {
-        var next = _regions
-            .Select(region => (Region: region, Due: ImportSettings.Sources
-                .Select(source => (Source: source, Urgent: IsUrgent(region, source), At: DueAt(region, source)))
-                .Where(s => s.At <= _now && (s.Urgent || _settings.IsNight(_now)) && !IsHeldUp(region.Of(s.Source))).ToList()))
-            .Where(r => r.Due.Count > 0)
-            .OrderByDescending(r => r.Due.Any(s => s.Urgent)).ThenBy(r => r.Due.Min(s => s.At)).ThenBy(r => r.Region.Key, StringComparer.Ordinal)
-            .FirstOrDefault();
-        return next.Region is null ? null : (next.Region.Key, next.Due[0].Source);
+        var order = Schedules.Keys.ToList();
+        var turns = (
+            from region in _regions
+            from source in order
+            let due = DueAt(region, source)
+            where due is not null && !IsHeldUp(region.Of(source))
+            let urgent = IsUrgent(region, source)
+            let earliest = due.Value > _now ? due.Value : _now
+            select (Region: region, Source: source, Due: due.Value, Urgent: urgent, At: urgent ? earliest : Schedules[source].NextOpening(earliest))).ToList();
+        var now = turns.Where(t => t.At <= _now).GroupBy(t => t.Region)
+            .OrderByDescending(r => r.Any(t => t.Urgent)).ThenBy(r => r.Min(t => t.Due)).ThenBy(r => r.Key.Key, StringComparer.Ordinal)
+            .SelectMany(r => r);
+        var later = turns.Where(t => t.At > _now)
+            .OrderBy(t => t.At).ThenByDescending(t => t.Urgent).ThenBy(t => t.Due).ThenBy(t => t.Region.Key, StringComparer.Ordinal).ThenBy(t => order.IndexOf(t.Source));
+        return [.. now.Concat(later).Select(t => new UpcomingRun(t.Source, new(t.Region.Key, t.Region.Name, t.Region.Countries, t.Region.Part), t.At))];
     }
 
     private RegionInfo Describe(Region region)
     {
-        var sources = ImportSettings.Sources.Union(region.Sources.Keys)
+        var sources = Schedules.Keys.Union(region.Sources.Keys)
             .Select(source => (Key: source, Is: region.Of(source), State: StateOf(region, source)))
             .Where(s => s.State != SourceState.Missing)
             .Select(s => new RegionSource(
@@ -136,7 +162,7 @@ internal sealed class ImportPlan
             _ when DueAt(region, source) <= _now => SourceState.Waiting,
             { Published: not null } => SourceState.Current,
             // It comes as soon as OpenStreetMap is there.
-            _ when region is { On: true, Name: not null } && _settings.Interval(source) is not null && facts.Job is null => SourceState.Waiting,
+            _ when region is { On: true, Name: not null } && Interval(source) is not null && facts.Job is null => SourceState.Waiting,
             _ => SourceState.Missing,
         };
     }
@@ -144,16 +170,17 @@ internal sealed class ImportPlan
     /// <summary>Null when nothing will be fetched.</summary>
     private DateTimeOffset? DueAt(Region region, string source)
     {
-        var (published, job) = (region.Of(source).Published, region.Of(source).Job);
-        if (!region.On || region.Name is null || _settings.Interval(source) is not { } interval
+        var (published, job, asked) = (region.Of(source).Published, region.Of(source).Job, region.Of(source).AskedAt);
+        if (!region.On || region.Name is null || Interval(source) is not { } interval
             // It only asks for what OpenStreetMap names, and adds it to the places that are there.
             || (source == ImportSettings.Wikidata && region.Of(ImportSettings.Osm).Published is null))
         {
             return null;
         }
 
-        var due = IsUrgent(region, source) ? Later(region.ChosenAt, region.AskedAt) : published!.RetrievedAt + interval;
-        if (job?.FinishedAt is not { } finished || region.AskedAt > job.StartedAt)
+        var due = IsUrgent(region, source) ? Later(region.ChosenAt, asked) : published!.RetrievedAt + interval;
+        // Both by the clock of the service. The start is by the one of the database, which may be behind.
+        if (job?.FinishedAt is not { } finished || asked > job.CreatedAt)
         {
             return due;
         }
@@ -169,7 +196,9 @@ internal sealed class ImportPlan
 
     /// <summary>The region has nothing of the source yet, or somebody asked for it.</summary>
     private static bool IsUrgent(Region region, string source) =>
-        region.Of(source).Published is not { } published || region.AskedAt > published.RetrievedAt;
+        region.Of(source).Published is not { } published || region.Of(source).AskedAt > published.RetrievedAt;
+
+    private TimeSpan? Interval(string source) => Schedules.TryGetValue(source, out var schedule) ? schedule.Interval : null;
 
     /// <summary>A delivery that nobody has decided about yet.</summary>
     private static bool IsHeldUp(Source source) => source.Batch is not null || source.Job is { IsInIntake: true } or { FinishedAt: null };
@@ -177,7 +206,7 @@ internal sealed class ImportPlan
     private static DateTimeOffset? Later(DateTimeOffset? one, DateTimeOffset? other) => one > other || other is null ? one : other;
 
     private sealed record Region(
-        string Key, string? Name, string[] Countries, bool Part, bool On, string? ChosenBy, DateTimeOffset? ChosenAt, DateTimeOffset? AskedAt)
+        string Key, string? Name, string[] Countries, bool Part, bool On, string? ChosenBy, DateTimeOffset? ChosenAt)
     {
         public Dictionary<string, Source> Sources { get; } = [];
 
@@ -191,12 +220,15 @@ internal sealed class ImportPlan
         public LastJob? Job { get; set; }
 
         public OpenBatch? Batch { get; set; }
+
+        /// <summary>When somebody last asked for it, whatever the schedule says.</summary>
+        public DateTimeOffset? AskedAt { get; set; }
     }
 
     private sealed record Published(long Batch, string Release, int Records, DateTimeOffset RetrievedAt);
 
     /// <param name="IsInIntake">Delivered, and not taken over yet.</param>
-    private sealed record LastJob(DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Failure, bool IsInIntake, string? BatchStatus);
+    private sealed record LastJob(DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Failure, bool IsInIntake, string? BatchStatus, DateTimeOffset CreatedAt);
 
     /// <param name="IsOurs">From a job, and nobody has touched it.</param>
     private sealed record OpenBatch(long Id, string Status, string? Failure, bool IsOurs)

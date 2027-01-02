@@ -6,7 +6,7 @@ using Gkp.Platform.Catalog;
 
 namespace Gkp.Platform.Administration;
 
-/// <summary>What was done, wherever it was noted: changes of the catalog, reports and what became of them, and decisions about batches and regions.</summary>
+/// <summary>What was done, wherever it was noted: changes of the catalog, reports and what became of them, and decisions about batches, regions and when they are fetched.</summary>
 public sealed class ActivityReader(CatalogReader catalog)
 {
     private const int DefaultLimit = 50;
@@ -16,7 +16,7 @@ public sealed class ActivityReader(CatalogReader catalog)
     [
         "create", "edit", "merge", "unmerge", "withdraw", "reinstate", "import", "resolve", "expire", "review",
         "report", "report_done", "report_declined", "report_open", "seal", "reject",
-        "region_on", "region_off", "region_now",
+        "region_on", "region_off", "region_now", "schedule_on", "schedule_off",
     ];
 
     /// <summary>The origin tells apart what has the same time and the same number. The names of places are only looked up for one page.</summary>
@@ -34,7 +34,11 @@ public sealed class ActivityReader(CatalogReader catalog)
           union all
           select rejected_at, 4, id, decided_by, 'reject', decision_note, null, null, null, id from catalog.batch where rejected_at is not null
           union all
-          select at, 5, id, actor, 'region_' || action, region, null, null, null, null from intake.choice),
+          select at, 5, id, actor, 'region_' || action, concat_ws(' ', source_key, region), null, null, null, null from intake.choice
+          union all
+          select at, 6, id, actor, case when paused then 'schedule_off' else 'schedule_on' end,
+            format('%s %sd %s–%s %s', source_key, days, to_char(opens, 'HH24:MI'), to_char(closes, 'HH24:MI'), zone), null, null, null, null
+          from intake.schedule),
         page as (
           select * from done
           where ($1::text is null or actor = $1) and kind = any(coalesce($2::text[], array[kind]))

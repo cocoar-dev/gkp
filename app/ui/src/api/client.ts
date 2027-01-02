@@ -121,6 +121,11 @@ export const api = {
   regionShapes: () => get<C.RegionShapes>('/regions/map'),
   chooseRegion: (key: string, on: boolean) => put<C.RegionInfo>(`/regions/${key}`, { on }),
   refreshRegion: (key: string) => post<C.RegionInfo>(`/regions/${key}/refresh`),
+  runs: (question: { limit?: number; before?: number; source?: string; region?: string; state?: string }) => get<C.RunsAnswer>('/runs', question),
+  schedule: () => get<C.ScheduleAnswer>('/schedule'),
+  changeSchedule: (source: string, change: C.ChangeSchedule) => put<C.ScheduleAnswer>(`/schedule/${source}`, change),
+  /** Without a region all that are kept up to date. */
+  startRun: (source: string, region?: string) => post<C.ScheduleAnswer>('/runs', { source, region }),
   intake: () => get<C.IntakeInfo[]>('/intake'),
   seal: (id: number) => post<C.BatchInfo>(`/intake/${id}/seal`),
   batches: () => get<C.BatchInfo[]>('/batches'),

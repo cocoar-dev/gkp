@@ -458,17 +458,23 @@ export interface DecideReport {
 
 // Regions
 
+/** What fetches the regions. `present` within the last minutes. */
+export interface ToolInfo {
+  version: string;
+  seenAt: string;
+  present: boolean;
+}
+
 export interface RegionsAnswer {
-  /** What fetches the regions. Null when none was ever there. `present` within the last minutes. */
-  tool: { version: string; seenAt: string; present: boolean } | null;
+  /** Null when none was ever there. */
+  tool: ToolInfo | null;
   regions: RegionInfo[];
 }
 
 /** `available`: nothing imported. `imported`: once, and not again by itself. `current`: kept up to date. */
 export type RegionState = 'available' | 'imported' | 'current' | 'waiting' | 'running' | 'attention';
 
-/** A country, a state or a city. */
-export interface RegionInfo {
+export interface RegionName {
   key: string;
   /** In English. Missing when the import tool does not offer the region. */
   name?: Optional<string>;
@@ -476,6 +482,10 @@ export interface RegionInfo {
   countries: string[];
   /** A part of its country, such as a state. */
   part: boolean;
+}
+
+/** A country, a state or a city. */
+export interface RegionInfo extends RegionName {
   offered: boolean;
   on: boolean;
   chosenBy?: Optional<string>;
@@ -498,6 +508,72 @@ export interface RegionSource {
   /** The one that waits for a decision. */
   batch?: Optional<number>;
   failure?: Optional<string>;
+}
+
+// Runs
+
+/** `review`: somebody has to decide about it. `outdated`: nobody did, and a newer one is published. */
+export type RunState = 'waiting' | 'running' | 'publishing' | 'published' | 'review' | 'outdated' | 'rejected' | 'failed';
+
+/** An import the service asked for by itself. */
+export interface RunInfo {
+  id: number;
+  source: string;
+  region: RegionName;
+  state: RunState;
+  createdAt: string;
+  startedAt?: Optional<string>;
+  /** When the import tool was done with it. */
+  finishedAt?: Optional<string>;
+  release?: Optional<string>;
+  records?: Optional<number>;
+  batch?: Optional<number>;
+  findings: Finding[];
+  result?: Optional<BatchResult>;
+  /** What the import tool left out, line by line, in English. */
+  report: string[];
+  failure?: Optional<string>;
+}
+
+export interface RunsAnswer {
+  items: RunInfo[];
+  /** The `before` of the next page. */
+  next: number | null;
+}
+
+export interface UpcomingRun {
+  source: string;
+  region: RegionName;
+  /** The earliest moment. Only one import runs at a time. */
+  at: string;
+}
+
+/** What somebody can set. */
+export interface ChangeSchedule {
+  /** Between two imports of the same region. */
+  days: number;
+  paused: boolean;
+  /** An import may begin between these two, by the clock of the zone. The same twice for the whole day. */
+  from: string;
+  until: string;
+  zone: string;
+}
+
+export interface ScheduleInfo extends ChangeSchedule {
+  source: string;
+  /** Missing as long as it is the one of the settings. */
+  changedBy?: Optional<string>;
+  changedAt?: Optional<string>;
+  nextAt?: Optional<string>;
+}
+
+export interface ScheduleAnswer {
+  tool: ToolInfo | null;
+  current: RunInfo[];
+  /** The first ones of `upcomingCount`. */
+  upcoming: UpcomingRun[];
+  upcomingCount: number;
+  sources: ScheduleInfo[];
 }
 
 /** The borders. `key` is the one of the region. */

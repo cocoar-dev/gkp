@@ -1,4 +1,4 @@
-import type { Position, RegionInfo } from './api/contracts';
+import type { Position, RegionName } from './api/contracts';
 import type { Bounds } from './domain/search';
 import { session } from './session';
 
@@ -24,7 +24,7 @@ export function regions(): Region[] {
 export const regionName = (key: string): string => key.replace(/(^|-)(\p{L})/gu, (_, dash: string, letter: string) => (dash ? ' ' : '') + letter.toUpperCase());
 
 /** A country has its name in the language of the reader. The list of the import tool only has English ones. */
-export function regionTitle({ key, name, countries, part }: RegionInfo, language: string): string {
+export function regionTitle({ key, name, countries, part }: RegionName, language: string): string {
   const [country, ...others] = countries;
   return (!part && country && !others.length && new Intl.DisplayNames(language, { type: 'region', fallback: 'none' }).of(country)) || (name ?? regionName(key));
 }

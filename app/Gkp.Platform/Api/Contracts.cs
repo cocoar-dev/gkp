@@ -397,6 +397,80 @@ public enum SourceState
 /// <param name="On">Whether the region is kept up to date from now on. Its places stay in any case.</param>
 public sealed record ChooseRegion(bool On);
 
+/// <summary>A region in words: see <see cref="RegionInfo"/>.</summary>
+public sealed record RegionName(string Key, string? Name, IReadOnlyList<string> Countries, bool Part);
+
+/// <param name="Next">What to give as <c>before</c> for the older ones. Null when there are none.</param>
+public sealed record RunsAnswer(IReadOnlyList<RunInfo> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? Next);
+
+/// <summary>An import the service asked for by itself.</summary>
+/// <param name="FinishedAt">When the import tool was done with it.</param>
+/// <param name="Batch">What was made from the delivery.</param>
+/// <param name="Report">What the import tool left out, line by line.</param>
+/// <param name="Failure">Why it brought nothing, or why it could not be published.</param>
+public sealed record RunInfo(
+    long Id,
+    string Source,
+    RegionName Region,
+    RunState State,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? FinishedAt,
+    string? Release,
+    int? Records,
+    long? Batch,
+    IReadOnlyList<Finding> Findings,
+    BatchResult? Result,
+    IReadOnlyList<string> Report,
+    string? Failure);
+
+public enum RunState
+{
+    /// <summary>The import tool has not begun yet.</summary>
+    Waiting,
+    Running,
+
+    /// <summary>It is being checked or published.</summary>
+    Publishing,
+    Published,
+
+    /// <summary>Somebody has to decide about the delivery.</summary>
+    Review,
+
+    /// <summary>Nobody decided about it, and a newer one is published.</summary>
+    Outdated,
+    Rejected,
+    Failed,
+}
+
+/// <param name="Current">What has begun or is asked for.</param>
+/// <param name="Upcoming">The first ones of what comes next.</param>
+/// <param name="UpcomingCount">All of them.</param>
+public sealed record ScheduleAnswer(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ToolInfo? Tool,
+    IReadOnlyList<RunInfo> Current,
+    IReadOnlyList<UpcomingRun> Upcoming,
+    int UpcomingCount,
+    IReadOnlyList<ScheduleInfo> Sources);
+
+/// <param name="At">The earliest moment. Only one import runs at a time.</param>
+public sealed record UpcomingRun(string Source, RegionName Region, DateTimeOffset At);
+
+/// <summary>When a source is fetched again.</summary>
+/// <param name="Days">Between two imports of the same region.</param>
+/// <param name="Paused">Nothing of it is fetched, not even for a new region.</param>
+/// <param name="From">From when on an import may begin, such as <c>22:00</c>. The same as <paramref name="Until"/> for the whole day.</param>
+/// <param name="Zone">The time zone of both, such as <c>Europe/Vienna</c>.</param>
+/// <param name="ChangedBy">Missing as long as it is the one of the settings.</param>
+/// <param name="NextAt">When the next region is due.</param>
+public sealed record ScheduleInfo(
+    string Source, int Days, bool Paused, string From, string Until, string Zone, string? ChangedBy, DateTimeOffset? ChangedAt, DateTimeOffset? NextAt);
+
+public sealed record ChangeSchedule(int Days, bool Paused, string From, string Until, string Zone);
+
+/// <param name="Region">Without it all regions that are kept up to date.</param>
+public sealed record StartRun(string Source, string? Region);
+
 public sealed record RejectBatch(string? Note);
 
 /// <param name="Kind"><c>match</c>: is it a place the catalog has already? <c>continuity</c>: is it still the same place?</param>
@@ -607,7 +681,7 @@ public sealed record ActivityAnswer(
 /// <summary>Something that was done.</summary>
 /// <param name="Kind">
 /// A change of the catalog, such as <c>edit</c> or <c>import</c>; <c>report</c>, <c>report_done</c>, <c>report_declined</c> and <c>report_open</c>
-/// for what people report; <c>seal</c> and <c>reject</c> for batches.
+/// for what people report; <c>seal</c> and <c>reject</c> for batches; <c>region_…</c> and <c>schedule_…</c> for what is fetched.
 /// </param>
 /// <param name="Note">What was reported and the answers to it only for editors.</param>
 /// <param name="Place">The one that counts today. Null for what is about many places.</param>

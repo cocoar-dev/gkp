@@ -77,6 +77,8 @@ Public holidays are known for places in Austria, Denmark, England and Wales, Ger
 | `POST /places`, `PUT /places/{id}/entries`, `POST /places/{id}/merge` and others | `edit` |
 | `GET /intake`, `POST /intake/{id}/seal`, `POST /batches/{id}/publish` | `publish` |
 | `GET /regions`, `GET /regions/map` (GeoJSON), `PUT /regions/{region}` with `{ "on": true }`, `POST /regions/{region}/refresh` | `publish` |
+| `GET /runs` with `source`, `region`, `state`, `limit` and `before`, `POST /runs` with `{ "source": "osm", "region": "austria" }`, or without a region for all of them | `publish` |
+| `GET /schedule`, `PUT /schedule/{source}` with `{ "days": 14, "paused": false, "from": "22:00", "until": "05:00", "zone": "Europe/Vienna" }` | `publish` |
 | `GET /admin/state`, `/admin/callers`, `/admin/activity`, `/admin/directory` | `admin` |
 
 A change of a place sends the `expectedRevision` it is based on. If somebody was faster, the answer is `409` with the code `revision_changed`: read the place again and decide anew.

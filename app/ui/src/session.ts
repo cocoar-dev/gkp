@@ -20,6 +20,8 @@ export const session = reactive<Session>({
   reference: { groups: [], categories: [], features: [], sources: [], attributes: [], coverage: [] },
 });
 
+export const sourceName = (key: string): string => session.reference.sources.find((source) => source.key === key)?.name ?? key;
+
 /** Whom this tab works for. Null until that is known, and when the session ended. */
 let person: string | null = null;
 

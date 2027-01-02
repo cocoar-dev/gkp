@@ -78,6 +78,12 @@ export function useText() {
       const past = since(time);
       return past ? relativeFormat.value.format(-past.count, past.unit) : date(time);
     },
+    /** How long something took, in words that both languages share. */
+    duration(from: string, until: string | Date): string {
+      const minutes = Math.round((new Date(until).getTime() - new Date(from).getTime()) / 60_000);
+      const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+      return minutes < 1 ? '< 1 min' : [hours && `${number(hours)} h`, rest && `${rest} min`].filter(Boolean).join(' ');
+    },
     moment: (time: string) => momentFormat.value.format(new Date(time)),
     time: (time: string) => timeFormat.value.format(new Date(time)),
     /** The day of a moment as a heading for what happened on it. */

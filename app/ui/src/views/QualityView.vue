@@ -8,7 +8,7 @@ import { useCategoryName } from '../components/category-name';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
-import { session } from '../session';
+import { sourceName } from '../session';
 
 const { t, named, number, day } = useText();
 const { describe } = useFeedback();
@@ -27,7 +27,6 @@ const totals = computed(() => {
     { text: t('quality.merged'), count: q.merged },
   ];
 });
-const sourceName = (key: string) => session.reference.sources.find((s) => s.key === key)?.name ?? key;
 </script>
 
 <template>

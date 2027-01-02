@@ -9,21 +9,9 @@ using Npgsql;
 
 namespace Gkp.Tests;
 
-/// <summary>Regions that keep themselves up to date. The tests are the import tool.</summary>
-public sealed class RegionTests(Platform platform) : DeliveryTests(platform)
+/// <summary>Regions that keep themselves up to date.</summary>
+public sealed class RegionTests(Platform platform) : ScheduledImportTests(platform)
 {
-    private ImportSchedule Schedule => Platform.Service<ImportSchedule>();
-
-    private TestClock Clock => Platform.Host.Clock;
-
-    public override async ValueTask DisposeAsync()
-    {
-        // The next test finds nothing that is due, and the same time.
-        await Execute("insert into intake.choice (region, action, actor) select key, 'off', 'test' from intake.region; delete from intake.job where finished_at is null");
-        Clock.Ahead = TimeSpan.Zero;
-        await base.DisposeAsync();
-    }
-
     [Fact]
     public async Task A_region_that_is_switched_on_gets_its_sources_one_after_the_other()
     {
@@ -106,6 +94,8 @@ public sealed class RegionTests(Platform platform) : DeliveryTests(platform)
         await Publisher.PostAsync($"/api/v1/regions/{region.Name}/refresh", null);
         await Asked(region, "overture");
 
+        // The clock of the database is behind the one of the service.
+        await Execute("update intake.job set started_at = now() - interval '1 minute' where finished_at is null");
         // One of three records is missing, and the release is older.
         await Answer(region, "overture", "2026-01-01.0");
         await Asked(region, "osm");
@@ -193,89 +183,5 @@ public sealed class RegionTests(Platform platform) : DeliveryTests(platform)
         Assert.True((await Get<RegionsAnswer>("regions", Publisher)).Tool is { Version: "1.2.3", Present: true });
         Clock.Ahead = TimeSpan.FromMinutes(5);
         Assert.Contains("import_tool_missing", await Concerns());
-    }
-
-    [Theory]
-    [InlineData(21, 4, 23, true)]
-    [InlineData(21, 4, 3, true)]
-    [InlineData(21, 4, 4, false)]
-    [InlineData(1, 5, 0, false)]
-    [InlineData(1, 5, 1, true)]
-    [InlineData(0, 0, 12, true)]
-    public void The_night_can_pass_midnight(int from, int until, int hour, bool night) =>
-        Assert.Equal(night, new ImportSettings { NightFromHour = from, NightUntilHour = until }.IsNight(new(2026, 1, 1, hour, 30, 0, TimeSpan.Zero)));
-
-    private static Delivered[] Two(Region region) =>
-        [new($"{region.Name}-0", Claims(region, "First sample")), new($"{region.Name}-1", Claims(region, "Second", 500))];
-
-    private static IEnumerable<string> States(RegionInfo region) => region.Sources.Select(s => $"{s.Source} {s.State}");
-
-    private async Task<Region> Offer()
-    {
-        var region = NewRegion();
-        await Execute($"""
-            insert into intake.region (key, name, countries, part, area)
-            values ('{region.Name}', 'Sample', '{"{AT}"}', false, st_multi(st_makeenvelope({string.Join(',', region.Area.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)))}, 4326)))
-            """);
-        return region;
-    }
-
-    private async Task<RegionInfo> Info(Region region) => (await Get<RegionsAnswer>("regions", Publisher)).Regions.Single(r => r.Key == region.Name);
-
-    private async Task<RegionInfo> Choose(Region region, bool on)
-    {
-        var response = await Publisher.PutAsJsonAsync($"/api/v1/regions/{region.Name}", new { on });
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        return await Read<RegionInfo>(response);
-    }
-
-    /// <summary>Waits until the service asks for it, and begins.</summary>
-    private async Task Asked(Region region, string source)
-    {
-        await Until(async () =>
-        {
-            await Schedule.Run(default);
-            return await Platform.Scalar<long>(
-                $"select count(*) from intake.job where finished_at is null and region = '{region.Name}' and source_key = '{source}'") == 1;
-        });
-        await Execute("update intake.job set started_at = now() where finished_at is null");
-    }
-
-    private async Task Answer(Region region, string source, string release)
-    {
-        var records = source == "wikidata" ? [new($"Q{region.Name}", Claims(region, "First sample"))] : Two(region);
-        var delivery = await Deliver(region, records, release, source);
-        await Execute($"update intake.job set finished_at = now(), delivery = {delivery} where finished_at is null");
-    }
-
-    private async Task<RegionInfo> Until(Region region, RegionState state)
-    {
-        await Until(async () =>
-        {
-            await Schedule.Run(default);
-            return (await Info(region)).State == state;
-        });
-        return await Info(region);
-    }
-
-    private static async Task Until(Func<Task<bool>> condition)
-    {
-        for (var attempt = 0; !await condition(); attempt++)
-        {
-            Assert.True(attempt < 400, "It does not happen.");
-            await Task.Delay(25);
-        }
-    }
-
-    private async Task<string[]> Concerns()
-    {
-        var state = await Get<JsonElement>("admin/state", Platform.Host.User("admin"));
-        return [.. state.GetProperty("concerns").EnumerateArray().Select(c => c.GetString()!)];
-    }
-
-    private async Task Execute(string sql)
-    {
-        await using var command = Database.CreateCommand(sql);
-        await command.ExecuteNonQueryAsync();
     }
 }

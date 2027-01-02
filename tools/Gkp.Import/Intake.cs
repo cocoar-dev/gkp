@@ -16,7 +16,9 @@ internal static class Intake
     /// Delivers all records in one transaction, or nothing: an import tool may not delete, so whatever an aborted
     /// run left behind would stay.
     /// </summary>
-    internal static async Task<(long Batch, int Records)> DeliverAsync(string connectionString, Delivery delivery, IEnumerable<SourceRecord> records)
+    /// <param name="report">What was left out. Asked once all records are read.</param>
+    internal static async Task<(long Batch, int Records)> DeliverAsync(
+        string connectionString, Delivery delivery, IEnumerable<SourceRecord> records, Func<IEnumerable<string>>? report = null)
     {
         // Once the last record has arrived, the database checks every one of them before it answers. For a country
         // that takes longer than the 30 seconds a command has by default.
@@ -75,9 +77,9 @@ internal static class Intake
             await copy.CompleteAsync();
         }
 
-        await using var complete = new NpgsqlCommand("update intake.batch set completed_at = now(), record_count = $2 where id = $1", connection)
+        await using var complete = new NpgsqlCommand("update intake.batch set completed_at = now(), record_count = $2, report = $3 where id = $1", connection)
         {
-            Parameters = { new() { Value = batch }, new() { Value = count } },
+            Parameters = { new() { Value = batch }, new() { Value = count }, new() { Value = report?.Invoke().ToArray() ?? [] } },
         };
         await complete.ExecuteNonQueryAsync();
         if (delivery.Job is { } job)

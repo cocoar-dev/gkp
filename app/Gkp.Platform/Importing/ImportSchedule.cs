@@ -62,7 +62,11 @@ internal sealed class ImportSchedule(
             {
                 await sealer.Seal(delivery, Actor, cancellationToken);
             }
-            catch (ProblemException exception) when (exception.Status != StatusCodes.Status404NotFound)
+            catch (ProblemException exception) when (exception.Status == StatusCodes.Status404NotFound)
+            {
+                log.LogInformation("Somebody was faster with delivery {Delivery}.", delivery);
+            }
+            catch (ProblemException exception)
             {
                 // The delivery stays in the intake, where somebody can look at it.
                 log.LogWarning("Delivery {Delivery} is not taken over: {Reason}", delivery, exception.Message);
@@ -100,7 +104,7 @@ internal sealed class ImportSchedule(
         }
 
         var now = clock.GetUtcNow();
-        if ((await ImportPlan.Read(connection, settings, now, cancellationToken)).Next() is not var (region, source))
+        if ((await ImportPlan.Read(connection, settings, now, cancellationToken)).Next() is not { Region.Key: var region, Source: var source })
         {
             return;
         }

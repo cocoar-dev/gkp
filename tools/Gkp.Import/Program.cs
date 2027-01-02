@@ -28,7 +28,7 @@ try
     Console.WriteLine($"Read {source.Release} after {watch.Elapsed.TotalSeconds:F1} s. Delivering ...");
 
     var delivery = new Delivery(source.Key, source.Release, arguments.Region, area, retrievedAt, arguments.Job);
-    var (batch, records) = await Intake.DeliverAsync(connectionString, delivery, source.Read());
+    var (batch, records) = await Intake.DeliverAsync(connectionString, delivery, source.Read(), source.Report);
     Console.WriteLine($"Delivery {batch} is complete: {records} records, {watch.Elapsed.TotalSeconds:F1} s.");
     foreach (var line in source.Report())
     {
