@@ -7,6 +7,7 @@ import { addDays } from '../src/domain/days';
 import { type MockPlace, type MockReport, ambiguous, batches, callers, directory, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
 import { now } from './now';
 import { description, tile } from './town';
+import { regionsAt, shapes } from './world';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules:
 // search, matching and hours are only as good as a screen needs them. A restart of the dev server resets it.
@@ -17,6 +18,15 @@ const regions: C.CoverageInfo[] = [
   { source: 'overture', region: 'sample-city', release: '2026-11-19.0', records: 24, retrievedAt: '2026-12-02T06:00:00Z', bounds: [...imported] },
   // The newer delivery is blocked, so this one stays until it is too old.
   { source: 'osm', region: 'sample-city', release: '2026-09-25', records: 3, retrievedAt: '2026-10-01T05:00:00Z', bounds: [...imported] },
+];
+
+/** The regions that can be kept up to date, and the town that was imported by hand. */
+const offers: C.RegionInfo[] = [
+  ...regionsAt(now(), editorName),
+  {
+    key: 'sample-city', countries: [], part: false, offered: false, on: false, state: 'imported',
+    sources: regions.map(({ source, release, records, retrievedAt }) => ({ source, state: 'current', records, release, retrievedAt })),
+  },
 ];
 
 class Problem extends Error {
@@ -384,6 +394,25 @@ const batch = (id: number): C.BatchInfo => {
   return found;
 };
 
+const offer = (key: string): C.RegionInfo => {
+  const found = offers.find((o) => o.key === key);
+  if (!found) throw new Problem(404, 'not_found', `There is no region '${key}'.`);
+  return found;
+};
+
+function choose(key: string, on: boolean): C.RegionInfo {
+  const region = offer(key);
+  if (on && !region.offered) throw new Problem(409, 'conflict', 'No import tool can fetch this region by itself.');
+  region.on = on;
+  region.chosenBy = editorName;
+  region.chosenAt = now().toISOString();
+  region.state = on ? 'waiting' : region.sources.some((s) => s.records) ? 'imported' : 'available';
+  region.sources = on
+    ? ['overture', 'osm', 'wikidata'].map((source) => ({ ...region.sources.find((s) => s.source === source), source, state: 'waiting' }))
+    : region.sources.filter((s) => s.records).map((s) => ({ ...s, state: 'current', dueAt: null }));
+  return region;
+}
+
 function seal(id: number): C.BatchInfo {
   const index = intake.findIndex((i) => i.id === id && i.complete);
   if (index < 0) throw new Problem(409, 'conflict', 'The delivery is not complete.');
@@ -545,6 +574,10 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
     return null;
   }],
   ['GET', /^\/admin\/activity$/, ({ query }) => activity(query)],
+  ['GET', /^\/regions$/, (): C.RegionsAnswer => ({ tool: { version: '1.0.0', seenAt: now().toISOString(), present: true }, regions: offers })],
+  ['GET', /^\/regions\/map$/, () => shapes({ key: 'sample-city', bounds: imported })],
+  ['PUT', /^\/regions\/([^/]+)$/, ({ params, body }) => choose(params[0]!, (body as C.RegionInfo).on)],
+  ['POST', /^\/regions\/([^/]+)\/refresh$/, ({ params }) => choose(params[0]!, true)],
   ['GET', /^\/intake$/, () => intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],
   ['GET', /^\/batches$/, () => batches],

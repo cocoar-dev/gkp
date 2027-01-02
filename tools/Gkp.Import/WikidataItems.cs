@@ -66,7 +66,7 @@ internal sealed partial class WikidataItems : ISource
         var images = await CommonsImages.DownloadAsync(http, [.. items.Where(i => i.IsPlace).Select(i => i.File).OfType<string>()]);
         items = [.. items.Select(i => i.File is null ? i : i with { Image = images.GetValueOrDefault(i.File) })];
 
-        var language = Region.Known.GetValueOrDefault(arguments.Region)?.Country is "AT" or "DE" ? "de" : "en";
+        var language = arguments.Country is "AT" or "DE" ? "de" : "en";
         return new WikidataItems(items, ids.Length, DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), language);
     }
 

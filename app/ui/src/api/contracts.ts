@@ -1,3 +1,5 @@
+import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+
 // The HTTP contract of /api/v1, as app/Gkp.Platform/Api/Contracts.cs declares it.
 
 /** An optional value may be missing or null. */
@@ -454,10 +456,57 @@ export interface DecideReport {
   note?: Optional<string>;
 }
 
+// Regions
+
+export interface RegionsAnswer {
+  /** What fetches the regions. Null when none was ever there. `present` within the last minutes. */
+  tool: { version: string; seenAt: string; present: boolean } | null;
+  regions: RegionInfo[];
+}
+
+/** `available`: nothing imported. `imported`: once, and not again by itself. `current`: kept up to date. */
+export type RegionState = 'available' | 'imported' | 'current' | 'waiting' | 'running' | 'attention';
+
+/** A country, a state or a city. */
+export interface RegionInfo {
+  key: string;
+  /** In English. Missing when the import tool does not offer the region. */
+  name?: Optional<string>;
+  /** ISO 3166-1. */
+  countries: string[];
+  /** A part of its country, such as a state. */
+  part: boolean;
+  offered: boolean;
+  on: boolean;
+  chosenBy?: Optional<string>;
+  chosenAt?: Optional<string>;
+  state: RegionState;
+  sources: RegionSource[];
+}
+
+export type SourceState = 'current' | 'waiting' | 'running' | 'publishing' | 'review' | 'failed';
+
+export interface RegionSource {
+  source: string;
+  state: SourceState;
+  /** These three are of the data that are published. */
+  records?: Optional<number>;
+  release?: Optional<string>;
+  retrievedAt?: Optional<string>;
+  /** When it will be fetched again. */
+  dueAt?: Optional<string>;
+  /** The one that waits for a decision. */
+  batch?: Optional<number>;
+  failure?: Optional<string>;
+}
+
+/** The borders. `key` is the one of the region. */
+export type RegionShapes = FeatureCollection<Polygon | MultiPolygon, { key: string }>;
+
 // Administration
 
 /** What somebody should look after. */
-export type Concern = 'backup_missing' | 'backup_failed' | 'backup_overdue' | 'source_overdue' | 'sign_in_unavailable';
+export type Concern = 'backup_missing' | 'backup_failed' | 'backup_overdue' | 'source_overdue' | 'sign_in_unavailable' | 'import_waiting' | 'import_failed' | 'import_tool_missing';
 
 export interface StateAnswer {
   service: { version: string; startedAt: string };

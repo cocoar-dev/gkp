@@ -32,7 +32,7 @@ const concerns = computed(() => {
   if (!state) return [];
   const { backup } = state;
   const succeeded = backup?.lastSuccessAt ? t('admin.state.lastSuccess', { moment: moment(backup.lastSuccessAt) }) : t('admin.state.noSuccess');
-  return state.concerns.flatMap((concern): { title: string; text: string; imports?: boolean }[] => {
+  return state.concerns.flatMap((concern): { title: string; text: string; to?: 'imports' | 'regions' }[] => {
     switch (concern) {
       case 'backup_missing':
         return [{ title: t('admin.concern.backupMissing'), text: t('admin.concern.backupMissingText') }];
@@ -43,9 +43,15 @@ const concerns = computed(() => {
       case 'source_overdue':
         return state.sources
           .filter((source) => source.overdue)
-          .map(({ name, region, ageDays }) => ({ title: t('admin.concern.sourceOverdue', { name, region, days: number(ageDays) }), text: t('admin.concern.sourceOverdueText'), imports: true }));
+          .map(({ name, region, ageDays }) => ({ title: t('admin.concern.sourceOverdue', { name, region, days: number(ageDays) }), text: t('admin.concern.sourceOverdueText'), to: 'regions' as const }));
       case 'sign_in_unavailable':
         return [{ title: t('admin.concern.signIn'), text: t('admin.concern.signInText') }];
+      case 'import_waiting':
+        return [{ title: t('admin.concern.importWaiting'), text: t('admin.concern.importWaitingText'), to: 'imports' }];
+      case 'import_failed':
+        return [{ title: t('admin.concern.importFailed'), text: t('admin.concern.importFailedText'), to: 'regions' }];
+      case 'import_tool_missing':
+        return [{ title: t('admin.concern.importToolMissing'), text: t('admin.concern.importToolMissingText'), to: 'regions' }];
       default:
         // A newer platform may know more.
         return [{ title: concern, text: '' }];
@@ -102,7 +108,7 @@ const catalog = computed(() => {
             <h2><StatusText tone="warning">{{ concern.title }}</StatusText></h2>
             <p v-if="concern.text">{{ concern.text }}</p>
           </div>
-          <CoarButton v-if="concern.imports && may('publish')" size="s" variant="secondary" :to="{ name: 'imports' }">{{ t('admin.concern.toImports') }}</CoarButton>
+          <CoarButton v-if="concern.to && may('publish')" size="s" variant="secondary" :to="{ name: concern.to }">{{ t(concern.to === 'imports' ? 'admin.concern.toImports' : 'admin.concern.toRegions') }}</CoarButton>
         </li>
       </ul>
 

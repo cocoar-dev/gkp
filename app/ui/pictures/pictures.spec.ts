@@ -78,6 +78,8 @@ const scenes: Record<string, Scene> = {
   state: { path: '/admin/state', user: 'editor' },
   activities: { path: '/admin/activity', user: 'editor' },
   people: { path: '/admin/callers', user: 'editor' },
+  regions: { path: '/admin/regions', user: 'editor' },
+  region: { path: '/admin/regions?region=fairholm', user: 'editor' },
   imports: { path: '/admin/imports', user: 'editor' },
   quality: { path: '/admin/quality', user: 'editor' },
 };

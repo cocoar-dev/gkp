@@ -3,6 +3,7 @@ using Gkp.Platform.Api;
 using Gkp.Platform.Catalog;
 using Gkp.Platform.Hosting;
 using Gkp.Platform.Identity;
+using Gkp.Platform.Importing;
 
 namespace Gkp.Platform.Administration;
 
@@ -10,7 +11,8 @@ internal sealed record ServiceStart(DateTimeOffset At);
 
 /// <summary>How the service is, and what somebody should look after.</summary>
 internal sealed class StateReader(
-    CatalogReader catalog, SignInProbe signIn, AuthSettings auth, LoadSettings load, LoadCounter counter, ServiceStart start, TimeProvider clock)
+    CatalogReader catalog, SignInProbe signIn, AuthSettings auth, LoadSettings load, LoadCounter counter, ServiceStart start, ImportSettings imports,
+    TimeProvider clock)
 {
     // Without the commit that the build appends.
     private static readonly string Version =
@@ -23,8 +25,9 @@ internal sealed class StateReader(
     {
         // Together, so that a provider that does not answer costs its time only once.
         var provider = signIn.Answers(cancellationToken);
-        var (database, content, backup, sources) = await catalog.Read(async snapshot => (
-            await Database(snapshot), await Catalog(snapshot), await Backup(snapshot), await snapshot.Ages(clock, health.MaxAgeDays)), cancellationToken);
+        var (database, content, backup, sources, plan) = await catalog.Read(async snapshot => (
+            await Database(snapshot), await Catalog(snapshot), await Backup(snapshot), await snapshot.Ages(clock, health.MaxAgeDays, imports),
+            await ImportPlan.Read(snapshot.Connection, imports, clock.GetUtcNow(), snapshot.CancellationToken)), cancellationToken);
         var answers = await provider;
 
         var oldest = clock.GetUtcNow().AddHours(-health.MaxBackupAgeHours);
@@ -42,6 +45,10 @@ internal sealed class StateReader(
         Check(Concern.BackupOverdue, backup?.LastSuccessAt < oldest);
         Check(Concern.SourceOverdue, sources.Any(s => s.Overdue));
         Check(Concern.SignInUnavailable, answers == false);
+        var regions = plan.Regions.ToList();
+        Check(Concern.ImportWaiting, regions.Any(r => r.On && r.Sources.Any(s => s.State == SourceState.Review)));
+        Check(Concern.ImportFailed, regions.Any(r => r.Sources.Any(s => s.State == SourceState.Failed)));
+        Check(Concern.ImportToolMissing, plan.Tool is not { Present: true } && regions.Any(r => r.On));
 
         return new(
             new(Version, start.At), database, content, backup, new(auth.HasProvider ? "oidc" : "development", answers), sources,

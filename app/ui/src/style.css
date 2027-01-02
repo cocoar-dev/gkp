@@ -35,6 +35,11 @@ html {
   --chart-flare: light-dark(#b0226c, #e0528f);
   --chart-text: light-dark(#555d71, #93a1c0);
   --chart-water-text: light-dark(#4d7c97, #5f8fae);
+  /* What is known of a region: it is kept up to date, was imported once, is on its way, or needs somebody. */
+  --chart-region-current: light-dark(#3f8f5b, #58b67a);
+  --chart-region-imported: light-dark(#7c8499, #7f8db0);
+  --chart-region-running: light-dark(#2f6fb3, #62a3ea);
+  --chart-region-attention: light-dark(#c2412d, #f0796a);
   --chart-halo: light-dark(#f8f5ec, #141e33);
 
   --title-display: clamp(40px, 6vw, 68px);

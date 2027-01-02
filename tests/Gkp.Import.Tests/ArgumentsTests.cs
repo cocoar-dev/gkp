@@ -4,43 +4,46 @@ public sealed class ArgumentsTests
 {
     private static readonly Bounds Vienna = new(16.18, 48.11, 16.58, 48.33);
 
+    private static readonly Region Austria = new(null, "https://regions.example/austria.poly", "AT", "https://regions.example/austria.osm.pbf");
+
     [Fact]
-    public void A_known_region_needs_nothing_else()
+    public async Task A_known_region_needs_nothing_else()
     {
-        Assert.Equal(new Arguments("overture", "vienna", Vienna), Arguments.Parse(["overture", "--region", "vienna"]));
-        Assert.Equal(new Arguments("osm", "vienna", Vienna, File: Region.Known["vienna"].Osm), Arguments.Parse(["osm", "--region", "vienna"]));
+        var file = Region.Known["vienna"].Osm;
+        Assert.Equal(new Arguments("overture", "vienna", Vienna, Country: "AT"), await Parse("overture", "--region", "vienna"));
+        Assert.Equal(new Arguments("osm", "vienna", Vienna, File: file, Country: "AT"), await Parse("osm", "--region", "vienna"));
         // The extract says which items to ask for.
-        Assert.Equal(new Arguments("wikidata", "vienna", Vienna, File: Region.Known["vienna"].Osm), Arguments.Parse(["wikidata", "--region", "vienna"]));
+        Assert.Equal(new Arguments("wikidata", "vienna", Vienna, File: file, Country: "AT"), await Parse("wikidata", "--region", "vienna"));
     }
 
     [Fact]
-    public void A_country_is_read_within_its_border()
+    public async Task A_country_is_read_within_its_border()
     {
-        var austria = Region.Known["austria"];
-
-        Assert.Equal(new Arguments("osm", "austria", null, File: austria.Osm, Border: austria.Border), Arguments.Parse(["osm", "--region", "austria"]));
-        Assert.Equal(new Arguments("overture", "austria", Vienna), Arguments.Parse(["overture", "--region", "austria", "--bbox", "16.18,48.11,16.58,48.33"]));
+        Assert.Equal(
+            new Arguments("osm", "austria", null, File: Austria.Osm, Border: Austria.Border, Country: "AT"), await Parse("osm", "--region", "austria"));
+        // With an area of its own it is another region, whatever its name.
+        Assert.Equal(new Arguments("overture", "austria", Vienna), await Parse("overture", "--region", "austria", "--bbox", "16.18,48.11,16.58,48.33"));
     }
 
     [Fact]
-    public void A_known_region_has_either_bounds_or_a_border() =>
-        Assert.All(Region.Known.Values, region => Assert.True(region.Bounds is { Length: 4 } != region.Border is not null));
+    public async Task A_delivery_can_answer_what_the_service_asked_for() =>
+        Assert.Equal(7, (await Parse("overture", "--region", "austria", "--job", "7")).Job);
 
     [Fact]
-    public void Any_region_can_be_given_with_its_area()
+    public async Task Any_region_can_be_given_with_its_area()
     {
         var area = new Bounds(-1.5, -2, 3, 4.25);
         Assert.Equal(
             new Arguments("overture", "somewhere", area, "2026-01-31.0"),
-            Arguments.Parse(["overture", "--region", "somewhere", "--bbox", "-1.5,-2,3,4.25", "--release", "2026-01-31.0"]));
+            await Parse("overture", "--region", "somewhere", "--bbox", "-1.5,-2,3,4.25", "--release", "2026-01-31.0"));
         Assert.Equal(
             new Arguments("osm", "somewhere", area, "2026-01-31", "some.osm.pbf"),
-            Arguments.Parse(["osm", "--region", "somewhere", "--bbox", "-1.5,-2,3,4.25", "--release", "2026-01-31", "--file", "some.osm.pbf"]));
+            await Parse("osm", "--region", "somewhere", "--bbox", "-1.5,-2,3,4.25", "--release", "2026-01-31", "--file", "some.osm.pbf"));
     }
 
     [Fact]
-    public void The_latest_release_is_the_default() =>
-        Assert.Equal(Arguments.Parse(["overture", "--region", "vienna"]), Arguments.Parse(["overture", "--region", "vienna", "--release", "latest"]));
+    public async Task The_latest_release_is_the_default() =>
+        Assert.Equal(await Parse("overture", "--region", "vienna"), await Parse("overture", "--region", "vienna", "--release", "latest"));
 
     [Theory]
     [InlineData()]
@@ -64,5 +67,9 @@ public sealed class ArgumentsTests
     [InlineData("osm", "--region", "vienna", "--release", "2026-02-30")]
     [InlineData("wikidata", "--region", "vienna", "--release", "2026-01-31")]
     [InlineData("wikidata", "--region", "x", "--bbox", "1,2,3,4")]
-    public void Anything_else_is_refused(params string[] args) => Assert.Throws<UsageException>(() => Arguments.Parse(args));
+    [InlineData("overture", "--region", "vienna", "--job", "-1")]
+    [InlineData("serve", "--region", "vienna")]
+    public Task Anything_else_is_refused(params string[] args) => Assert.ThrowsAsync<UsageException>(() => Parse(args));
+
+    private static Task<Arguments> Parse(params string[] args) => Arguments.ParseAsync(args, key => Task.FromResult(key == "austria" ? Austria : null));
 }

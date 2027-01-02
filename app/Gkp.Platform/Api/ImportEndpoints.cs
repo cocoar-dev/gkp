@@ -12,6 +12,7 @@ internal static class ImportEndpoints
     {
         var api = app.MapGroup("/api/v1");
         MapBatches(api.MapGroup("").RequireAuthorization(Permissions.Publish));
+        MapRegions(api.MapGroup("/regions").RequireAuthorization(Permissions.Publish));
         MapReviews(api.MapGroup("/reviews").RequireAuthorization(Permissions.Edit));
     }
 
@@ -42,6 +43,22 @@ internal static class ImportEndpoints
             await publisher.Reject(id, user.Actor(), request.Note, cancellationToken);
             return await batches.One(id, cancellationToken);
         });
+    }
+
+    private static void MapRegions(RouteGroupBuilder regions)
+    {
+        regions.MapGet("", (RegionChoices choices, CancellationToken cancellationToken) => choices.All(cancellationToken));
+
+        regions.MapGet("/map", async (RegionChoices choices, CancellationToken cancellationToken) =>
+            TypedResults.Text(await choices.Map(cancellationToken), "application/geo+json"))
+            .WithDescription("The borders of the regions as GeoJSON. The property 'key' of each says which one it is.");
+
+        regions.MapPut("/{region}", (
+            string region, ChooseRegion request, ClaimsPrincipal user, RegionChoices choices, CancellationToken cancellationToken) =>
+            choices.Choose(region, request.On, user.Actor(), cancellationToken));
+
+        regions.MapPost("/{region}/refresh", (string region, ClaimsPrincipal user, RegionChoices choices, CancellationToken cancellationToken) =>
+            choices.Refresh(region, user.Actor(), cancellationToken));
     }
 
     private static void MapReviews(RouteGroupBuilder reviews)

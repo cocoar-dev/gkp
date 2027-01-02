@@ -34,10 +34,9 @@ internal sealed class OsmExtract : ISource
 
     internal static async Task<OsmExtract> DownloadAsync(Arguments arguments, Area area)
     {
-        var country = Region.Known.GetValueOrDefault(arguments.Region)?.Country;
         if (!arguments.File!.StartsWith("https://", StringComparison.Ordinal))
         {
-            return Open(arguments.File, arguments.Release, area, country);
+            return Open(arguments.File, arguments.Release, area, arguments.Country);
         }
 
         // Read several times, so it is not read over the network.
@@ -51,7 +50,7 @@ internal sealed class OsmExtract : ISource
                 await source.CopyToAsync(target);
             }
 
-            return Open(path, arguments.Release, area, country);
+            return Open(path, arguments.Release, area, arguments.Country);
         }
         finally
         {

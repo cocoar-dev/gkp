@@ -91,6 +91,8 @@ public class PlatformHost(string connection, string environment = "Production") 
 
     public LoadSettings Load { get; init; } = new();
 
+    public ImportSettings Imports { get; init; } = new();
+
     public Action<IServiceCollection> Configure { get; init; } = _ => { };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -112,6 +114,7 @@ public class PlatformHost(string connection, string environment = "Production") 
             rule.For<ConnectionStrings>().FromStatic(_ => new ConnectionStrings { Catalog = connection }),
             rule.For<AuthSettings>().FromStatic(_ => Auth),
             rule.For<LoadSettings>().FromStatic(_ => Load),
+            rule.For<ImportSettings>().FromStatic(_ => Imports),
         ]);
         return base.CreateHost(builder);
     }
