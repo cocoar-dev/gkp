@@ -139,7 +139,9 @@ impl Asked {
             Token::Postcode(postcode) => Some(postcode.as_str()),
             _ => None,
         });
-        let doors = houses(place.street).into_iter().filter_map(|house| {
+        // Some sights have their address only as their name: `9 Example Street`.
+        let houses = houses(place.street).into_iter().chain(place.names.iter().flat_map(|name| houses(name)));
+        let doors = houses.filter_map(|house| {
             let (number, used) = (0..self.0.len()).find_map(|i| Some((i, self.at(i, &house)?)))?;
             let Token::Number(written, _) = &self.0[number] else {
                 return None;

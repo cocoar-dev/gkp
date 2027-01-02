@@ -534,6 +534,19 @@ mod tests {
     }
 
     #[test]
+    fn a_place_can_be_called_like_its_house() {
+        let places = [
+            ("7b Muster Street", "Muster Street", "Town"),
+            ("Example Books", "7 Muster Street", "Town"),
+            ("Number 7b Muster Street", "9 Other Road", "Town"),
+        ];
+        assert_eq!(
+            search_at("7b Muster Street, Town", &places),
+            ["7b Muster Street", "Example Books", "Number 7b Muster Street"]
+        );
+    }
+
+    #[test]
     fn fame_makes_up_for_no_other_house() {
         let place = |id: &str, street: &str, town: &str, prominence: f64| Candidate {
             id: id.into(),
