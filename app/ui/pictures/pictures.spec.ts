@@ -80,6 +80,15 @@ const scenes: Record<string, Scene> = {
   people: { path: '/admin/callers', user: 'editor' },
   regions: { path: '/admin/regions', user: 'editor' },
   region: { path: '/admin/regions?region=fairholm', user: 'editor' },
+  runs: { path: '/admin/runs', user: 'editor' },
+  schedule: {
+    path: '/admin/runs', user: 'editor',
+    steps: async (page) => {
+      await page.getByRole('list', { name: 'Schedule' }).getByRole('button', { name: 'Change' }).nth(1).click();
+      await page.getByRole('dialog', { name: 'OpenStreetMap' }).waitFor();
+    },
+    part: (page) => page.getByRole('dialog', { name: 'OpenStreetMap' }),
+  },
   imports: { path: '/admin/imports', user: 'editor' },
   quality: { path: '/admin/quality', user: 'editor' },
 };

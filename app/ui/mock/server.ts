@@ -6,6 +6,7 @@ import { ATTRIBUTES, canonical } from '../src/domain/attributes';
 import { addDays } from '../src/domain/days';
 import { type MockPlace, type MockReport, ambiguous, batches, callers, directory, editorName, enter, imported, intake, places, record, reports, reviews, sources, users } from './data';
 import { now } from './now';
+import { defaults, pastRuns, planOf, runsOf } from './runs';
 import { description, tile } from './town';
 import { regionsAt, shapes } from './world';
 
@@ -28,6 +29,10 @@ const offers: C.RegionInfo[] = [
     sources: regions.map(({ source, release, records, retrievedAt }) => ({ source, state: 'current', records, release, retrievedAt })),
   },
 ];
+
+const runs = runsOf(offers, now());
+const schedules = defaults();
+const plan = () => planOf(offers, runs, schedules, now());
 
 class Problem extends Error {
   constructor(
@@ -413,6 +418,21 @@ function choose(key: string, on: boolean): C.RegionInfo {
   return region;
 }
 
+function setSchedule(source: string, change: C.ChangeSchedule): C.ScheduleAnswer {
+  const schedule = schedules.find((s) => s.source === source);
+  if (!schedule) throw new Problem(404, 'not_found', `The service does not fetch a source '${source}'.`);
+  Object.assign(schedule, change, { changedBy: editorName, changedAt: now().toISOString() });
+  return plan();
+}
+
+function start({ source, region }: { source: string; region?: string }): C.ScheduleAnswer {
+  if (schedules.find((s) => s.source === source)?.paused) throw new Problem(409, 'conflict', 'The source is paused.');
+  for (const one of offers.filter((o) => o.on && (!region || o.key === region))) {
+    for (const s of one.sources) if (s.source === source && s.state !== 'running') s.state = 'waiting';
+  }
+  return plan();
+}
+
 function seal(id: number): C.BatchInfo {
   const index = intake.findIndex((i) => i.id === id && i.complete);
   if (index < 0) throw new Problem(409, 'conflict', 'The delivery is not complete.');
@@ -578,6 +598,10 @@ const routes: [method: string, path: RegExp, handler: Handler][] = [
   ['GET', /^\/regions\/map$/, () => shapes({ key: 'sample-city', bounds: imported })],
   ['PUT', /^\/regions\/([^/]+)$/, ({ params, body }) => choose(params[0]!, (body as C.RegionInfo).on)],
   ['POST', /^\/regions\/([^/]+)\/refresh$/, ({ params }) => choose(params[0]!, true)],
+  ['GET', /^\/runs$/, ({ query }) => pastRuns(runs, query)],
+  ['POST', /^\/runs$/, ({ body }) => start(body)],
+  ['GET', /^\/schedule$/, plan],
+  ['PUT', /^\/schedule\/([^/]+)$/, ({ params, body }) => setSchedule(params[0]!, body)],
   ['GET', /^\/intake$/, () => intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, ({ params }) => seal(Number(params[0]))],
   ['GET', /^\/batches$/, () => batches],

@@ -24,11 +24,11 @@ public sealed class WorkerTests(Database database) : IClassFixture<Database>
             }
 
             var delivery = new Delivery(job.Source, "2026-01-31.0", job.Region, new Area(Files.Area), DateTimeOffset.UtcNow, job.Id);
-            await Intake.DeliverAsync(database.Importer, delivery, [new("a", new Claims { Name = "A", Position = new(50.5, 10.5), SourceDatasets = [] }, 0.5)]);
+            await Intake.DeliverAsync(database.Importer, delivery, [new("a", new Claims { Name = "A", Position = new(50.5, 10.5), SourceDatasets = [] }, 0.5)], () => ["3 left out"]);
             return null;
         }).RunAsync(stop.Token);
 
-        await UntilAsync("select exists (select from intake.job j join intake.batch b on b.id = j.delivery where j.finished_at is not null and j.failure is null)");
+        await UntilAsync("select exists (select from intake.job j join intake.batch b on b.id = j.delivery where j.finished_at is not null and j.failure is null and b.report = '{3 left out}')");
         await Database.ExecuteAsync(database.Owner, "insert into intake.job (region, source_key, created_at) values ('sample', 'osm', now())");
         await UntilAsync("select exists (select from intake.job where source_key = 'osm' and finished_at >= started_at and failure = 'The source is away.')");
         Assert.True(await database.ReadAsync<bool>("select seen_at > now() - interval '1 minute' and version <> '' from intake.tool"));

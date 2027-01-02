@@ -13,6 +13,7 @@ internal static class ImportEndpoints
         var api = app.MapGroup("/api/v1");
         MapBatches(api.MapGroup("").RequireAuthorization(Permissions.Publish));
         MapRegions(api.MapGroup("/regions").RequireAuthorization(Permissions.Publish));
+        MapRuns(api.MapGroup("").RequireAuthorization(Permissions.Publish));
         MapReviews(api.MapGroup("/reviews").RequireAuthorization(Permissions.Edit));
     }
 
@@ -59,6 +60,22 @@ internal static class ImportEndpoints
 
         regions.MapPost("/{region}/refresh", (string region, ClaimsPrincipal user, RegionChoices choices, CancellationToken cancellationToken) =>
             choices.Refresh(region, user.Actor(), cancellationToken));
+    }
+
+    private static void MapRuns(RouteGroupBuilder publish)
+    {
+        publish.MapGet("/runs", (
+            int? limit, long? before, string? source, string? region, string? state, ImportRuns runs, CancellationToken cancellationToken) =>
+            runs.All(limit, before, source, region, state, cancellationToken));
+
+        publish.MapPost("/runs", async (StartRun request, ClaimsPrincipal user, ImportRuns runs, CancellationToken cancellationToken) =>
+            TypedResults.Accepted("/api/v1/schedule", await runs.Start(request, user.Actor(), cancellationToken)));
+
+        publish.MapGet("/schedule", (ImportRuns runs, CancellationToken cancellationToken) => runs.Schedule(cancellationToken));
+
+        publish.MapPut("/schedule/{source}", (
+            string source, ChangeSchedule request, ClaimsPrincipal user, ImportRuns runs, CancellationToken cancellationToken) =>
+            runs.Change(source, request, user.Actor(), cancellationToken));
     }
 
     private static void MapReviews(RouteGroupBuilder reviews)

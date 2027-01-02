@@ -5,7 +5,7 @@ What you see here depends on your [permissions](operation.md#permissions).
 | Page | Permission |
 |---|---|
 | State, Activities, People and services | `admin` |
-| Regions, Imports | `publish` |
+| Regions, Runs, Imports | `publish` |
 | Data quality | `edit` |
 
 ## State
@@ -75,11 +75,37 @@ The map shows of which countries the catalog has places. Choose one, on the map 
 </picture>
 </p>
 
-- Each source comes by itself, and only one import runs at a time. [Settings](operation.md#regions) say how often, and that it happens at night. What somebody chose just now does not wait for the night.
+- Each source comes by itself, and only one import runs at a time. The [schedule](#runs) says how often, and at which time of the day. What somebody chose just now does not wait for it.
 - What passes the [check](#imports) is published without asking. Anything else waits for your decision, and the older data stay.
-- When a source cannot be fetched, the service tries again after 6 hours.
 - **Fetch now** does not wait for the next time.
 - **Stop** keeps the places. They only get no news any more.
+- **Runs of this region** shows what was fetched so far.
+
+## Runs
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/runs-dark.webp">
+  <img src="img/runs-light.webp" alt="What is being fetched, what comes next, and the schedule of each source with the buttons to change, pause or start it">
+</picture>
+</p>
+
+What the service fetches by itself for the [regions](#regions): what runs now, what comes next, and what became of every run so far. **Details** says what a run changed in the catalog, what the check found, and what the import tool left out. **With problems** shows only the runs that failed, were rejected or wait for you.
+
+Each source has a schedule:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/schedule-dark.webp">
+  <img src="img/schedule-light.webp" alt="The schedule of a source: the days between two runs, and the hours in which a run may begin">
+</picture>
+</p>
+
+- **Change** sets the days between two runs of the same region, and the hours in which a run may begin. One that takes longer goes on after them. The hours are those of your time zone and stay the same in summer. New regions do not wait for them.
+- **Pause** fetches nothing of the source any more, not even for a new region. A run that has begun comes to its end.
+- **Start now** fetches the source anew for all regions, also during the day.
+
+When a run failed, the service tries again after 6 hours. **Try again** does not wait for that. Who changed a schedule stands under [Activities](#activities).
 
 ## Imports
 

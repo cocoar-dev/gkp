@@ -1,5 +1,6 @@
 using Gkp.Platform.Api;
 using Gkp.Platform.Hosting;
+using Gkp.Platform.Importing;
 
 namespace Gkp.Platform.Catalog;
 
@@ -23,8 +24,10 @@ internal static class ImportedRegions
     /// Beyond this age they should be imported again, unless the same source brought a newer region around it. A source that the
     /// schedule fetches less often has two weeks more than that.
     /// </param>
-    public static Task<List<SourceAge>> Ages(this CatalogSnapshot snapshot, TimeProvider clock, int maxDays, ImportSettings imports) =>
-        snapshot.Connection.Query("""
+    public static async Task<List<SourceAge>> Ages(this CatalogSnapshot snapshot, TimeProvider clock, int maxDays, ImportSettings imports)
+    {
+        var schedules = await SourceSchedule.Read(snapshot.Connection, imports, snapshot.CancellationToken);
+        return await snapshot.Connection.Query("""
             select c.source_key, s.name, c.region, c.release, c.retrieved_at, exists (
                 select from catalog.coverage o where o.source_key = c.source_key and o.region <> c.region and o.retrieved_at > c.retrieved_at
                   and st_covers(o.area, c.area))
@@ -34,8 +37,9 @@ internal static class ImportedRegions
                 var retrieved = row.GetFieldValue<DateTimeOffset>(4);
                 var age = clock.DaysSince(retrieved);
                 return new SourceAge(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), retrieved, age,
-                    !row.GetBoolean(5) && age > Math.Max(maxDays, (imports.Interval(row.GetString(0))?.Days ?? 0) + Grace));
+                    !row.GetBoolean(5) && age > Math.Max(maxDays, (schedules.GetValueOrDefault(row.GetString(0))?.Interval?.Days ?? 0) + Grace));
             }, snapshot.CancellationToken);
+    }
 
     /// <summary>How old data are that were retrieved at that time.</summary>
     public static int DaysSince(this TimeProvider clock, DateTimeOffset retrieved) => (int)(clock.GetUtcNow() - retrieved).TotalDays;

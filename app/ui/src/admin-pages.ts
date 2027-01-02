@@ -29,6 +29,7 @@ export const adminPages: { text: TextKey; pages: AdminPage[] }[] = [
     text: 'admin.group.data',
     pages: [
       { name: 'regions', text: 'admin.page.regions', icon: 'map', needs: 'publish', view: () => import('./views/RegionsView.vue') },
+      { name: 'runs', text: 'admin.page.runs', icon: 'calendar-clock', needs: 'publish', view: () => import('./views/RunsView.vue') },
       { name: 'imports', text: 'admin.page.imports', icon: 'database', needs: 'publish', view: () => import('./views/ImportsView.vue') },
       { name: 'quality', text: 'admin.page.quality', icon: 'shield', needs: 'edit', view: () => import('./views/QualityView.vue') },
     ],

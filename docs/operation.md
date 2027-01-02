@@ -50,7 +50,7 @@ The streets come from [OpenFreeMap](https://openfreemap.org), so the browser of 
 
 ### Regions
 
-When the [chosen regions](administration.md#regions) are fetched again. `0` days turn a source off.
+When the [chosen regions](administration.md#regions) are fetched again, as long as nobody changed the [schedule](administration.md#runs) of the source in the administration. `0` days mean that it is paused.
 
 | Setting | Default | Meaning |
 |---|---|---|

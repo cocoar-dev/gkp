@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import type { RegionInfo, RegionSource } from '../api/contracts';
 import { regionStatusTone } from '../domain/region-status';
 import { useText } from '../i18n';
-import { session } from '../session';
+import { sourceName } from '../session';
 import StatusText from './StatusText.vue';
 
 /** One region: what is there of it, what comes next, and the choice to keep it up to date. */
@@ -13,7 +13,6 @@ const emit = defineEmits<{ close: []; turn: [on: boolean]; refresh: [] }>();
 
 const { t, language, counted, date } = useText();
 const country = computed(() => (props.region.part && props.region.countries[0] ? new Intl.DisplayNames(language.value, { type: 'region' }).of(props.region.countries[0]) : null));
-const sourceName = (key: string) => session.reference.sources.find((s) => s.key === key)?.name ?? key;
 
 function dates({ state, retrievedAt, dueAt }: RegionSource): string {
   const next = dueAt && new Date(dueAt) > new Date() ? t(state === 'failed' ? 'regions.retry' : 'regions.next', { date: date(dueAt) }) : null;
@@ -52,6 +51,7 @@ function dates({ state, retrievedAt, dueAt }: RegionSource): string {
       </li>
     </ul>
   </section>
+  <p v-if="region.on || region.offered && region.sources.length"><RouterLink :to="{ name: 'runs', query: { region: region.key } }">{{ t('runs.ofRegion') }}</RouterLink></p>
   <p v-if="region.on && region.chosenBy && region.chosenAt" class="muted">{{ t('regions.chosen', { name: region.chosenBy, date: date(region.chosenAt) }) }}</p>
 </template>
 

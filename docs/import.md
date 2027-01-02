@@ -20,7 +20,7 @@ services:
     depends_on: [gkp]
 ```
 
-It needs the way out to the internet, and room in `/tmp` for the extract of a country, which can be several gigabytes. `TMPDIR` names another folder. Each import is a process of its own, so one that needs more memory than the container may have fails alone, and the page of the region says so.
+It needs the way out to the internet, and room in `/tmp` for the extract of a country, which can be several gigabytes. `TMPDIR` names another folder. Each import is a process of its own, so one that needs more memory than the container may have fails alone, and its [run](administration.md#runs) says so.
 
 The countries and their borders are those of the [Geofabrik](https://download.geofabrik.de) extracts, © OpenStreetMap contributors.
 

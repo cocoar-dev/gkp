@@ -7,6 +7,7 @@ using Cocoar.Configuration.Providers;
 using Cocoar.Configuration.Rules;
 using Gkp.Platform.Api;
 using Gkp.Platform.Identity;
+using Gkp.Platform.Importing;
 using Serilog.Events;
 
 namespace Gkp.Platform.Hosting;
@@ -98,7 +99,10 @@ public sealed record HealthSettings
     public int MaxBackupAgeHours { get; init; } = 26;
 }
 
-/// <summary>The section <c>Imports</c> of the configuration: how often the chosen regions are fetched again, and when.</summary>
+/// <summary>
+/// The section <c>Imports</c> of the configuration: how often the chosen regions are fetched again, and when, until somebody sets it
+/// in the administration.
+/// </summary>
 public sealed record ImportSettings
 {
     public const string Osm = "osm";
@@ -123,11 +127,12 @@ public sealed record ImportSettings
     /// <summary>The hour, in UTC, in which no other import begins any more. The same as <see cref="NightFromHour"/> for the whole day.</summary>
     public int NightUntilHour { get; init; } = 4;
 
-    /// <summary>Null when the source is never fetched.</summary>
-    public TimeSpan? Interval(string source) =>
-        source switch { Overture => OvertureDays, Osm => OsmDays, Wikidata => WikidataDays, _ => 0 } is > 0 and var days ? TimeSpan.FromDays(days) : null;
+    /// <summary>A source that is never fetched is a paused one. Whoever starts it finds the days it would have without a setting.</summary>
+    internal SourceSchedule Schedule(string source)
+    {
+        var days = Days(source);
+        return new(days > 0 ? days : new ImportSettings().Days(source), days <= 0, new(NightFromHour % 24, 0), new(NightUntilHour % 24, 0), TimeZoneInfo.Utc);
+    }
 
-    public bool IsNight(DateTimeOffset now) => NightFromHour < NightUntilHour
-        ? now.UtcDateTime.Hour >= NightFromHour && now.UtcDateTime.Hour < NightUntilHour
-        : now.UtcDateTime.Hour >= NightFromHour || now.UtcDateTime.Hour < NightUntilHour;
+    private int Days(string source) => source switch { Overture => OvertureDays, Osm => OsmDays, Wikidata => WikidataDays, _ => 0 };
 }

@@ -44,8 +44,8 @@ public sealed class BatchSealer(NpgsqlDataSource database, ClaimCheck check, Tim
         }
 
         var batch = await connection.Scalar<long>("""
-            insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_at, sealed_by, record_count, status)
-            select id, source_key, release, region, area, retrieved_at, $2, $3, 0, 'checked' from intake.batch where id = $1
+            insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_at, sealed_by, record_count, status, report)
+            select id, source_key, release, region, area, retrieved_at, $2, $3, 0, 'checked', report from intake.batch where id = $1
             returning id
             """, cancellationToken, intake, clock.GetUtcNow(), actor);
 

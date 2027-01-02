@@ -2,7 +2,9 @@
 import { CoarButton, CoarNotice, CoarProgressBar, CoarSpinner, useDialog } from '@cocoar/vue-ui';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api/client';
-import type { BatchInfo, BatchResult, BatchStatus, Finding, IntakeInfo } from '../api/contracts';
+import type { BatchInfo, BatchStatus, IntakeInfo } from '../api/contracts';
+import BatchResults from '../components/BatchResults.vue';
+import FindingList from '../components/FindingList.vue';
 import NoteDialog from '../components/NoteDialog.vue';
 import StateMessage from '../components/StateMessage.vue';
 import StatusText, { type Tone } from '../components/StatusText.vue';
@@ -10,9 +12,9 @@ import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
 import { forgetResults } from '../search-session';
-import { session } from '../session';
+import { sourceName } from '../session';
 
-const { t, named, counted, number, moment } = useText();
+const { t, counted, moment } = useText();
 const { describe, done, fail } = useFeedback();
 const dialog = useDialog();
 const { data, error, loading, reload } = useLoad(async () => {
@@ -30,11 +32,6 @@ const statusTone: Record<BatchStatus, Tone> = {
   published: 'success',
   rejected: 'neutral',
 };
-const findingTone: Record<Finding['severity'], Tone> = { info: 'neutral', warning: 'warning', blocking: 'error' };
-const sourceName = (key: string) => session.reference.sources.find((s) => s.key === key)?.name ?? key;
-const results = ['created', 'matched', 'merged', 'changed', 'unchanged', 'open', 'missing', 'unlinked', 'placesChanged'] as const;
-/** Only a source that adds to places of others can have records without a place. */
-const shown = (result: BatchResult) => results.filter((name) => name !== 'unlinked' || result.unlinked > 0);
 
 // Publishing goes on in the platform, also without this page.
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -133,13 +130,7 @@ async function reject(batch: BatchInfo): Promise<void> {
             <CoarProgressBar v-if="batch.status === 'publishing'" indeterminate size="s" :label="t('imports.status.publishing')" />
             <CoarNotice v-if="batch.failure" variant="error" :label="t('imports.failed')">{{ batch.failure }}</CoarNotice>
             <template v-if="batch.status === 'checked' || batch.status === 'blocked'">
-              <p v-if="!batch.findings.length" class="muted">{{ t('imports.noFindings') }}</p>
-              <ul v-else :aria-label="t('imports.findings')">
-                <li v-for="finding in batch.findings" :key="finding.code" class="row finding">
-                  <StatusText :tone="findingTone[finding.severity]">{{ number(finding.count) }} × {{ named('imports.finding', finding.code) }}</StatusText>
-                  <span v-if="finding.detail" class="muted">{{ finding.detail }}</span>
-                </li>
-              </ul>
+              <FindingList :findings="batch.findings" />
               <div class="row">
                 <CoarButton size="s" :variant="batch.status === 'blocked' ? 'danger' : 'primary'" icon-start="upload" :disabled="busy !== null" @click="publish(batch)">
                   {{ t(batch.status === 'blocked' ? 'imports.force' : 'imports.publish') }}
@@ -147,12 +138,7 @@ async function reject(batch: BatchInfo): Promise<void> {
                 <CoarButton size="s" variant="tertiary" :disabled="busy !== null" @click="reject(batch)">{{ t('imports.reject') }}</CoarButton>
               </div>
             </template>
-            <dl v-if="batch.result">
-              <div v-for="name in shown(batch.result)" :key="name">
-                <dt class="muted">{{ t(`imports.result.${name}`) }}</dt>
-                <dd class="num">{{ number(batch.result[name]) }}</dd>
-              </div>
-            </dl>
+            <BatchResults v-if="batch.result" :result="batch.result" />
           </li>
         </ul>
       </section>
@@ -172,19 +158,5 @@ async function reject(batch: BatchInfo): Promise<void> {
 .batch {
   display: grid;
   gap: 10px;
-}
-
-.finding {
-  gap: 0 var(--coar-spacing-s);
-}
-
-dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
-
-dd {
-  font-weight: 600;
 }
 </style>
