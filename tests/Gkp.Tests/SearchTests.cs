@@ -123,6 +123,15 @@ public sealed class SearchTests(Platform platform) : PlatformTests(platform)
     }
 
     [Fact]
+    public async Task A_similar_name_is_no_answer_when_the_house_is_known()
+    {
+        await Fill();
+        await Create("Exampleton Streat", "pub", 48.2490, 16.3000);
+        Assert.Equal(["Exampleton Streat"], await Names("q=5%20Exampleton%20Street"));
+        Assert.Equal(["Imbiss", "Imbiss Nord"], (await Names("q=4%20Exampleton%20Street")).Order());
+    }
+
+    [Fact]
     public async Task An_address_keeps_to_the_area_and_the_category()
     {
         Assert.Equal(["Imbiss"], await Names("q=4%20Exampleton%20Street&lat=48.2380&lon=16.3000&radius=100"));

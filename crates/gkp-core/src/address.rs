@@ -1,6 +1,6 @@
 //! Addresses in a query: `9 Example St, Town AB1 2CD`. A street alone is none, because nobody asks for everything in it.
 use crate::matching::Numbers;
-use crate::text::{connects, fold, is_kind_of_street, transliterate, written_out};
+use crate::text::{connects, fold, is_kind_of_street, similarity, transliterate, word_weight, written_out};
 use serde::Serialize;
 use std::ops::RangeInclusive;
 
@@ -23,6 +23,9 @@ const SAME_NUMBER: f64 = 0.02;
 /// What counts without such a house: the houses with the same postcode, or the one with another postcode.
 const SAME_POSTCODE: f64 = 0.65;
 const OTHER_POSTCODE: f64 = 0.6;
+
+/// From here on a word of a name is the asked one. The rest is a typing error.
+const SAME_WORD: f64 = 0.6;
 
 /// More words than these do not belong to the number of a house.
 const MOST_WORDS: usize = 4;
@@ -49,6 +52,17 @@ pub struct Found<'a> {
     pub street: &'a str,
     /// Street, postcode and town.
     pub address: &'a str,
+    /// The search keys of its names.
+    pub names: &'a [String],
+}
+
+/// How a place fits an asked address.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Score {
+    /// From 0 to 1.
+    pub value: f64,
+    /// The place is in the house that was asked for, and not only close to it.
+    pub at_the_door: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,8 +94,10 @@ impl Asked {
     /// How well each place is at the address, from 0 to 1. What fits less is only an answer when nothing fits better.
     ///
     /// `near` says whether the places that only share the postcode are an answer.
-    pub fn scores(&self, places: &[Found], near: impl Fn(&[usize]) -> bool) -> Vec<f64> {
-        let fits: Vec<Fit> = places.iter().map(|place| self.fit(place)).collect();
+    pub fn scores(&self, places: &[Found], near: impl Fn(&[usize]) -> bool) -> Vec<Score> {
+        let rests: Vec<Vec<Token>> =
+            places.iter().map(|p| tokens(p.address.strip_prefix(p.street).unwrap_or_default())).collect();
+        let fits: Vec<Fit> = places.iter().zip(&rests).map(|(place, rest)| self.fit(place, rest, &rests)).collect();
         let at_the_door = fits.iter().any(|fit| matches!(fit, Fit::Door(_)));
         let same_postcode: Vec<usize> = (0..fits.len()).filter(|i| fits[*i] == Fit::Postcode).collect();
         let near = !at_the_door && !same_postcode.is_empty() && near(&same_postcode);
@@ -91,7 +107,7 @@ impl Asked {
             Fit::OtherPostcode if !at_the_door && same_postcode.is_empty() => OTHER_POSTCODE,
             _ => 0.0,
         };
-        fits.into_iter().map(score).collect()
+        fits.into_iter().map(|fit| Score { value: score(fit), at_the_door: matches!(fit, Fit::Door(_)) }).collect()
     }
 
     fn postcode(&self) -> Option<&str> {
@@ -117,8 +133,8 @@ impl Asked {
         (!names.is_empty()).then(|| format!("{written} {}", names.join(" ")))
     }
 
-    fn fit(&self, place: &Found) -> Fit {
-        let rest = tokens(place.address.strip_prefix(place.street).unwrap_or_default());
+    /// `rests` is what the addresses of all places have besides the street.
+    fn fit(&self, place: &Found, rest: &[Token], rests: &[Vec<Token>]) -> Fit {
         let postcode = rest.iter().find_map(|token| match token {
             Token::Postcode(postcode) => Some(postcode.as_str()),
             _ => None,
@@ -129,10 +145,12 @@ impl Asked {
                 return None;
             };
             let same = if *written == house.written { SAME_NUMBER } else { 0.0 };
-            Some((number, AT_THE_DOOR + same + REST * self.share(&rest, &used)))
+            let address = AT_THE_DOOR + same + REST * self.share(rest, &used);
+            // Of those in the house the one with the name is meant: `Example Books, 9 High Street`.
+            Some((number, address + (1.0 - address) * self.named(place.names, &used, rests)))
         });
         match doors.max_by(|(_, a), (_, b)| a.total_cmp(b)) {
-            Some((number, _)) if self.contradicts(&rest, number) => Fit::OtherPostcode,
+            Some((number, _)) if self.contradicts(rest, number) => Fit::OtherPostcode,
             Some((_, score)) => Fit::Door(score),
             None if postcode.is_some() && postcode == self.postcode() => Fit::Postcode,
             None => Fit::None,
@@ -156,6 +174,22 @@ impl Asked {
         let has = |token: &&Token| self.0.iter().enumerate().any(|(i, asked)| !used.contains(&i) && same(asked, token));
         let parts: Vec<&Token> = rest.iter().filter(|token| !matches!(token, Token::Comma)).collect();
         if parts.is_empty() { 0.0 } else { parts.iter().filter(|token| has(token)).count() as f64 / parts.len() as f64 }
+    }
+
+    /// How much of one of the names the query has. A word of the address is none of a name: in `9 London Street, London` nobody asks
+    /// for the `London Café` in another town.
+    fn named(&self, names: &[String], used: &RangeInclusive<usize>, rests: &[Vec<Token>]) -> f64 {
+        let is_address = |token: &Token| rests.iter().flatten().any(|rest| same(rest, token));
+        let asked = self.0.iter().enumerate().filter(|(i, token)| !used.contains(i) && !is_address(token));
+        let asked: Vec<&[String; 2]> =
+            asked.filter_map(|(_, token)| if let Token::Word(word) = token { Some(word) } else { None }).collect();
+        let has = |word: &str| asked.iter().any(|asked| asked.iter().any(|a| similarity(a, &street_word(word)) >= SAME_WORD));
+        let shares = names.iter().map(|name| {
+            let weight = |keep: &dyn Fn(&str) -> bool| name.split(' ').filter(|word| keep(word)).map(word_weight).sum::<f64>();
+            let all = weight(&|_| true);
+            if all > 0.0 { weight(&has) / all } else { 0.0 }
+        });
+        shares.fold(0.0, f64::max)
     }
 
     /// Whether the query has a postcode, and it is another one. `number` is the one of the house.
@@ -300,8 +334,9 @@ mod tests {
     /// The scores of places with street, postcode and town.
     fn scores(asked: &str, places: &[(&str, &str)]) -> Vec<f64> {
         let addresses: Vec<String> = places.iter().map(|(street, rest)| format!("{street} {rest}")).collect();
-        let found: Vec<Found> = places.iter().zip(&addresses).map(|((street, _), address)| Found { street, address }).collect();
-        Asked::new(asked).scores(&found, |_| true)
+        let found: Vec<Found> =
+            places.iter().zip(&addresses).map(|((street, _), address)| Found { street, address, names: &[] }).collect();
+        Asked::new(asked).scores(&found, |_| true).into_iter().map(|score| score.value).collect()
     }
 
     fn is_at(asked: &str, street: &str) -> bool {

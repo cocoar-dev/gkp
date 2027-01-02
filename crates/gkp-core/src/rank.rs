@@ -1,5 +1,5 @@
 //! Orders the candidates of a search. The host selects them from its index, whatever that is.
-use crate::address::{Asked as AskedAddress, Found};
+use crate::address::{Asked as AskedAddress, Found, Score};
 use crate::geo::{Position, distance};
 use crate::text::{fold, similarity, tells_apart, transliterate, word_weight, written_out};
 use serde::{Deserialize, Serialize};
@@ -75,9 +75,12 @@ pub struct Response {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Ranked {
     pub id: String,
     pub score: f64,
+    /// The place is in the house that the query has the address of.
+    pub at_address: bool,
 }
 
 /// Below this the texts share only some letters.
@@ -85,6 +88,9 @@ const RELEVANT: f64 = 0.45;
 
 /// From here on a word of the query is meant by the word it is compared with.
 const MEANT: f64 = 0.6;
+
+/// From here on a name is the query, apart from the spelling.
+const SAME: f64 = 0.99;
 
 /// What a word in the address counts, compared with one in the name.
 const ADDRESS: f64 = 0.9;
@@ -106,13 +112,13 @@ const OTHER_NAME: f64 = 0.985;
 pub fn rank(request: &Request) -> Response {
     let names: Vec<f64> = request.candidates.iter().map(|c| text_score(request, c)).collect();
     let addresses = address_scores(request, &names);
-    let mut items: Vec<(Ranked, f64, bool)> = request
+    let found = addresses.iter().any(|address| address.at_the_door);
+    let mut items: Vec<(Ranked, f64, f64, bool)> = request
         .candidates
         .iter()
         .zip(names.iter().zip(addresses))
         .filter_map(|(c, (name, address))| {
-            // Of those at the address the one with the name is meant: `Example Books, 9 High Street`.
-            let text = match if address > 0.0 { address + (1.0 - address) * name } else { *name } {
+            let text = match if address.value > 0.0 { address.value } else { *name } {
                 // One that is also called so is the better answer: the opera to `opera`, and not every theatre.
                 name if c.named => name.max(0.9 + 0.09 * name),
                 name => name.max(kind_score(request, c)),
@@ -128,23 +134,33 @@ pub fn rank(request: &Request) -> Response {
                 // Fame makes up for no word that is missing: the station is no answer to `Example Books Station Road`.
                 text * (0.7 + 0.2 * c.prominence) + 0.1 * near
             };
-            Some((Ranked { id: c.id.clone(), score: (score * 10_000.0).round() / 10_000.0 }, c.metres.unwrap_or(0.0), c.doubtful))
+            // Who asks for a house wants what is in it, or what is called like its address. The town and the number tell those apart,
+            // and not how well a place is known.
+            let house = match address {
+                _ if found && *name >= SAME => 1.0,
+                Score { value, at_the_door: true } => value,
+                _ => 0.0,
+            };
+            let round = |score: f64| (score * 10_000.0).round() / 10_000.0;
+            let ranked = Ranked { id: c.id.clone(), score: round(score), at_address: address.at_the_door };
+            Some((ranked, round(house), c.metres.unwrap_or(0.0), c.doubtful))
         })
         .collect();
-    items.sort_by(|(a, near_a, doubtful_a), (b, near_b, doubtful_b)| {
-        let order = doubtful_a.cmp(doubtful_b).then(b.score.total_cmp(&a.score));
+    items.sort_by(|(a, house_a, near_a, doubtful_a), (b, house_b, near_b, doubtful_b)| {
+        let order = doubtful_a.cmp(doubtful_b).then(house_b.total_cmp(house_a)).then(b.score.total_cmp(&a.score));
         order.then(near_a.total_cmp(near_b)).then_with(|| a.id.cmp(&b.id))
     });
     items.truncate(request.limit);
     Response { items: items.into_iter().map(|(ranked, ..)| ranked).collect() }
 }
 
-/// How well each candidate is at the address that the query has, or 0 without one.
-fn address_scores(request: &Request, names: &[f64]) -> Vec<f64> {
+/// How well each candidate is at the address that the query has.
+fn address_scores(request: &Request, names: &[f64]) -> Vec<Score> {
     let Some(asked) = &request.address else {
-        return vec![0.0; names.len()];
+        return vec![Score { value: 0.0, at_the_door: false }; names.len()];
     };
-    let places: Vec<Found> = request.candidates.iter().map(|c| Found { street: &c.street, address: &c.address }).collect();
+    let places: Vec<Found> =
+        request.candidates.iter().map(|c| Found { street: &c.street, address: &c.address, names: &c.keys }).collect();
     // `Pubs AB1 2CD` and `Example Books AB1 2CD` are about some of the places there, and not about all.
     AskedAddress::new(asked).scores(&places, |there| request.kinds.is_empty() && there.iter().all(|i| names[*i] < MEANT))
 }
@@ -498,6 +514,53 @@ mod tests {
         let places = [("Muster", "7 High Street", "AB1 2CD Town"), ("Example Books", "7 High Street", "AB1 2CD Town")];
         assert_eq!(search_at("Example Books, 7 High Street, Town AB1 2CD", &places)[0], "Example Books");
         assert_eq!(search_at("Example Books AB1 2CD", &places), ["Example Books"]);
+    }
+
+    #[test]
+    fn who_asks_for_a_house_wants_what_is_in_it() {
+        let street = "7 Exampleton Street";
+        // The words of an address in a name say nothing, wherever the place is.
+        let places = [
+            ("Street Video", street, "XY9 8ZZ Elsewhere"),
+            ("Exampleton Cafe", "7a Exampleton Street", "XY9 8ZZ Elsewhere"),
+            ("24/7 Tyres Exampleton Street Brothers", "10 Muster Road", "AB1 2CD Exampleton"),
+            ("Muster", street, "AB1 2CD Exampleton"),
+        ];
+        assert_eq!(search_at("7 Exampleton Street, Exampleton", &places)[..2], ["Muster", "Street Video"]);
+        assert_eq!(search_at("7 Exampleton Street", &places)[2..], ["Exampleton Cafe", "24/7 Tyres Exampleton Street Brothers"]);
+        assert_eq!(search_at("Exampleton Street Brothers", &places)[0], "24/7 Tyres Exampleton Street Brothers");
+        let places = [("Muster", street, "AB1 2CD Exampleton"), ("7 Exampleton Street", "", "AB1 2CD Exampleton")];
+        assert_eq!(search_at("7 Exampleton Street", &places), ["7 Exampleton Street", "Muster"]);
+    }
+
+    #[test]
+    fn fame_makes_up_for_no_other_house() {
+        let place = |id: &str, street: &str, town: &str, prominence: f64| Candidate {
+            id: id.into(),
+            keys: vec![id.into()],
+            name: id.into(),
+            address: format!("{street} {town}"),
+            street: street.into(),
+            prominence,
+            ..Default::default()
+        };
+        let candidates = vec![
+            place("famous", "7 Muster Street", "Elsewhere", 1.0),
+            place("neighbour", "7a Muster Street", "Town", 1.0),
+            place("meant", "7 Muster Street", "Town", 0.0),
+            place("other", "9 Muster Street", "Town", 1.0),
+        ];
+        let text = "7 Muster Street, Town";
+        let request = Request {
+            query: vec!["7 muster street town".into()],
+            address: Some(text.into()),
+            candidates,
+            limit: 10,
+            ..Default::default()
+        };
+        let items = rank(&request).items;
+        let at: Vec<&str> = items.iter().filter(|i| i.at_address).map(|i| i.id.as_str()).collect();
+        assert_eq!(at, ["meant", "neighbour", "famous"]);
     }
 
     #[test]

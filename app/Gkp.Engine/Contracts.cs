@@ -218,7 +218,8 @@ public sealed record RankCandidate(
     string Id, IReadOnlyList<string> Keys, string Name, string Address, string Street, GeoPosition Position, bool Named, IReadOnlyList<int> Kinds, double Prominence,
     double? Metres, bool Doubtful);
 
-public sealed record RankedCandidate(string Id, double Score);
+/// <param name="AtAddress">It is in the house that the text has the address of.</param>
+public sealed record RankedCandidate(string Id, double Score, bool AtAddress);
 
 public static class EngineTime
 {
