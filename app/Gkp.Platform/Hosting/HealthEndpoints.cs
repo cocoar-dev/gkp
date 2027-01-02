@@ -20,9 +20,9 @@ internal static class HealthEndpoints
         }).AllowAnonymous().ExcludeFromDescription();
 
         // Old data is a warning. A restart would not help, so the status stays 200.
-        app.MapGet("/health/data", async (CatalogReader catalog, TimeProvider clock, HealthSettings settings, CancellationToken cancellationToken) =>
+        app.MapGet("/health/data", async (CatalogReader catalog, TimeProvider clock, HealthSettings settings, ImportSettings imports, CancellationToken cancellationToken) =>
         {
-            var ages = await catalog.Read(s => s.Ages(clock, settings.MaxAgeDays), cancellationToken);
+            var ages = await catalog.Read(s => s.Ages(clock, settings.MaxAgeDays, imports), cancellationToken);
             return new
             {
                 status = ages.Any(a => a.Overdue) ? "overdue" : "current",

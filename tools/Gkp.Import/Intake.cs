@@ -5,7 +5,8 @@ using NpgsqlTypes;
 
 namespace Gkp.Import;
 
-internal sealed record Delivery(string Source, string Release, string Region, Area Area, DateTimeOffset RetrievedAt);
+/// <param name="Job">What the service asked for, done with this delivery.</param>
+internal sealed record Delivery(string Source, string Release, string Region, Area Area, DateTimeOffset RetrievedAt, long? Job = null);
 
 internal static class Intake
 {
@@ -79,6 +80,18 @@ internal static class Intake
             Parameters = { new() { Value = batch }, new() { Value = count } },
         };
         await complete.ExecuteNonQueryAsync();
+        if (delivery.Job is { } job)
+        {
+            await using var finish = new NpgsqlCommand("update intake.job set finished_at = now(), delivery = $2 where id = $1 and finished_at is null", connection)
+            {
+                Parameters = { new() { Value = job }, new() { Value = batch } },
+            };
+            if (await finish.ExecuteNonQueryAsync() == 0)
+            {
+                throw new InvalidOperationException("The service does not ask for this delivery any more.");
+            }
+        }
+
         await transaction.CommitAsync();
         return (batch, count);
     }

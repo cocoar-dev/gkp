@@ -1,38 +1,13 @@
 {
-  "austria": {
-    "border": "https://download.geofabrik.de/europe/austria.poly",
-    "country": "AT",
-    "osm": "https://download.geofabrik.de/europe/austria-latest.osm.pbf"
-  },
   "copenhagen": {
     "bounds": [12.0, 55.5, 12.66, 56.1],
     "country": "DK",
     "osm": "https://download.geofabrik.de/europe/denmark-latest.osm.pbf"
   },
-  "england": {
-    "border": "https://download.geofabrik.de/europe/united-kingdom/england.poly",
-    "country": "GB",
-    "osm": "https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf"
-  },
-  "germany": {
-    "border": "https://download.geofabrik.de/europe/germany.poly",
-    "country": "DE",
-    "osm": "https://download.geofabrik.de/europe/germany-latest.osm.pbf"
-  },
-  "iceland": {
-    "border": "https://download.geofabrik.de/europe/iceland.poly",
-    "country": "IS",
-    "osm": "https://download.geofabrik.de/europe/iceland-latest.osm.pbf"
-  },
   "london": {
     "bounds": [-0.52, 51.28, 0.34, 51.70],
     "country": "GB",
     "osm": "https://download.bbbike.org/osm/bbbike/London/London.osm.pbf"
-  },
-  "norway": {
-    "border": "https://download.geofabrik.de/europe/norway.poly",
-    "country": "NO",
-    "osm": "https://download.geofabrik.de/europe/norway-latest.osm.pbf"
   },
   "orlando": {
     "bounds": [-82.0, 27.85, -80.5, 29.05],

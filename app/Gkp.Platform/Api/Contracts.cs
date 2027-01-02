@@ -324,6 +324,79 @@ public sealed record BatchResult(
 
 public sealed record PublishBatch(bool Force = false);
 
+/// <param name="Tool">The import tool that fetches what is due. Null when none was ever there.</param>
+public sealed record RegionsAnswer([property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ToolInfo? Tool, IReadOnlyList<RegionInfo> Regions);
+
+/// <param name="Present">It was there within the last minutes.</param>
+public sealed record ToolInfo(string Version, DateTimeOffset SeenAt, bool Present);
+
+/// <summary>A country, a state or a city whose places can be imported.</summary>
+/// <param name="Name">In English. Missing when the import tool does not offer the region.</param>
+/// <param name="Countries">ISO 3166-1. Empty when the region has no code of its own.</param>
+/// <param name="Part">A part of its country, such as a state.</param>
+/// <param name="Offered">The import tool can fetch it by itself.</param>
+/// <param name="On">It is kept up to date.</param>
+/// <param name="ChosenBy">Who decided so last.</param>
+public sealed record RegionInfo(
+    string Key,
+    string? Name,
+    IReadOnlyList<string> Countries,
+    bool Part,
+    bool Offered,
+    bool On,
+    string? ChosenBy,
+    DateTimeOffset? ChosenAt,
+    RegionState State,
+    IReadOnlyList<RegionSource> Sources);
+
+public enum RegionState
+{
+    /// <summary>Nothing of it was imported.</summary>
+    Available,
+
+    /// <summary>It was, and nobody fetches it again by itself.</summary>
+    Imported,
+
+    /// <summary>It is kept up to date, and nothing is due.</summary>
+    Current,
+
+    /// <summary>Something is due and waits for its turn.</summary>
+    Waiting,
+    Running,
+
+    /// <summary>A delivery waits for a decision, or could not be fetched.</summary>
+    Attention,
+}
+
+/// <param name="RetrievedAt">Of the data that are published, as <paramref name="Records"/> and <paramref name="Release"/>.</param>
+/// <param name="DueAt">When it will be fetched again.</param>
+/// <param name="Batch">The one that waits for a decision.</param>
+/// <param name="Failure">Why the last attempt brought nothing.</param>
+public sealed record RegionSource(
+    string Source, SourceState State, int? Records, string? Release, DateTimeOffset? RetrievedAt, DateTimeOffset? DueAt, long? Batch, string? Failure);
+
+public enum SourceState
+{
+    Missing,
+    Current,
+
+    /// <summary>It is due.</summary>
+    Waiting,
+
+    /// <summary>The import tool fetches it.</summary>
+    Running,
+
+    /// <summary>It is checked, matched and published.</summary>
+    Publishing,
+
+    /// <summary>A person has to decide about the delivery.</summary>
+    Review,
+    Failed,
+}
+
+/// <param name="On">Whether the region is kept up to date from now on. Its places stay in any case.</param>
+public sealed record ChooseRegion(bool On);
+
 public sealed record RejectBatch(string? Note);
 
 /// <param name="Kind"><c>match</c>: is it a place the catalog has already? <c>continuity</c>: is it still the same place?</param>
@@ -462,6 +535,15 @@ public enum Concern
     BackupOverdue,
     SourceOverdue,
     SignInUnavailable,
+
+    /// <summary>A delivery of the schedule waits for a decision.</summary>
+    ImportWaiting,
+
+    /// <summary>A region that is kept up to date could not be fetched.</summary>
+    ImportFailed,
+
+    /// <summary>Regions are kept up to date, and no import tool is there to fetch them.</summary>
+    ImportToolMissing,
 }
 
 public enum CallerKind

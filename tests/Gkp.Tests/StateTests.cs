@@ -82,7 +82,7 @@ public sealed class StateTests(DatabaseServer server) : IAsyncLifetime
             insert into inbox.report (place_id, place_revision, topic, reporter, reporter_name, reported_at, status)
             select id, 1, 'closed', 'u9', 'Kim Example', now(), case when withdrawn then 'done' else 'open' end from catalog.place;
             insert into catalog.batch (intake_id, source_key, release, region, area, retrieved_at, sealed_by, record_count, status, published_revision)
-            select age, 'osm', 'r1', 'region-' || age, st_makeenvelope(1, 1, 2, 2, 4326), now() - make_interval(days => age), 'test', 0, 'published', 1
+            select age, 'osm', 'r1', 'region-' || age, st_makeenvelope(age, 1, age + 1, 2, 4326), now() - make_interval(days => age), 'test', 0, 'published', 1
             from unnest(array[59, 61]) age
             """);
         var state = await State();

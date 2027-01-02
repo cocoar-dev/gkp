@@ -40,6 +40,7 @@ internal static class Settings
                 .. Section<MapSettings>(rule, files, "Map"),
                 .. Section<LoadSettings>(rule, files, "Load"),
                 .. Section<HealthSettings>(rule, files, "Health"),
+                .. Section<ImportSettings>(rule, files, "Imports"),
             ],
             // The service is built with these once. The others follow a change of the files.
             setup =>
@@ -49,6 +50,7 @@ internal static class Settings
                 setup.ConcreteType<AuthSettings>().AsSingleton(),
                 setup.ConcreteType<MapSettings>().AsSingleton(),
                 setup.ConcreteType<LoadSettings>().AsSingleton(),
+                setup.ConcreteType<ImportSettings>().AsSingleton(),
             ]));
     }
 
@@ -94,4 +96,38 @@ public sealed record HealthSettings
 
     /// <summary>Beyond this age the last good backup is too old. One a day has two hours to run.</summary>
     public int MaxBackupAgeHours { get; init; } = 26;
+}
+
+/// <summary>The section <c>Imports</c> of the configuration: how often the chosen regions are fetched again, and when.</summary>
+public sealed record ImportSettings
+{
+    public const string Osm = "osm";
+    public const string Wikidata = "wikidata";
+    private const string Overture = "overture";
+
+    /// <summary>In the order of their turn: what one adds lies on what the ones before it brought.</summary>
+    public static IReadOnlyList<string> Sources { get; } = [Overture, Osm, Wikidata];
+
+    /// <summary>Days between two imports of Overture Maps, which has a release a month. 0 for never.</summary>
+    public int OvertureDays { get; init; } = 30;
+
+    /// <summary>Days between two imports of OpenStreetMap. 0 for never.</summary>
+    public int OsmDays { get; init; } = 14;
+
+    /// <summary>Days between two imports of Wikidata, which takes hours for a country. 0 for never.</summary>
+    public int WikidataDays { get; init; } = 90;
+
+    /// <summary>The hour, in UTC, from which on regions are fetched again. What is new does not wait for it.</summary>
+    public int NightFromHour { get; init; } = 21;
+
+    /// <summary>The hour, in UTC, in which no other import begins any more. The same as <see cref="NightFromHour"/> for the whole day.</summary>
+    public int NightUntilHour { get; init; } = 4;
+
+    /// <summary>Null when the source is never fetched.</summary>
+    public TimeSpan? Interval(string source) =>
+        source switch { Overture => OvertureDays, Osm => OsmDays, Wikidata => WikidataDays, _ => 0 } is > 0 and var days ? TimeSpan.FromDays(days) : null;
+
+    public bool IsNight(DateTimeOffset now) => NightFromHour < NightUntilHour
+        ? now.UtcDateTime.Hour >= NightFromHour && now.UtcDateTime.Hour < NightUntilHour
+        : now.UtcDateTime.Hour >= NightFromHour || now.UtcDateTime.Hour < NightUntilHour;
 }

@@ -9,12 +9,12 @@ internal sealed record Bounds(double West, double South, double East, double Nor
         position.Lon >= West && position.Lon <= East && position.Lat >= South && position.Lat <= North;
 }
 
-/// <summary>What <c>regions.json</c> knows about a region.</summary>
+/// <summary>Where a region is and where its data are. <c>regions.json</c> has cities, and <see cref="RegionIndex"/> the countries of the world.</summary>
 /// <param name="Bounds">West, south, east and north in degrees. Null for a region with a border.</param>
 /// <param name="Border">The address of the border the extract was cut out along.</param>
-/// <param name="Country">Says how an address is written when the source does not name the country.</param>
+/// <param name="Country">Says how an address is written when the source does not name the country. Null for a region with several.</param>
 /// <param name="Osm">The address of an extract of OpenStreetMap that covers the whole region.</param>
-internal sealed record Region(double[]? Bounds, string? Border, string Country, string Osm)
+internal sealed record Region(double[]? Bounds, string? Border, string? Country, string Osm)
 {
     internal static IReadOnlyDictionary<string, Region> Known { get; } = Load();
 
