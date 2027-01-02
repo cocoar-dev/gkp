@@ -74,5 +74,5 @@ The title of a pull request becomes one line in the notes of the release, and it
 
 ## Releases
 
-- Only the Factory workflow `release` makes a release. It collects the changes, writes the tour with pictures of `docs/img`, asks a person, pushes the tag `v<version>` and waits for `release.yml`. The tag is the version, nothing in the repository stores it. [How it runs](docs/development.md#release).
+- Only the Factory workflow `release` makes a release. It collects the changes, writes the tour with pictures of `docs/img`, has an agent decide, or a person when that one is not sure, pushes the tag `v<version>` and waits for `release.yml`. The tag is the version, nothing in the repository stores it. [How it runs](docs/development.md#release).
 - Never create or push a release tag by hand, and never start the workflow without an explicit request.

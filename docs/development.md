@@ -55,7 +55,10 @@ flowchart LR
   B --> C[Write the tour]
   C --> D[Check it]
   D -->|rework| C
-  D --> E{A person decides}
+  D --> E{An agent decides}
+  E -->|not sure| P{A person decides}
+  P -->|rework| C
+  P -->|release| F
   E -->|rework| C
   E -->|release| F[Push the tag]
   F --> G[Build, test and push the image]
