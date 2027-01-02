@@ -56,10 +56,16 @@ internal static class RegionIndex
 
             var properties = feature.GetProperty("properties");
             var addresses = properties.GetProperty("urls");
+            if (!addresses.TryGetProperty("pbf", out var extract) || !addresses.TryGetProperty("poly", out var border))
+            {
+                // The list has regions without an extract.
+                continue;
+            }
+
             var countries = Countries(isPart ? all[parent] : feature);
             regions.Add(new IndexedRegion(
                 id.Replace('/', '-'), properties.GetProperty("name").GetString()!, countries, isPart, feature.GetProperty("geometry").GetRawText(),
-                new Region(null, addresses.GetProperty("poly").GetString()!, countries is [var country] ? country : null, addresses.GetProperty("pbf").GetString()!)));
+                new Region(null, border.GetString()!, countries is [var country] ? country : null, extract.GetString()!)));
         }
 
         return regions;

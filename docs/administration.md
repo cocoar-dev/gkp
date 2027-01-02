@@ -5,7 +5,7 @@ What you see here depends on your [permissions](operation.md#permissions).
 | Page | Permission |
 |---|---|
 | State, Activities, People and services | `admin` |
-| Imports | `publish` |
+| Regions, Imports | `publish` |
 | Data quality | `edit` |
 
 ## State
@@ -20,7 +20,9 @@ What you see here depends on your [permissions](operation.md#permissions).
 The headline says whether something needs you. What does stands on top, with the way to fix it:
 
 - no backup is known, the last one failed or it is overdue,
-- the data of a region are too old,
+- the data of a region are too old, or it could not be fetched,
+- a delivery waits for a decision,
+- the import tool does not run although regions are chosen,
 - the sign-in does not answer.
 
 [Settings](operation.md#health-and-backup) decide what is too old.
@@ -55,6 +57,29 @@ With [Modgud](https://github.com/cocoar-dev/modgud) as the identity provider, th
 
 People and their groups are managed at the identity provider. **Manage users and groups** leads there.
 
+## Regions
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/regions-dark.webp">
+  <img src="img/regions-light.webp" alt="A map of countries and states, coloured by whether their places are up to date, on their way or need somebody, next to the list of the chosen ones">
+</picture>
+</p>
+
+The map shows of which countries the catalog has places. Choose one, on the map or by its name, and **Keep up to date**: its places come within minutes or hours, and are fetched again from time to time. Very large countries are divided, for example into states. This needs the [import tool](import.md#keep-regions-up-to-date).
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/region-dark.webp">
+  <img src="img/region-light.webp" alt="One country on the map, with what each source delivered and what is on its way">
+</picture>
+</p>
+
+- Each source comes by itself, and only one import runs at a time. [Settings](operation.md#regions) say how often, and that it happens at night. What somebody chose just now does not wait for the night.
+- What passes the [check](#imports) is published without asking. Anything else waits for your decision, and the older data stay.
+- **Fetch now** does not wait for the next time.
+- **Stop** keeps the places. They only get no news any more.
+
 ## Imports
 
 <p>
@@ -64,7 +89,7 @@ People and their groups are managed at the identity provider. **Manage users and
 </picture>
 </p>
 
-An [import tool](import.md) delivers, and a person decides:
+What the service asked for by itself for a [region](#regions) is here only when something is wrong with it. For everything else that an [import tool](import.md) delivers, a person decides:
 
 1. **Check** compares the delivery with what is published already.
 2. Read the findings. A delivery is *blocked* when it is older than the published one, covers less, or when more than a tenth of the records are missing: then it is more likely broken than the world.

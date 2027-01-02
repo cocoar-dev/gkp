@@ -1,6 +1,7 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Feature, FeatureCollection, Position } from 'geojson';
+import { borders, sea } from './world';
 
 // An invented town as vector tiles, so that the map has streets without a tile server. It has no names, so it needs no letters.
 
@@ -29,7 +30,8 @@ const inPark = (x: number, y: number) => parks.some(([px, py, width, height]) =>
 const inRiver = (x: number, y: number) => Math.abs(y + 0.5 - river(x + 0.5)) < 2;
 
 const layers: Record<string, Feature[]> = {
-  water: [area('river', [...range(-60, 60).map((x) => at(x, river(x) + 0.9)), ...range(-60, 60).reverse().map((x) => at(x, river(x) - 0.9))])],
+  boundary: borders,
+  water: [sea, area('river', [...range(-60, 60).map((x) => at(x, river(x) + 0.9)), ...range(-60, 60).reverse().map((x) => at(x, river(x) - 0.9))])],
   park: parks.map(([x, y, width, height]) => area('park', block(x, y, width, height, 0.05))),
   transportation: range(-HALF, HALF).flatMap((i) => {
     const kind = i % 13 === 0 ? 'primary' : i % 5 === 0 ? 'secondary' : 'minor';

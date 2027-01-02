@@ -8,13 +8,13 @@ test('the administration opens with the state of the service', async ({ page }) 
   await page.getByRole('link', { name: 'Verwaltung' }).click();
   await expect(page).toHaveURL('/admin/state');
   await expect(page).toHaveTitle('Zustand · Ortskatalog');
-  await expect(pages(page)).toHaveText(['Zustand', 'Tätigkeiten', 'Menschen und Dienste', 'Importe', 'Datenqualität']);
+  await expect(pages(page)).toHaveText(['Zustand', 'Tätigkeiten', 'Menschen und Dienste', 'Regionen', 'Importe', 'Datenqualität']);
   // One delivery of the samples is always too old.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eine Sache braucht Aufmerksamkeit');
   await expect(page.getByRole('list', { name: 'Was Aufmerksamkeit braucht' })).toContainText(/OpenStreetMap für sample-city ist \d+ Tage alt/);
   await expect(page.getByText('Entwicklungsbenutzer, ohne Anmeldung')).toBeVisible();
-  await page.getByRole('link', { name: 'Zu den Importen' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Importe');
+  await page.getByRole('link', { name: 'Zu den Regionen' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Regionen');
 });
 
 test('all is well when nothing needs attention', async ({ page }) => {

@@ -48,6 +48,17 @@ The streets come from [OpenFreeMap](https://openfreemap.org), so the browser of 
 | `Map__TilesUrl` | A TileJSON with vector tiles in the [schema of OpenMapTiles](https://openmaptiles.org/schema/) |
 | `Map__GlyphsUrl` | The letters of its names, with `{fontstack}` and `{range}`. The fonts are Noto Sans Regular and Noto Sans Italic. |
 
+### Regions
+
+When the [chosen regions](administration.md#regions) are fetched again. `0` days turn a source off.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Imports__OvertureDays` | 30 | Days between two deliveries of Overture Maps |
+| `Imports__OsmDays` | 14 | The same for OpenStreetMap |
+| `Imports__WikidataDays` | 90 | The same for Wikidata |
+| `Imports__NightFromHour`, `Imports__NightUntilHour` | 21, 4 | The hours in UTC in which they are fetched |
+
 ## Sign-in
 
 Any provider of OpenID Connect will do.
@@ -123,6 +134,8 @@ insert into operation.backup (succeeded, note) values (false, 'No space left');
 ## Update
 
 Make a backup, change the tag of the image and start it again. The service updates the database itself, before it answers anything. With millions of places this can take several minutes, so do not stop it meanwhile. An older version may not run on a newer database, so the way back is the backup.
+
+With an import tool, update its container too, and run [importer-role.sql](../database/importer-role.sql) again: new tables need new rights.
 
 When the notes of a release say that the rules changed, derive the facts of all places anew. An import only does so for the places it touches:
 

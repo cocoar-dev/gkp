@@ -3,23 +3,22 @@
  * The chart with the places. `CoarMap` shows a given list of points on a finished map. This one is drawn in the colours
  * of the app, has the visible area as a filter of the search, and takes a click as the position of a place.
  */
-import { CoarButton } from '@cocoar/vue-ui';
 import type { FeatureCollection } from 'geojson';
-import { AttributionControl, type GeoJSONSource, LngLatBounds, type LngLatBoundsLike, Map as Chart, Marker, type PointLike, setWorkerUrl } from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import { type GeoJSONSource, LngLatBounds, type LngLatBoundsLike, type Map as Chart, Marker, type PointLike } from 'maplibre-gl';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { Position } from '../api/contracts';
 import { type Bounds, clampBounds } from '../domain/search';
 import { useText } from '../i18n';
 import { categorySign } from '../icons';
 import { PLACE_LAYERS, chartStyle, notMarked } from '../map/chart-style';
+import { openChart } from '../map/open-chart';
 import { type MarkState, RATIO, drawMark, markName } from '../map/marks';
 import { currentTones } from '../map/tones';
 import { storeView, storedView } from '../map/view';
 import { dark } from '../preferences';
 import { covered as regionAt } from '../regions';
 import { session } from '../session';
+import MapZoom from './MapZoom.vue';
 import StateMessage from './StateMessage.vue';
 
 export interface MapPlace {
@@ -64,8 +63,6 @@ let tone = currentTones();
 let flare: Marker | undefined;
 let pin: Marker | undefined;
 let letters: { id: string; marker: Marker }[] = [];
-
-setWorkerUrl(workerUrl);
 
 /** The place under the pointer. Its name is there already, unless it is only a dot. */
 const pointed = ref<{ id: string; named: boolean } | null>(null);
@@ -203,37 +200,14 @@ function zoom(by: 1 | -1): void {
 }
 
 onMounted(() => {
-  try {
-    map = new Chart({
-      container: box.value!,
-      style: style(),
-      ...start(),
-      minZoom: 1.5,
-      maxZoom: 19,
-      attributionControl: false,
-      dragRotate: false,
-      pitchWithRotate: false,
-      touchPitch: false,
-      cooperativeGestures: props.embedded,
-      fadeDuration: 150,
-      locale: {
-        'Map.Title': t('map.title'),
-        'CooperativeGesturesHandler.WindowsHelpText': t('map.wheel', { key: t('map.ctrl') }),
-        'CooperativeGesturesHandler.MacHelpText': t('map.wheel', { key: '⌘' }),
-        'CooperativeGesturesHandler.MobileHelpText': t('map.fingers'),
-      },
-    });
-  } catch {
-    // Without WebGL there is no map. The lists next to it still have everything.
+  map = openChart(t, { container: box.value!, style: style(), ...start(), cooperativeGestures: props.embedded });
+  if (!map) {
     failed.value = true;
     return;
   }
   const chart = map;
-  chart.touchZoomRotate.disableRotation();
-  chart.keyboard.disableRotation();
   // On a phone the same thing lies below the map.
   if (props.covered && box.value!.clientWidth > 2 * props.covered) chart.setPadding({ left: props.covered, top: 0, right: 0, bottom: 0 });
-  chart.addControl(new AttributionControl({ compact: false }), 'bottom-right');
   // The chart asks for a sign when it needs it, also after it got other colours.
   chart.setMissingStyleImageResolver(async (image) => {
     const drawn = await drawMark(image, tone);
@@ -296,10 +270,7 @@ defineExpose({
     <template v-else>
       <div ref="box" class="box" />
       <div class="over"><slot /></div>
-      <div class="zoom" :class="{ embedded }">
-        <CoarButton variant="secondary" size="s" icon-start="plus" :aria-label="t('map.zoomIn')" @click="zoom(1)" />
-        <CoarButton variant="secondary" size="s" icon-start="minus" :aria-label="t('map.zoomOut')" @click="zoom(-1)" />
-      </div>
+      <MapZoom class="zoom" :class="{ embedded }" @zoom="zoom" />
     </template>
   </section>
 </template>
@@ -341,15 +312,6 @@ defineExpose({
   pointer-events: auto;
 }
 
-.zoom {
-  position: absolute;
-  z-index: 2;
-  right: 12px;
-  bottom: 32px;
-  display: grid;
-  gap: 6px;
-}
-
 /* A finger zooms by itself, and a small map has no room to spare. */
 @media (pointer: coarse) {
   .zoom.embedded {
@@ -357,8 +319,7 @@ defineExpose({
   }
 }
 
-.over > :slotted(*),
-.zoom > * {
+.over > :slotted(*) {
   --coar-background-neutral-secondary: var(--coar-background-neutral-primary);
   filter: drop-shadow(0 1px 3px rgb(27 42 74 / 25%));
 }

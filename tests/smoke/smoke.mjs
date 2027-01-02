@@ -16,7 +16,7 @@ import {promisify} from "node:util";
 const image = process.argv[2] ?? "gkp:local";
 const id = randomBytes(4).toString("hex");
 const network = `gkp-smoke-${id}`;
-const [database, identity, platform] = ["db", "identity", "platform"].map(name => `${network}-${name}`);
+const [database, identity, platform, importer] = ["db", "identity", "platform", "import"].map(name => `${network}-${name}`);
 const issuer = `https://${identity}`;
 const audience = "gkp";
 const agents = "https://catalog.example/mcp";
@@ -71,7 +71,9 @@ try {
   assert.notEqual(await docker("run", "--rm", "--entrypoint", "id", image, "-u"), "0", "the image runs as root");
   const missing = await docker("run", "--rm", "--entrypoint", "sh", image, "-c", "ldd /app/runtimes/linux-*/native/libgkp_engine.so | grep 'not found' || true");
   assert.equal(missing, "", "the engine misses libraries");
-  passed("the image does not run as root and holds the engine with all its libraries");
+  const missingForImports = await docker("run", "--rm", "--entrypoint", "sh", image, "-c", "ldd /app/import/libduckdb.so | grep 'not found' || true");
+  assert.equal(missingForImports, "", "DuckDB misses libraries");
+  passed("the image does not run as root and holds the engine and DuckDB with all their libraries");
 
   // Everything around it
   await run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=smoke`, "-addext", `subjectAltName=DNS:${identity}`,
@@ -147,6 +149,16 @@ try {
   assert.deepEqual(result.structuredContent.places.map(hit => hit.id), [created.id]);
   passed("an agent finds the sign-in, and with a token the place");
 
+  // The import tool of the same image
+  const regions = async () => json(await get("/api/v1/regions", token("gkp:publish")), 200);
+  assert.equal((await regions()).tool ?? null, null, "a tool before it was started");
+  await docker("run", "-d", "--name", importer, "--network", network, "--no-healthcheck", "--entrypoint", "dotnet",
+    "-e", `GKP_IMPORT_CONNECTION=Host=${database};Username=postgres;Password=${password};Database=gkp`, image, "import/Gkp.Import.dll", "serve");
+  await until("the service sees the import tool", async () => (await regions()).tool?.present, 30);
+  await docker("stop", importer);
+  assert.equal(await docker("inspect", "--format", "{{.State.ExitCode}}", importer), "0", "the import tool does not stop when it is asked to");
+  passed("the import tool runs from the same image");
+
   // The user interface
   const page = await get("/");
   assert.equal(page.status, 200);
@@ -169,14 +181,14 @@ try {
   passed("finds the place after a restart");
 } catch (error) {
   console.error(`\nFAILED: ${error.stack}`);
-  for (const container of [platform, identity]) {
+  for (const container of [platform, importer, identity]) {
     // Both streams: the console logger may write to either.
     const logs = await run("docker", ["logs", "--tail", "60", container]).catch(() => undefined);
     if (logs) console.error(`\n--- ${container}\n${logs.stdout}${logs.stderr}`);
   }
   process.exitCode = 1;
 } finally {
-  await docker("rm", "-f", "-v", platform, identity, database).catch(() => {});
+  await docker("rm", "-f", "-v", platform, importer, identity, database).catch(() => {});
   await docker("network", "rm", network).catch(() => {});
   rmSync(files, {recursive: true, force: true});
 }

@@ -2,7 +2,7 @@
 export const activityTopics = {
   care: ['create', 'edit', 'merge', 'unmerge', 'withdraw', 'reinstate', 'review'],
   reports: ['report', 'report_done', 'report_declined', 'report_open'],
-  imports: ['import', 'seal', 'reject'],
+  imports: ['import', 'seal', 'reject', 'region_on', 'region_off', 'region_now'],
   automatic: ['resolve', 'expire'],
 } as const;
 
@@ -13,7 +13,7 @@ export const isActivityTopic = (name: unknown): name is ActivityTopic => typeof 
 const signs: Record<string, string> = {
   create: 'plus', edit: 'pencil', merge: 'combine', unmerge: 'split', withdraw: 'eye-off', reinstate: 'eye', review: 'list-checks',
   report: 'flag', report_done: 'check', report_declined: 'x', report_open: 'flag',
-  import: 'database', seal: 'clipboard-check', reject: 'x-circle',
+  import: 'database', seal: 'clipboard-check', reject: 'x-circle', region_on: 'map', region_off: 'map', region_now: 'refresh-cw',
   resolve: 'refresh-cw', expire: 'clock',
 };
 

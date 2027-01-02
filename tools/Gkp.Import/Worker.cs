@@ -55,7 +55,7 @@ internal sealed class Worker(
     /// <summary>Runs one import in a process of its own: when it takes too much memory, only the import ends, and the reason is known.</summary>
     internal static async Task<string?> DeliverInProcessAsync(Job job, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardError = true };
+        var start = new ProcessStartInfo(Environment.ProcessPath!);
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet")
         {
             start.ArgumentList.Add(typeof(Worker).Assembly.Location);
@@ -66,6 +66,20 @@ internal sealed class Worker(
             start.ArgumentList.Add(argument);
         }
 
+        return await RunAsync(start, Path.Combine(Path.GetTempPath(), "gkp-import"), cancellationToken);
+    }
+
+    /// <param name="room">
+    /// The folder for the download, and for what DuckDB cannot keep in memory. An import that was ended from outside leaves
+    /// gigabytes behind, so it is emptied before and after each one.
+    /// </param>
+    internal static async Task<string?> RunAsync(ProcessStartInfo start, string room, CancellationToken cancellationToken)
+    {
+        Empty(room);
+        Directory.CreateDirectory(room);
+        start.RedirectStandardError = true;
+        start.WorkingDirectory = room;
+        start.Environment["TMPDIR"] = room;
         using var process = Process.Start(start)!;
         try
         {
@@ -90,7 +104,18 @@ internal sealed class Worker(
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
             }
+
+            Empty(room);
+        }
+    }
+
+    private static void Empty(string room)
+    {
+        if (Directory.Exists(room))
+        {
+            Directory.Delete(room, recursive: true);
         }
     }
 

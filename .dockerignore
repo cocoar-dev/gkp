@@ -12,6 +12,7 @@
 !app/Gkp.Platform/
 !app/ui/
 !database/
+!tools/Gkp.Import/
 
 **/bin/
 **/obj/

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Gkp.Import.Tests;
 
 public sealed class WorkerTests(Database database) : IClassFixture<Database>
@@ -46,6 +48,19 @@ public sealed class WorkerTests(Database database) : IClassFixture<Database>
         await Assert.ThrowsAsync<InvalidOperationException>(() => Intake.DeliverAsync(database.Importer, delivery, [record]));
 
         Assert.Equal(0, await database.ReadAsync<long>("select count(*) from intake.batch where region = 'dropped'"));
+    }
+
+    [Fact]
+    public async Task An_import_that_is_ended_from_outside_says_so_and_leaves_nothing_behind()
+    {
+        var room = Path.Combine(Path.GetTempPath(), $"gkp-test-{Guid.NewGuid():N}");
+        // As much as it takes to see that it worked in its folder.
+        var start = new ProcessStartInfo("/bin/sh", ["-c", "echo download > \"$TMPDIR/file\" && test -f file && kill -9 $$"]);
+
+        var failure = await Gkp.Import.Worker.RunAsync(start, room, TestContext.Current.CancellationToken);
+
+        Assert.Contains("memory", failure);
+        Assert.False(Directory.Exists(room));
     }
 
     // A list that cannot be read stops nothing.

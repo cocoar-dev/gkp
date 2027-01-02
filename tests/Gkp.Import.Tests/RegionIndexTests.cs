@@ -21,6 +21,16 @@ public sealed class RegionIndexTests(Database database) : IClassFixture<Database
     }
 
     [Fact]
+    public void A_region_without_an_extract_is_not_offered()
+    {
+        var yukon = new { type = "Feature", properties = new { id = "yukon", name = "Yukon", parent = "canada", urls = new { poly = "https://regions.example/yukon.poly" } } };
+
+        Assert.Equal(
+            ["alberta"],
+            RegionIndex.Parse(Index(Region("north-america", null), Region("canada", "north-america", "CA"), yukon, Region("alberta", "canada"))).Select(r => r.Key));
+    }
+
+    [Fact]
     public async Task A_new_list_replaces_the_old_one()
     {
         await using var connection = new NpgsqlConnection(database.Importer);

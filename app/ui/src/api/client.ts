@@ -75,6 +75,7 @@ async function ask<T>(...question: Parameters<typeof request>): Promise<T> {
 
 const get = <T>(path: string, query?: Query, signal?: AbortSignal) => ask<T>('GET', `/api/v1${path}`, { query, signal });
 const post = <T>(path: string, body?: object) => ask<T>('POST', `/api/v1${path}`, { body });
+const put = <T>(path: string, body?: object) => ask<T>('PUT', `/api/v1${path}`, { body });
 const place = (id: string) => `/places/${encodeURIComponent(id)}`;
 
 export interface SearchQuestion {
@@ -105,7 +106,7 @@ export const api = {
   history: (id: string) => get<C.HistoryItem[]>(`${place(id)}/history`),
   create: (body: C.CreatePlace) => post<C.PlaceAnswer>('/places', body),
   similar: (body: C.SimilarQuestion) => post<C.SimilarPlace[]>('/places/similar', body),
-  edit: (id: string, body: C.EditPlace) => ask<C.PlaceAnswer>('PUT', `/api/v1${place(id)}/entries`, { body }),
+  edit: (id: string, body: C.EditPlace) => put<C.PlaceAnswer>(`${place(id)}/entries`, body),
   withdraw: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/withdraw`, body),
   reinstate: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/reinstate`, body),
   unmerge: (id: string, body: C.ChangePlaceState) => post<C.PlaceAnswer>(`${place(id)}/unmerge`, body),
@@ -116,6 +117,10 @@ export const api = {
   reports: (question: { status?: string; place?: string; limit?: number }) => get<C.ReportList>('/reports', question),
   report: (id: string, body: C.CreateReport) => post<C.ReportInfo>(`${place(id)}/reports`, body),
   decideReport: (id: number, body: C.DecideReport) => post<C.ReportInfo>(`/reports/${id}/decide`, body),
+  regions: () => get<C.RegionsAnswer>('/regions'),
+  regionShapes: () => get<C.RegionShapes>('/regions/map'),
+  chooseRegion: (key: string, on: boolean) => put<C.RegionInfo>(`/regions/${key}`, { on }),
+  refreshRegion: (key: string) => post<C.RegionInfo>(`/regions/${key}/refresh`),
   intake: () => get<C.IntakeInfo[]>('/intake'),
   seal: (id: number) => post<C.BatchInfo>(`/intake/${id}/seal`),
   batches: () => get<C.BatchInfo[]>('/batches'),

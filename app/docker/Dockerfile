@@ -1,4 +1,4 @@
-# The one container of the platform: HTTP API, engine and user interface. The context is the root of the repository:
+# The one image: HTTP API, engine and user interface, and in import/ the import tool, which runs as a container of its own. The context is the root of the repository:
 #   docker build -f app/docker/Dockerfile -t gkp:local .
 
 # Debian bookworm has an older glibc than the runtime image, which a shared library needs.
@@ -34,6 +34,17 @@ RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) e
  && dotnet publish app/Gkp.Platform/Gkp.Platform.csproj -c Release -o /out --no-restore \
       -p:SkipCargoBuild=true -p:EngineRid=$rid -p:EngineSource=/engine/libgkp_engine.so -p:Version=$VERSION
 
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS import
+ARG TARGETARCH
+ARG VERSION=0.0.0
+WORKDIR /src
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
+COPY database/reference/ database/reference/
+COPY tools/Gkp.Import/ tools/Gkp.Import/
+# For one platform only: DuckDB brings a library of 100 MB for each.
+RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) echo "Unsupported: $TARGETARCH" >&2; exit 1 ;; esac \
+ && dotnet publish tools/Gkp.Import/Gkp.Import.csproj -c Release -o /out -r $rid --no-self-contained -p:Version=$VERSION
+
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 # Without them the image has the name and the description of Ubuntu, on which it stands.
 LABEL org.opencontainers.image.title="GKP" \
@@ -41,6 +52,7 @@ LABEL org.opencontainers.image.title="GKP" \
 WORKDIR /app
 COPY --from=platform /out ./
 COPY --from=ui /src/app/ui/dist ./wwwroot/
+COPY --from=import /out ./import/
 ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER $APP_UID
