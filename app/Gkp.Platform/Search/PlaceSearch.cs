@@ -136,6 +136,13 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
             (KindSplit Asked, Kind Kind)[] kinds = [.. asked.Kinds.Select(k => (k, Named(k.Kind))).Where(k => k.Item2.IsKnown)];
             var selected = new Candidates(snapshot, question, reference, keys, categories, features);
             List<Landmark> landmarks = [];
+            IReadOnlyList<RankedCandidate> Ranked(Dictionary<Guid, Candidate> found) => engine.Rank(new(
+                keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
+                asked.Address?.Text,
+                [.. found.Select(c => new RankCandidate(
+                    c.Key.ToString(), c.Value.Keys, c.Value.Name, c.Value.Address, c.Value.Street, c.Value.Position, named.Has(c.Value),
+                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Value)).Select(k => k.Index)], c.Value.Prominence, c.Value.Metres, c.Value.Doubtful))],
+                MaxCandidates));
             if (keys.Length == 0)
             {
                 await Around(selected);
@@ -156,16 +163,18 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
                     kinds = [];
                 }
 
+                var atAddress = false;
+                if (asked.Address is { } address)
+                {
+                    await AtAddress(selected, address);
+                    atAddress = Ranked(selected.Found).Any(r => r.AtAddress);
+                }
+
                 if (!enough || kinds.Length > 0)
                 {
                     landmarks = await Landmarks(
                         snapshot, question, [.. enough ? [] : asked.Splits.SelectMany(s => s.Landmark), .. kinds.SelectMany(k => k.Asked.Landmark)], asked.Landmarks);
-                    await Further(snapshot, selected, asked, kinds, landmarks, keys, similar: !enough);
-                }
-
-                if (asked.Address is { } address)
-                {
-                    await AtAddress(selected, address);
+                    await Further(snapshot, selected, asked, kinds, landmarks, keys, addressed: !enough, similar: !enough && !atAddress);
                 }
             }
 
@@ -179,13 +188,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
                 candidates = candidates.Where(c => wanted.Contains(opening[c.Key].Status)).ToDictionary();
             }
 
-            var ranked = engine.Rank(new(
-                keys, landmarks, [.. kinds.Select(k => new RankKind(k.Asked.Address?.Text, k.Asked.Landmark, k.Asked.Metres))],
-                asked.Address?.Text,
-                [.. candidates.Select(c => new RankCandidate(
-                    c.Key.ToString(), c.Value.Keys, c.Value.Name, c.Value.Address, c.Value.Street, c.Value.Position, named.Has(c.Value),
-                    [.. kinds.Index().Where(k => k.Item.Kind.Has(c.Value)).Select(k => k.Index)], c.Value.Prominence, c.Value.Metres, c.Value.Doubtful))],
-                MaxCandidates));
+            var ranked = Ranked(candidates);
             // Candidates of a text come with the most similar first. Once some of them are not relevant, none is missing.
             var truncated = ranked.Count > question.Limit || incomplete || (capped && ranked.Count == candidates.Count);
             Guid[] found = [.. ranked.Take(question.Limit).Select(r => Guid.Parse(r.Id))];
@@ -318,9 +321,11 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
     }
 
     /// <summary>Everything else that may be an answer to a text. Here as well, similar names are only compared without a better answer.</summary>
-    /// <param name="similar">Whether to look for names with an address and for similar names, too.</param>
+    /// <param name="addressed">Whether to look for names with an address, too.</param>
+    /// <param name="similar">Whether to look for similar names, too. That takes longer than everything else.</param>
     private static async Task Further(
-        CatalogSnapshot snapshot, Candidates candidates, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks, string[] keys, bool similar)
+        CatalogSnapshot snapshot, Candidates candidates, TextQuery asked, (KindSplit Asked, Kind Kind)[] kinds, List<Landmark> landmarks, string[] keys, bool addressed,
+        bool similar)
     {
         var around = kinds.Select(k => landmarks.Where(l => k.Asked.Landmark.Contains(l.Key)).ToArray()).ToArray();
         await using var query = candidates.Query();
@@ -332,19 +337,19 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
         }
 
         // `Example Street hotels`. A city is in the address of too many places to read them, and those around its middle are selected already.
-        List<(KindSplit Asked, Kind Kind)> addressed = [];
+        List<(KindSplit Asked, Kind Kind)> kindsWithAddress = [];
         foreach (var (kind, near) in kinds.Zip(around))
         {
             if (near.Length == 0 || kind.Asked.Address is not { } address || HasAddress(new(), address) is null
                 || !await IsFrequent(snapshot, command => HasAddress(command, address)!))
             {
-                addressed.Add(kind);
+                kindsWithAddress.Add(kind);
             }
         }
 
         void SelectWithAddress(CandidateQuery query, Func<AskedText, string?> has)
         {
-            foreach (var (where, kind) in addressed)
+            foreach (var (where, kind) in kindsWithAddress)
             {
                 if (where.Address is { } address && has(address) is { } condition)
                 {
@@ -356,7 +361,7 @@ public sealed class PlaceSearch(CatalogReader catalog, PlaceReader places, Openi
         }
 
         SelectWithAddress(query, address => HasAddress(query.Command, address));
-        if (similar)
+        if (addressed)
         {
             SelectAddressed(query, asked, landmarks);
         }
